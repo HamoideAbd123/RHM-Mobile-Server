@@ -83,3 +83,17 @@ Detailed references:
 - The app now declares release candidate version `0.1.11+12`; intended production application ID remains `com.rhm.rhm_mobile`. The production signer fingerprint and compatibility with the APK installed on the Huawei phone have not yet been verified.
 - No stable GitHub Release exists in this mobile repository. The updater correctly reports that no stable release has been published.
 - Do not create a release tag or publish the debug APK as a phone update. A production release requires the original signing identity, verified certificate fingerprint, signed ARM64 APK, SHA-256 sidecar and a successful update-in-place/data-preservation test.
+
+
+## UI/UX implementation slice — 2026-12-14 (PR #5, not merged)
+
+- The approved Notion baseline is `RHM — UI/UX Engineering Specification (2026-11-09)`. This work is an incremental Flutter-only implementation; it does not claim completion of the full screen inventory or all P0/P1 acceptance criteria.
+- Added provider/model selection from the authenticated backend `GET /providers`; selected preferences remain in Android secure storage and no provider secrets are sent to the app.
+- Improved assistant Markdown surfaces, RTL/LTR blockquote accents, and compact table spacing on narrow phones.
+- Composer direction now reacts to the live text value: Arabic input is RTL and English input is LTR without requiring the user to leave and re-enter the field.
+- Added regression assertions for Arabic → English → Arabic direction changes.
+- Added a “new response — jump to latest” affordance when an assistant reply arrives while the reader is viewing older messages. The indicator clears when the user returns near the latest message or opens another conversation.
+- Sending a new message now forces the new user message into view; incoming replies still do not steal the reader's scroll position.
+- Backend contract remains unchanged. The current mobile API contract exposes persistent conversations/messages, projects, tasks, memories, agent, audit, devices and MCP. It does not currently document message-body search, attachments, edit/regenerate/feedback or true streaming/cancellation; those must not be presented as working UI controls until the backend contract is verified.
+- PR #5 remains a draft. The last observed CI attempts #201/#202 passed Flutter tests and static analysis but were cancelled during ARM64 debug APK build after newer commits arrived. A complete build and artifact for the latest branch head are still required.
+- No APK release, production signing, package identity, updater behavior, backend code or `main` branch was changed by this UI slice.
