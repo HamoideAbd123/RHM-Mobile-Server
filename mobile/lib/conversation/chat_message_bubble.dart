@@ -144,10 +144,12 @@ class RhmChatMessageBubble extends StatelessWidget {
                                 color: colorScheme.surfaceContainerHighest,
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border(
-                                  (textDirection == TextDirection.rtl ? BorderSide.none : BorderSide(
-                                    color: colorScheme.primary,
-                                    width: 3,
-                                  )): BorderSide.none,
+                                  left: textDirection == TextDirection.rtl
+                                      ? BorderSide.none
+                                      : BorderSide(
+                                          color: colorScheme.primary,
+                                          width: 3,
+                                        ),
                                   right: textDirection == TextDirection.rtl
                                       ? BorderSide(
                                           color: colorScheme.primary,
