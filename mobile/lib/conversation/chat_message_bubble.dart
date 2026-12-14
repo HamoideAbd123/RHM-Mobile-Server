@@ -137,7 +137,11 @@ class RhmChatMessageBubble extends StatelessWidget {
                               tableHeadAlign: TextAlign.center,
                               tableBorder: buildRhmMarkdownTableBorder(Theme.of(context)),
                               tablePadding: const EdgeInsets.only(bottom: 4),
-                              tableCellsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                              tableCellsPadding: MediaQuery.sizeOf(context).width < 380
+                                  ? const EdgeInsets.fromLTRB(6, 7, 6, 7)
+                                  : MediaQuery.sizeOf(context).width < 600
+                                      ? const EdgeInsets.fromLTRB(9, 8, 9, 8)
+                                      : const EdgeInsets.fromLTRB(16, 8, 16, 8),
                               tableCellsDecoration: const BoxDecoration(),
                               blockquotePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                               blockquoteDecoration: BoxDecoration(
