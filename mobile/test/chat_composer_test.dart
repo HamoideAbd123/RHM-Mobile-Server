@@ -30,7 +30,10 @@ void main() {
             isSpeaking: true,
             onProjectChanged: (_) {},
             onTextChanged: (value) => changedText = value,
-            directionFor: (_) => TextDirection.rtl,
+            directionFor: (value) =>
+                RegExp(r'[\u0600-\u06ff]').hasMatch(value)
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
             onToggleRecording: () => recorded = true,
             onSend: () => sent = true,
             onStopSpeaking: () => stopped = true,
@@ -40,7 +43,29 @@ void main() {
     );
 
     await tester.enterText(find.byType(TextField), 'مرحبًا RHM');
+    await tester.pump();
     expect(changedText, 'مرحبًا RHM');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).textDirection,
+      TextDirection.rtl,
+    );
+
+    await tester.enterText(find.byType(TextField), 'Hello RHM');
+    await tester.pump();
+    expect(changedText, 'Hello RHM');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).textDirection,
+      TextDirection.ltr,
+    );
+
+    await tester.enterText(find.byType(TextField), 'مرحبًا مجددًا');
+    await tester.pump();
+    expect(changedText, 'مرحبًا مجددًا');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).textDirection,
+      TextDirection.rtl,
+    );
+
     await tester.tap(find.byTooltip('تسجيل صوتي'));
     await tester.tap(find.byTooltip('إرسال الرسالة'));
     await tester.tap(find.byTooltip('إيقاف القراءة الصوتية'));
@@ -78,7 +103,13 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byTooltip('إرسال الرسالة'));
+    expect(find.byTooltip('جارٍ الإرسال'), findsOneWidget);
+    final sendButton = tester.widget<IconButton>(
+      find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'جارٍ الإرسال',
+      ),
+    );
+    expect(sendButton.onPressed, isNull);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
