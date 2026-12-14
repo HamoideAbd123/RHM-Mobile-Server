@@ -91,6 +91,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String _conversationTitle = 'محادثة جديدة';
   bool _loadingConversations = false;
   bool _loadingOlderMessages = false;
+  bool _hasUnreadBelow = false;
   bool _hasOlderMessages = false;
   String? _nextMessageCursor;
   String? _pendingRequestId;
@@ -134,6 +135,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_handleScrollPosition);
     _tts.setStartHandler(() {
       if (mounted) setState(() => _speaking = true);
     });
@@ -199,6 +201,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _conversationSearch.dispose();
     _serverUrl.dispose();
     _token.dispose();
+    _scrollController.removeListener(_handleScrollPosition);
     _scrollController.dispose();
     _speech.stop();
     _tts.stop();
@@ -706,6 +709,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+              if (_hasUnreadBelow)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: RhmDesignTokens.spacing4),
+                  child: FilledButton.tonalIcon(
+                    onPressed: () {
+                      _setState(() => _hasUnreadBelow = false);
+                      _scrollToLatest(force: true);
+                    },
+                    icon: const Icon(Icons.south_rounded, size: 18),
+                    label: const Text('رد جديد — الانتقال للأسفل'),
+                  ),
+                ),
               RhmChatComposer(
                 controller: _prompt,
                 projects: _projects,
