@@ -30,7 +30,10 @@ void main() {
             isSpeaking: true,
             onProjectChanged: (_) {},
             onTextChanged: (value) => changedText = value,
-            directionFor: (_) => TextDirection.rtl,
+            directionFor: (value) =>
+                RegExp(r'[\\u0600-\\u06ff]').hasMatch(value)
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
             onToggleRecording: () => recorded = true,
             onSend: () => sent = true,
             onStopSpeaking: () => stopped = true,
