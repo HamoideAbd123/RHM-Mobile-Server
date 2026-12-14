@@ -382,6 +382,7 @@ extension _ChatScreenConversations on _ChatScreenState {
         preferredModel: isRetry ? _pendingModel : _preferredModel,
       );
       if (!mounted) return;
+      final shouldFollowResponse = _isNearLatest();
       _setState(() {
         final alreadyRenderedTurn = isRetry &&
             _messages.length >= 2 &&
@@ -408,7 +409,7 @@ extension _ChatScreenConversations on _ChatScreenState {
       await _clearPendingTurn();
       _projectScopeInitialized = true;
       await _refreshConversationList();
-      _scrollToLatest();
+      if (shouldFollowResponse) _scrollToLatest(force: true);
     } on RhmApiException catch (error) {
       if (mounted) {
         _setState(() {
