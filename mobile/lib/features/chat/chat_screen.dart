@@ -599,8 +599,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         tooltip: 'تحديث قائمة المزوّدين والنماذج',
                         visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints.tightFor(
-                          width: 40,
-                          height: 40,
+                          width: RhmDesignTokens.minimumTouchTarget,
+                          height: RhmDesignTokens.minimumTouchTarget,
                         ),
                         onPressed: _api == null || _loadingProviders
                             ? null
