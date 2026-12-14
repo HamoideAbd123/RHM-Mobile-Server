@@ -31,7 +31,7 @@ void main() {
             onProjectChanged: (_) {},
             onTextChanged: (value) => changedText = value,
             directionFor: (value) =>
-                RegExp(r'[\\u0600-\\u06ff]').hasMatch(value)
+                RegExp(r'[\u0600-\u06ff]').hasMatch(value)
                     ? TextDirection.rtl
                     : TextDirection.ltr,
             onToggleRecording: () => recorded = true,
