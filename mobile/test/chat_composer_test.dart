@@ -43,6 +43,7 @@ void main() {
     );
 
     await tester.enterText(find.byType(TextField), 'مرحبًا RHM');
+    await tester.pump();
     expect(changedText, 'مرحبًا RHM');
     expect(
       tester.widget<TextField>(find.byType(TextField)).textDirection,
@@ -50,6 +51,7 @@ void main() {
     );
 
     await tester.enterText(find.byType(TextField), 'Hello RHM');
+    await tester.pump();
     expect(changedText, 'Hello RHM');
     expect(
       tester.widget<TextField>(find.byType(TextField)).textDirection,
@@ -57,6 +59,7 @@ void main() {
     );
 
     await tester.enterText(find.byType(TextField), 'مرحبًا مجددًا');
+    await tester.pump();
     expect(changedText, 'مرحبًا مجددًا');
     expect(
       tester.widget<TextField>(find.byType(TextField)).textDirection,
