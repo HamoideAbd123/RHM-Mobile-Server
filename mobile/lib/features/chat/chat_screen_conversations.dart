@@ -369,11 +369,12 @@ extension _ChatScreenConversations on _ChatScreenState {
           !_messages.last.isUser;
       if (!isRetry || (!existingLastUserMessage && !restoredCompletedTurn)) {
         _setState(() {
+          _hasUnreadBelow = false;
           _messages.add(RhmChatMessage(true, text));
           _status = 'تم حفظ رسالتك؛ ينتظر رد RHM…';
         });
       }
-      _scrollToLatest();
+      _scrollToLatest(force: true);
 
       final turn = await api.sendConversationMessage(
         activeConversationId,
