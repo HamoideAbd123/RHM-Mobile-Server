@@ -41,6 +41,25 @@ void main() {
 
     await tester.enterText(find.byType(TextField), 'مرحبًا RHM');
     expect(changedText, 'مرحبًا RHM');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).textDirection,
+      TextDirection.rtl,
+    );
+
+    await tester.enterText(find.byType(TextField), 'Hello RHM');
+    expect(changedText, 'Hello RHM');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).textDirection,
+      TextDirection.ltr,
+    );
+
+    await tester.enterText(find.byType(TextField), 'مرحبًا مجددًا');
+    expect(changedText, 'مرحبًا مجددًا');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).textDirection,
+      TextDirection.rtl,
+    );
+
     await tester.tap(find.byTooltip('تسجيل صوتي'));
     await tester.tap(find.byTooltip('إرسال الرسالة'));
     await tester.tap(find.byTooltip('إيقاف القراءة الصوتية'));
