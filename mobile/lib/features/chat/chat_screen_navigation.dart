@@ -100,11 +100,6 @@ extension _ChatScreenNavigation on _ChatScreenState {
     return position.maxScrollExtent - position.pixels <= threshold;
   }
 
-  void _handleScrollPosition() {
-    if (!_hasUnreadBelow || !_isNearLatest()) return;
-    _setState(() => _hasUnreadBelow = false);
-  }
-
   void _scrollToLatest({bool force = false}) {
     if (!force && !_isNearLatest()) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
