@@ -79,3 +79,27 @@ The updater is independent of Core server updates. `/server-update/*` continues 
 - [ ] Publish a signed ARM64 artifact with SHA-256 only after signer comparison and acceptance.
 - [ ] Install the signed release and verify data/settings preservation.
 - [ ] Verify app chat and local web chat without manually launching Uvicorn, Next.js or Termux.
+
+
+## UI/UX engineering specification follow-through — 2026-12-14
+
+### Implemented in draft PR #5
+- [x] Add backend-driven provider/model selection without moving provider credentials to the client.
+- [x] Improve Markdown/code/blockquote visual hierarchy and narrow-phone table density.
+- [x] Switch composer text direction live for Arabic and English input.
+- [x] Add tests for live RTL/LTR direction changes.
+- [x] Preserve the reader's position when a reply arrives below the visible history and provide a jump-to-latest action.
+- [x] Keep a newly sent user message visible even when it is sent from an older scroll position.
+- [x] Keep the existing authenticated loopback API and request-id retry contract unchanged.
+
+### Remaining P0/P1 work
+- [ ] Verify every primary and secondary mobile route with widget/integration tests, including offline and unauthorized states.
+- [ ] Add a dedicated accessibility pass for contrast, semantics, screen-reader announcements, text scaling and 48dp touch targets.
+- [ ] Validate keyboard insets, landscape, long histories and scroll anchoring on the Huawei Android 10 device.
+- [ ] Add message-body/project/file search only after a matching backend search contract exists.
+- [ ] Add attachment controls only for file types and upload lifecycle supported by the backend.
+- [ ] Add edit/regenerate/feedback/stop-generation only when their backend semantics and cancellation guarantees are confirmed.
+- [ ] Confirm whether the backend offers true streaming; do not label post-response rendering as streaming.
+- [ ] Complete the latest ARM64 debug build and upload an artifact before promoting PR #5 from draft.
+
+PR #5 is intentionally not merged. No production APK or signing operation is part of this UI slice.
