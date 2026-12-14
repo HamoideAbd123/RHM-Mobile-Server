@@ -162,7 +162,7 @@ class RhmChatComposer extends StatelessWidget {
                               ? 'جارٍ الاستماع…'
                               : isBusy
                                   ? 'جارٍ انتظار رد الخادم…'
-                                  : 'Enter للإرسال غير متاح؛ استخدم زر الإرسال.',
+                                  : 'اكتب رسالتك، ثم اضغط زر الإرسال.',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
