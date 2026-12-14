@@ -134,7 +134,7 @@ class RhmChatComposer extends StatelessWidget {
                         button: true,
                         label: isListening ? 'إيقاف التسجيل الصوتي' : 'إملاء صوتي',
                         child: IconButton(
-                          tooltip: isListening ? 'إيقاف التسجيل' : 'إملاء صوتي',
+                          tooltip: isListening ? 'إيقاف التسجيل' : 'تسجيل صوتي',
                           onPressed: isBusy ? null : onToggleRecording,
                           style: IconButton.styleFrom(
                             minimumSize: const Size(
