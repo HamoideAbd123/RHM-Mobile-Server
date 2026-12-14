@@ -102,7 +102,13 @@ extension RhmConversationsApi on RhmApiClient {
         'preferred_model': preferredModel,
         'allow_cloud_fallback': false,
       });
-    final response = await _send(request);
+    // Local models can need several minutes on low-memory Android devices.
+    // Keep this longer than the backend's Ollama read timeout so the client
+    // does not abandon a generation that is still running on the server.
+    final response = await _send(
+      request,
+      timeout: const Duration(minutes: 9),
+    );
     if (response.statusCode != 200) {
       final data = _decode(response);
       final detail = data is Map<String, dynamic> && data['detail'] is String
