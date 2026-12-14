@@ -142,18 +142,30 @@ class RhmChatMessageBubble extends StatelessWidget {
                               blockquotePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                               blockquoteDecoration: BoxDecoration(
                                 color: colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(3),
+                                borderRadius: BorderRadius.circular(8),
                                 border: Border(
-                                  left: BorderSide(
+                                  (textDirection == TextDirection.rtl ? BorderSide.none : BorderSide(
                                     color: colorScheme.primary,
                                     width: 3,
-                                  ),
+                                  )): BorderSide.none,
+                                  right: textDirection == TextDirection.rtl
+                                      ? BorderSide(
+                                          color: colorScheme.primary,
+                                          width: 3,
+                                        )
+                                      : BorderSide.none,
                                 ),
                               ),
-                              codeblockPadding: const EdgeInsets.all(8),
+                              codeblockPadding: const EdgeInsets.all(12),
                               codeblockDecoration: BoxDecoration(
-                                color: Theme.of(context).cardTheme.color ?? colorScheme.surface,
-                                borderRadius: BorderRadius.circular(2),
+                                color: Theme.of(context).cardTheme.color ??
+                                    colorScheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: Theme.of(context)
+                                      .extension<RhmUiTokens>()!
+                                      .border,
+                                ),
                               ),
                               horizontalRuleDecoration: BoxDecoration(
                                 border: Border(
