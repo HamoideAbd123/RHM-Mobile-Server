@@ -78,7 +78,8 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byTooltip('إرسال الرسالة'));
+    expect(find.byTooltip('جارٍ الإرسال'), findsOneWidget);
+    expect(tester.widget<IconButton>(find.byTooltip('جارٍ الإرسال')).onPressed, isNull);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
