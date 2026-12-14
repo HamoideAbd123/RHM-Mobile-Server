@@ -79,7 +79,12 @@ void main() {
     );
 
     expect(find.byTooltip('جارٍ الإرسال'), findsOneWidget);
-    expect(tester.widget<IconButton>(find.byTooltip('جارٍ الإرسال')).onPressed, isNull);
+    final sendButton = tester.widget<IconButton>(
+      find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'جارٍ الإرسال',
+      ),
+    );
+    expect(sendButton.onPressed, isNull);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
