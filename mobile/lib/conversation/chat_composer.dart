@@ -38,14 +38,29 @@ class RhmChatComposer extends StatelessWidget {
   final VoidCallback onStopSpeaking;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = theme.extension<RhmUiTokens>()!;
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          RhmDesignTokens.mobileGutter,
+          RhmDesignTokens.spacing4,
+          RhmDesignTokens.mobileGutter,
+          RhmDesignTokens.spacing8,
+        ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<String>(
               initialValue: selectedProjectName,
               isExpanded: true,
               decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: tokens.surfaceRaised,
                 labelText: projectScopeInitialized
                     ? 'سياق المشروع (مثبّت للمحادثة)'
                     : 'ربط المحادثة بمشروع',
@@ -71,111 +86,137 @@ class RhmChatComposer extends StatelessWidget {
                   ? null
                   : onProjectChanged,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: RhmDesignTokens.spacing8),
             Container(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.circular(26),
-                border: Border.all(
-                  color: Theme.of(context).extension<RhmUiTokens>()!.border,
+                color: theme.colorScheme.surface,
+                borderRadius: BorderRadius.circular(
+                  RhmDesignTokens.radiusDialog + 8,
                 ),
+                border: Border.all(color: tokens.border),
                 boxShadow: [
                   BoxShadow(
-                    color: Theme.of(context).colorScheme.shadow.withValues(alpha: .08),
-                    blurRadius: 18,
-                    offset: const Offset(0, 5),
+                    color: theme.colorScheme.shadow.withValues(alpha: 0.06),
+                    blurRadius: 16,
+                    offset: const Offset(0, 3),
                   ),
                 ],
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    tooltip: isListening ? 'إيقاف التسجيل' : 'تسجيل صوتي',
-                    onPressed: isBusy ? null : onToggleRecording,
-                    style: IconButton.styleFrom(
-                      backgroundColor: isListening
-                          ? Theme.of(context).colorScheme.errorContainer
-                          : Theme.of(context).colorScheme.surfaceContainerHighest,
-                      foregroundColor: isListening
-                          ? Theme.of(context).colorScheme.error
-                          : Theme.of(context).colorScheme.primary,
-                    ),
-                    icon: Icon(isListening ? Icons.stop_rounded : Icons.mic_none_rounded),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: controller,
-                      minLines: 1,
-                      maxLines: 5,
-                      maxLength: 48000,
-                      textDirection: directionFor(controller.text),
-                      onChanged: onTextChanged,
-                      decoration: const InputDecoration(
-                        hintText: 'اكتب رسالتك…',
-                        counterText: '',
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                  TextField(
+                    controller: controller,
+                    minLines: 1,
+                    maxLines: 5,
+                    maxLength: 48000,
+                    textDirection: directionFor(controller.text),
+                    textInputAction: TextInputAction.newline,
+                    onChanged: onTextChanged,
+                    decoration: const InputDecoration(
+                      hintText: 'اكتب رسالتك إلى RHM…',
+                      counterText: '',
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 10,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 5),
-                  IconButton.filled(
-                    tooltip: 'إرسال الرسالة',
-                    onPressed: isBusy || isListening ? null : onSend,
-                    style: IconButton.styleFrom(
-                      backgroundColor: Theme.of(context).colorScheme.primary,
-                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                      disabledBackgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-                      minimumSize: const Size(
-                        RhmDesignTokens.minimumTouchTarget,
-                        RhmDesignTokens.minimumTouchTarget,
-                      ),
-                    ),
-                    icon: isBusy
-                        ? SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Theme.of(context).colorScheme.onPrimary,
+                  const SizedBox(height: RhmDesignTokens.spacing4),
+                  Row(
+                    children: [
+                      Semantics(
+                        button: true,
+                        label: isListening ? 'إيقاف التسجيل الصوتي' : 'إملاء صوتي',
+                        child: IconButton(
+                          tooltip: isListening ? 'إيقاف التسجيل' : 'إملاء صوتي',
+                          onPressed: isBusy ? null : onToggleRecording,
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(
+                              RhmDesignTokens.minimumTouchTarget,
+                              RhmDesignTokens.minimumTouchTarget,
                             ),
-                          )
-                        : const Icon(Icons.arrow_upward_rounded),
+                            backgroundColor: isListening
+                                ? theme.colorScheme.errorContainer
+                                : theme.colorScheme.surfaceContainerHighest,
+                            foregroundColor: isListening
+                                ? theme.colorScheme.error
+                                : theme.colorScheme.primary,
+                          ),
+                          icon: Icon(
+                            isListening
+                                ? Icons.stop_rounded
+                                : Icons.mic_none_rounded,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: RhmDesignTokens.spacing8),
+                      Expanded(
+                        child: Text(
+                          isListening
+                              ? 'جارٍ الاستماع…'
+                              : isBusy
+                                  ? 'جارٍ انتظار رد الخادم…'
+                                  : 'Enter للإرسال غير متاح؛ استخدم زر الإرسال.',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: isListening
+                                ? theme.colorScheme.primary
+                                : tokens.muted,
+                          ),
+                        ),
+                      ),
+                      if (isSpeaking)
+                        IconButton(
+                          tooltip: 'إيقاف القراءة الصوتية',
+                          onPressed: onStopSpeaking,
+                          icon: const Icon(Icons.volume_off_outlined),
+                        ),
+                      const SizedBox(width: RhmDesignTokens.spacing4),
+                      IconButton.filled(
+                        tooltip: isBusy ? 'جارٍ الإرسال' : 'إرسال الرسالة',
+                        onPressed: isBusy || isListening ? null : onSend,
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(
+                            RhmDesignTokens.minimumTouchTarget,
+                            RhmDesignTokens.minimumTouchTarget,
+                          ),
+                          backgroundColor: theme.colorScheme.primary,
+                          foregroundColor: theme.colorScheme.onPrimary,
+                          disabledBackgroundColor:
+                              theme.colorScheme.surfaceContainerHighest,
+                          disabledForegroundColor:
+                              theme.colorScheme.onSurfaceVariant,
+                        ),
+                        icon: isBusy
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.arrow_upward_rounded),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  tooltip: 'إيقاف القراءة الصوتية',
-                  visualDensity: VisualDensity.standard,
-                  onPressed: isSpeaking ? onStopSpeaking : null,
-                  icon: Icon(
-                    Icons.volume_off_outlined,
-                    size: 18,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                Flexible(
-                  child: Text(
-                    'قد تحتاج الردود إلى اتصال بخادم RHM.',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ],
+            const SizedBox(height: RhmDesignTokens.spacing4),
+            Text(
+              'قد تُرسل رسالتك إلى مزوّد الذكاء الاصطناعي المحدد عبر خادم RHM.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelSmall,
             ),
           ],
         ),
-      );
+      ),
+    );
+  }
 }
