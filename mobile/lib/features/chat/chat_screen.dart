@@ -55,6 +55,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     setState(callback);
   }
 
+  void _handleScrollPosition() {
+    if (!_hasUnreadBelow || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.maxScrollExtent - position.pixels > 120) return;
+    _setState(() => _hasUnreadBelow = false);
+  }
+
   static const _serverKey = 'rhm_server_url';
   static const _tokenKey = 'rhm_mobile_token';
   static const _providerPreferenceKey = 'rhm_preferred_provider';
