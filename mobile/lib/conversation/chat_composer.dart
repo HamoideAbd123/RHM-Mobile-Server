@@ -106,24 +106,27 @@ class RhmChatComposer extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  TextField(
-                    controller: controller,
-                    minLines: 1,
-                    maxLines: 5,
-                    maxLength: 48000,
-                    textDirection: directionFor(controller.text),
-                    textInputAction: TextInputAction.newline,
-                    onChanged: onTextChanged,
-                    decoration: const InputDecoration(
-                      hintText: 'اكتب رسالتك إلى RHM…',
-                      counterText: '',
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 10,
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: controller,
+                    builder: (context, value, _) => TextField(
+                      controller: controller,
+                      minLines: 1,
+                      maxLines: 5,
+                      maxLength: 48000,
+                      textDirection: directionFor(value.text),
+                      textInputAction: TextInputAction.newline,
+                      onChanged: onTextChanged,
+                      decoration: const InputDecoration(
+                        hintText: 'اكتب رسالتك إلى RHM…',
+                        counterText: '',
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 10,
+                        ),
                       ),
                     ),
                   ),
