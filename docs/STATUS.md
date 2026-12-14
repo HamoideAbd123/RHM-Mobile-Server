@@ -97,3 +97,5 @@ Detailed references:
 - Backend contract remains unchanged. The current mobile API contract exposes persistent conversations/messages, projects, tasks, memories, agent, audit, devices and MCP. It does not currently document message-body search, attachments, edit/regenerate/feedback or true streaming/cancellation; those must not be presented as working UI controls until the backend contract is verified.
 - PR #5 remains a draft. The last observed CI attempts #201/#202 passed Flutter tests and static analysis but were cancelled during ARM64 debug APK build after newer commits arrived. A complete build and artifact for the latest branch head are still required.
 - No APK release, production signing, package identity, updater behavior, backend code or `main` branch was changed by this UI slice.
+
+- The provider/model refresh control also uses the shared 48dp Android minimum touch target. This is source-level compliance; physical-device accessibility acceptance remains pending.
