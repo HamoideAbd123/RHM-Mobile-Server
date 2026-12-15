@@ -43,12 +43,20 @@ cp "${KOTLIN_SOURCE}/RhmRuntimeService.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmRu
 cp "${KOTLIN_SOURCE}/RhmBootReceiver.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmBootReceiver.kt"
 cp "${KOTLIN_SOURCE}/RhmTermuxRuntimeController.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmTermuxRuntimeController.kt"
 cp "${KOTLIN_SOURCE}/RhmHealthTokenStore.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmHealthTokenStore.kt"
-python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" <<'PY'
+cp "${KOTLIN_SOURCE}/RhmRuntimeServiceRegistry.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmRuntimeServiceRegistry.kt"
+cp "${KOTLIN_SOURCE}/RhmNativeRuntimeBridge.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmNativeRuntimeBridge.kt"
+KOTLIN_TEST_SOURCE="${MOBILE_DIR}/android/kotlin-test"
+KOTLIN_TEST_DIR="${ANDROID_APP}/src/test/java/com/rhm/rhm_mobile"
+mkdir -p "${KOTLIN_TEST_DIR}"
+cp "${KOTLIN_TEST_SOURCE}/RhmRuntimeServiceRegistryTest.kt.template" "${KOTLIN_TEST_DIR}/RhmRuntimeServiceRegistryTest.kt"
+python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" "${ANDROID_PROJECT}" <<'PY'
 from pathlib import Path
+import os
 import sys
 
 manifest_path = Path(sys.argv[1])
 gradle_path = Path(sys.argv[2])
+android_project = Path(sys.argv[3])
 text = manifest_path.read_text(encoding="utf-8")
 permission = '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n'
 if "android.permission.REQUEST_INSTALL_PACKAGES" not in text:
@@ -116,6 +124,13 @@ if "isCoreLibraryDesugaringEnabled = true" not in gradle_text:
         raise SystemExit("Could not safely enable core library desugaring in generated Gradle file")
     gradle_text = gradle_text.replace(gradle_anchor, gradle_replacement, 1)
 
+if 'testImplementation("junit:junit:4.13.2")' not in gradle_text:
+    gradle_text += (
+        "\ndependencies {\n"
+        '    testImplementation("junit:junit:4.13.2")\n'
+        "}\n"
+    )
+
 if "coreLibraryDesugaring(" not in gradle_text:
     gradle_text += (
         "\ndependencies {\n"
@@ -129,12 +144,67 @@ required_gradle = (
     "minSdk = 24",
     "isCoreLibraryDesugaringEnabled = true",
     "coreLibraryDesugaring(",
+    'testImplementation("junit:junit:4.13.2")',
 )
 missing_gradle = [item for item in required_gradle if item not in gradle_text]
 if missing_gradle:
     raise SystemExit(f"Generated Gradle file is missing required settings: {missing_gradle}")
 
 gradle_path.write_text(gradle_text, encoding="utf-8")
+
+# Kotlin-native runtime host milestone: no Python interpreter is packaged.\n\n# Use Google's Maven Central mirror for plugin, buildscript, and project
+# dependency resolution. An init.d script also applies to Flutter's included
+# Gradle build, not only the generated Android host project.
+github_env = os.environ.get("GITHUB_ENV")
+if github_env:
+    gradle_user_home = Path(
+        os.environ.get("GRADLE_USER_HOME", str(Path.home() / ".gradle"))
+    )
+    init_dir = gradle_user_home / "init.d"
+    init_dir.mkdir(parents=True, exist_ok=True)
+    init_script_path = init_dir / "rhm-maven-mirror.gradle"
+    mirror_url = "https://maven-central.storage-download.googleapis.com/maven2/"
+    init_script_path.write_text(
+        """gradle.beforeSettings { settings ->
+    settings.pluginManagement.repositories.maven {
+        name = "googleMavenCentralMirror"
+        url = uri("%s")
+    }
+    settings.pluginManagement.repositories.maven {
+        name = "gradlePluginPortalFallback"
+        url = uri("https://plugins.gradle.org/m2/")
+    }
+    settings.pluginManagement.repositories.maven {
+        name = "googleMavenFallback"
+        url = uri("https://dl.google.com/dl/android/maven2/")
+    }
+    settings.dependencyResolutionManagement.repositories.maven {
+        name = "googleMavenCentralMirrorDependencies"
+        url = uri("%s")
+    }
+    settings.dependencyResolutionManagement.repositories.maven {
+        name = "googleMavenFallbackDependencies"
+        url = uri("https://dl.google.com/dl/android/maven2/")
+    }
+}
+
+gradle.beforeProject { project ->
+    project.buildscript.repositories.maven {
+        name = "googleMavenCentralMirrorBuildscript"
+        url = uri("%s")
+    }
+    project.buildscript.repositories.maven {
+        name = "gradlePluginPortalBuildscript"
+        url = uri("https://plugins.gradle.org/m2/")
+    }
+    project.buildscript.repositories.maven {
+        name = "googleMavenBuildscript"
+        url = uri("https://dl.google.com/dl/android/maven2/")
+    }
+}
+""" % (mirror_url, mirror_url, mirror_url),
+        encoding="utf-8",
+    )
 
 PY
 

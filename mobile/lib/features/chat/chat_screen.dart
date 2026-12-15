@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 
@@ -95,8 +95,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final _serverUrl = TextEditingController();
   final _token = TextEditingController();
   final _scrollController = ScrollController();
-  final _speech = SpeechToText();
   final _tts = FlutterTts();
+  final _speech = SpeechToText();
   final List<RhmChatMessage> _messages = [];
   List<RhmConversation> _conversations = [];
   String? _conversationId;
@@ -119,12 +119,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String _locale = 'ar-SA';
   String _status = 'اتصل بخادم RHM المحلي للبدء.';
   String? _error;
-  String _voiceBase = '';
   bool _busy = false;
-  bool _listening = false;
-  bool _speechInitialized = false;
   bool _offlineRecognition = false;
-  bool _speaking = false;
   bool _voiceReplyPending = false;
   String _voiceSpeechBuffer = '';
   Future<void> _voiceSpeechQueue = Future<void>.value();
@@ -152,19 +148,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_handleScrollPosition);
-    _tts.setStartHandler(() {
-      if (mounted) setState(() => _speaking = true);
-    });
-    _tts.setCompletionHandler(() {
-      if (mounted) setState(() => _speaking = false);
-    });
-    _tts.setCancelHandler(() {
-      if (mounted) setState(() => _speaking = false);
-    });
     _tts.setErrorHandler((_) {
       if (mounted) {
         setState(() {
-          _speaking = false;
           _error = 'تعذر تشغيل القراءة الصوتية. تحقق من محرك الصوت واللغة المثبتة.';
         });
       }

@@ -58,6 +58,10 @@ jobs:
         working-directory: mobile/build/rhm_mobile
         run: flutter analyze
 
+      - name: Kotlin runtime registry unit tests
+        working-directory: mobile/build/rhm_mobile/android
+        run: ./gradlew :app:testDebugUnitTest
+
       - name: Build Android ARM64 debug APK
         working-directory: mobile/build/rhm_mobile
         run: flutter build apk --debug --target-platform android-arm64

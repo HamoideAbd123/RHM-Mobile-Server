@@ -84,9 +84,12 @@ class RhmApiClient {
     request.followRedirects = false;
     request.maxRedirects = 0;
     request.headers.putIfAbsent('accept', () => 'application/json');
+    final deadline = Stopwatch()..start();
     try {
       final streamed = await _http.send(request).timeout(timeout);
-      return await http.Response.fromStream(streamed).timeout(timeout);
+      final remaining = timeout - deadline.elapsed;
+      if (remaining <= Duration.zero) throw TimeoutException('HTTP request deadline exceeded');
+      return await http.Response.fromStream(streamed).timeout(remaining);
     } on TimeoutException {
       throw const RhmApiException('لم يستجب خادم RHM قبل انتهاء المهلة.');
     } on RhmApiException {
@@ -158,17 +161,34 @@ class RhmApiClient {
     } else {
       request.headers.remove('authorization');
     }
+    final deadline = Stopwatch()..start();
     final response = await _dispatch(request, timeout: timeout);
     if (response.statusCode != 401 || _refreshToken == null) {
       return response;
     }
 
-    await _refreshCredentials();
+    // Treat the supplied timeout as an end-to-end deadline, including token
+    // refresh and the authenticated retry. A slow refresh must not multiply
+    // the startup readiness window.
+    var remaining = timeout - deadline.elapsed;
+    if (remaining <= Duration.zero) {
+      throw const RhmApiException('انتهت مهلة الاتصال قبل تجديد اعتماد RHM.');
+    }
+    try {
+      await _refreshCredentials().timeout(remaining);
+    } on TimeoutException {
+      throw const RhmApiException('انتهت مهلة تجديد اعتماد RHM.');
+    }
+
+    remaining = timeout - deadline.elapsed;
+    if (remaining <= Duration.zero) {
+      throw const RhmApiException('انتهت مهلة الاتصال قبل إعادة المحاولة.');
+    }
     final retry = http.Request(method, uri)
       ..headers.addAll(headers)
       ..bodyBytes = bodyBytes;
     retry.headers['authorization'] = 'Bearer $_token';
-    return _dispatch(retry, timeout: timeout);
+    return _dispatch(retry, timeout: remaining);
   }
 
   Future<void> _refreshCredentials() {

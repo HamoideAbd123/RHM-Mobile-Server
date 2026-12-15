@@ -1,0 +1,137 @@
+package com.rhm.rhm_mobile
+
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/**
+ * Platform-neutral lifecycle contract for services hosted by the native RHM runtime.
+ *
+ * Implementations must keep platform-specific APIs behind adapters. Do not expose
+ * secrets or exception messages through service status.
+ */
+internal interface RhmManagedRuntimeService {
+    val serviceId: String
+    fun start()
+    fun stop()
+}
+
+internal enum class RhmManagedRuntimeServiceState {
+    REGISTERED,
+    STARTING,
+    RUNNING,
+    STOPPING,
+    STOPPED,
+    FAILED
+}
+
+internal data class RhmManagedRuntimeServiceSnapshot(
+    val serviceId: String,
+    val state: RhmManagedRuntimeServiceState,
+    val failureCode: String? = null
+) {
+    fun toChannelMap(): Map<String, Any?> = mapOf(
+        "serviceId" to serviceId,
+        "state" to state.name.lowercase(),
+        "failureCode" to failureCode
+    )
+}
+
+/**
+ * Deterministic, serialized lifecycle coordinator.
+ *
+ * Services start in registration order and stop in reverse order. A failed
+ * startup stops already-started services in reverse order. Only exception
+ * class names are exposed as failure codes; exception messages may contain
+ * credentials, paths, prompts, or other private data.
+ */
+internal class RhmManagedRuntimeServiceRegistry {
+    private val lock = ReentrantLock()
+    private val services = LinkedHashMap<String, RhmManagedRuntimeService>()
+    private val states = LinkedHashMap<String, RhmManagedRuntimeServiceSnapshot>()
+
+    fun register(service: RhmManagedRuntimeService) = lock.withLock {
+        val id = service.serviceId
+        require(ID_PATTERN.matches(id)) { "Invalid runtime service id" }
+        check(!services.containsKey(id)) { "Runtime service already registered" }
+        services[id] = service
+        states[id] = RhmManagedRuntimeServiceSnapshot(
+            serviceId = id,
+            state = RhmManagedRuntimeServiceState.REGISTERED
+        )
+    }
+
+    fun startAll(): List<RhmManagedRuntimeServiceSnapshot> = lock.withLock {
+        val started = mutableListOf<RhmManagedRuntimeService>()
+        for ((id, service) in services) {
+            val current = states.getValue(id).state
+            if (current == RhmManagedRuntimeServiceState.RUNNING) continue
+            if (current == RhmManagedRuntimeServiceState.FAILED) break
+
+            states[id] = RhmManagedRuntimeServiceSnapshot(id, RhmManagedRuntimeServiceState.STARTING)
+            try {
+                service.start()
+                states[id] = RhmManagedRuntimeServiceSnapshot(id, RhmManagedRuntimeServiceState.RUNNING)
+                started += service
+            } catch (error: Exception) {
+                states[id] = RhmManagedRuntimeServiceSnapshot(
+                    serviceId = id,
+                    state = RhmManagedRuntimeServiceState.FAILED,
+                    failureCode = error.javaClass.simpleName.ifBlank { "ServiceStartFailed" }
+                )
+                started.asReversed().forEach { startedService ->
+                    val startedId = startedService.serviceId
+                    try {
+                        startedService.stop()
+                        states[startedId] = RhmManagedRuntimeServiceSnapshot(
+                            startedId,
+                            RhmManagedRuntimeServiceState.STOPPED
+                        )
+                    } catch (rollbackError: Exception) {
+                        states[startedId] = RhmManagedRuntimeServiceSnapshot(
+                            serviceId = startedId,
+                            state = RhmManagedRuntimeServiceState.FAILED,
+                            failureCode = rollbackError.javaClass.simpleName.ifBlank {
+                                "ServiceRollbackFailed"
+                            }
+                        )
+                    }
+                }
+                break
+            }
+        }
+        snapshotLocked()
+    }
+
+    fun stopAll(): List<RhmManagedRuntimeServiceSnapshot> = lock.withLock {
+        services.entries.toList().asReversed().forEach { (id, service) ->
+            if (states[id]?.state != RhmManagedRuntimeServiceState.RUNNING) return@forEach
+            states[id] = RhmManagedRuntimeServiceSnapshot(id, RhmManagedRuntimeServiceState.STOPPING)
+            try {
+                service.stop()
+                states[id] = RhmManagedRuntimeServiceSnapshot(id, RhmManagedRuntimeServiceState.STOPPED)
+            } catch (error: Exception) {
+                states[id] = RhmManagedRuntimeServiceSnapshot(
+                    serviceId = id,
+                    state = RhmManagedRuntimeServiceState.FAILED,
+                    failureCode = error.javaClass.simpleName.ifBlank { "ServiceStopFailed" }
+                )
+            }
+        }
+        snapshotLocked()
+    }
+
+    fun snapshot(): List<RhmManagedRuntimeServiceSnapshot> = lock.withLock {
+        snapshotLocked()
+    }
+
+    private fun snapshotLocked(): List<RhmManagedRuntimeServiceSnapshot> = states.values.toList()
+
+    private companion object {
+        val ID_PATTERN = Regex("[a-z][a-z0-9_.-]{0,63}")
+    }
+}
+
+/** Process-wide registry. Services are added only by explicitly integrated modules. */
+internal object RhmManagedRuntimeServices {
+    val registry = RhmManagedRuntimeServiceRegistry()
+}

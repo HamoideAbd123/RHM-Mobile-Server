@@ -2,6 +2,29 @@ part of 'chat_screen.dart';
 
 extension _ChatScreenConnection on _ChatScreenState {
   Future<void> _bootstrap() async {
+    String? runtimeStartError;
+    // Opening RHM is the user's explicit request to bring up its local backend.
+    // The Termux wrapper is idempotent, so an already-running supervisor is not duplicated.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await RhmAndroidRuntimeBridge().startBackend();
+        if (mounted) {
+          _setState(() {
+            _status = 'تم إرسال طلب تشغيل Backend عبر Termux؛ جارٍ التحقق من جاهزيته…';
+            _error = null;
+          });
+        }
+      } on RhmAndroidRuntimeException catch (error) {
+        runtimeStartError = error.message;
+        if (mounted) {
+          _setState(() {
+            _status = 'تعذر بدء Backend تلقائياً. تحقق من إعداد Termux ثم أعد المحاولة من مضيف Android المحلي.';
+            _error = error.message;
+          });
+        }
+      }
+    }
+
     // These independent local restores should not serialize their secure-storage reads.
     await Future.wait<void>([
       _restoreAppPreferences(),
@@ -9,6 +32,14 @@ extension _ChatScreenConnection on _ChatScreenState {
     ]);
     if (!mounted) return;
     await _restoreConnection();
+    // Preserve the actionable Termux setup error when connection restoration
+    // exits early because no saved credentials exist or the backend is offline.
+    if (mounted && runtimeStartError != null && !_connectionReady) {
+      _setState(() {
+        _status = 'تعذر بدء Backend تلقائياً. أصلح إعداد Termux ثم أعد فتح RHM.';
+        _error = runtimeStartError;
+      });
+    }
   }
 
   Future<void> _restoreConnection() async {
@@ -72,7 +103,32 @@ extension _ChatScreenConnection on _ChatScreenState {
     });
 
     try {
-      await api.checkConnection();
+      // Termux starts asynchronously. Retry transient startup failures for a bounded
+      // window, but do not hide credential/authorization errors behind repeated waits.
+      RhmApiException? lastStartupError;
+      for (var attempt = 0; attempt < 10; attempt++) {
+        try {
+          await api.checkConnection(timeout: const Duration(seconds: 1));
+          lastStartupError = null;
+          break;
+        } on RhmApiException catch (error) {
+          lastStartupError = error;
+          final authorizationFailure =
+              error.message.contains('HTTP 401') ||
+              error.message.contains('HTTP 403') ||
+              error.message.contains('أعد ربط الهاتف') ||
+              error.message.contains('بيانات اعتماد');
+          if (authorizationFailure || attempt == 9) rethrow;
+          if (mounted) {
+            _setState(() {
+              _status = 'Backend قيد التشغيل؛ ننتظر جاهزية FastAPI (${attempt + 1}/10)…';
+              _error = null;
+            });
+          }
+          await Future<void>.delayed(const Duration(seconds: 2));
+        }
+      }
+      if (lastStartupError != null) throw lastStartupError;
       if (!mounted) return;
 
       // The first usable chat frame must not wait for notification bookkeeping,

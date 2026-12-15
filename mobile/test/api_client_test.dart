@@ -270,6 +270,37 @@ void main() {
     client.close();
   });
 
+  test('bounds health readiness timeout across a slow token refresh', () async {
+    const expiredAccess = 'rhm_expired_access_token_that_is_long_enough_123456';
+    const refresh = 'rhm_current_refresh_token_that_is_long_enough_123456';
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: expiredAccess,
+      refreshToken: refresh,
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/mobile/auth/refresh') {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          return http.Response('{"access_token":"$token","refresh_token":"$refresh"}', 200);
+        }
+        return http.Response('{"detail":"expired"}', 401);
+      }),
+    );
+
+    final stopwatch = Stopwatch()..start();
+    await expectLater(
+      client.checkConnection(timeout: const Duration(milliseconds: 40)),
+      throwsA(
+        isA<RhmApiException>().having(
+          (error) => error.message,
+          'message',
+          contains('مهلة تجديد'),
+        ),
+      ),
+    );
+    expect(stopwatch.elapsed, lessThan(const Duration(milliseconds: 500)));
+    client.close();
+  });
+
   test('clears persisted credentials when refresh is rejected', () async {
     const access = 'rhm_expired_access_token_that_is_long_enough_123456';
     const refresh = 'rhm_expired_refresh_token_that_is_long_enough_123456';

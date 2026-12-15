@@ -1,0 +1,35 @@
+package com.rhm.rhm_mobile
+
+import android.content.Context
+import android.os.Build
+import android.os.SystemClock
+
+/**
+ * Versioned Flutter <-> Android contract for the native RHM runtime host.
+ *
+ * This first milestone intentionally reports host capability only. It does not
+ * claim that Core services, storage, agents, or MCP have been ported to Kotlin.
+ */
+internal object RhmNativeRuntimeBridge {
+    const val CHANNEL = "com.rhm.rhm_mobile/native_runtime"
+    private const val PROTOCOL_VERSION = 1
+    private const val HOST_VERSION = "0.1.0"
+
+    fun getRuntimeInfo(context: Context): Map<String, Any> = mapOf(
+        "protocolVersion" to PROTOCOL_VERSION,
+        "hostVersion" to HOST_VERSION,
+        "platform" to "android",
+        "sdkInt" to Build.VERSION.SDK_INT,
+        "deviceAbi" to (Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"),
+        "packageName" to context.packageName,
+        "processUptimeMs" to SystemClock.elapsedRealtime(),
+        "hostStatus" to "initialized",
+        "coreIntegrated" to false,
+        "storageIntegrated" to false,
+        "agentsIntegrated" to false,
+        "mcpIntegrated" to false,
+        "pythonRuntimePackaged" to false,
+        "runtimeServiceCount" to RhmRuntimeServices.registry.snapshot().size,
+        "runtimeServices" to RhmRuntimeServices.registry.snapshot().map { it.toChannelMap() }
+    )
+}
