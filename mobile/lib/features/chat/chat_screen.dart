@@ -362,7 +362,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ),
           actions: [
             PopupMenuButton<String>(
-              tooltip: 'إجراءات RHM',
+              tooltip: 'إجراءات RHM — $_status',
               icon: const Icon(Icons.more_vert_rounded),
               onSelected: (value) {
                 switch (value) {
@@ -456,6 +456,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   SafeArea(
                     child: Column(
             children: [
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
               Expanded(
                 child: Scrollbar(
                   controller: _scrollController,
