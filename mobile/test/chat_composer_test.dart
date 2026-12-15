@@ -115,4 +115,53 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });
+
+  testWidgets('composer stays above the Android keyboard and keeps send reachable', (tester) async {
+    final controller = TextEditingController();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: RhmTheme.light,
+        home: Scaffold(
+          resizeToAvoidBottomInset: true,
+          body: Column(
+            children: [
+              const Expanded(child: SizedBox.expand()),
+              RhmChatComposer(
+                controller: controller,
+                projects: const [],
+                selectedProjectName: null,
+                projectScopeInitialized: false,
+                hasPendingRequest: false,
+                isBusy: false,
+                isListening: false,
+                isSpeaking: false,
+                onProjectChanged: (_) {},
+                onTextChanged: (_) {},
+                directionFor: (_) => TextDirection.rtl,
+                onToggleRecording: () {},
+                onSend: () {},
+                onStopSpeaking: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final sendRect = tester.getRect(find.byTooltip('إرسال الرسالة'));
+    expect(sendRect.bottom, lessThanOrEqualTo(545));
+    expect(sendRect.height, greaterThanOrEqualTo(48));
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
 }
