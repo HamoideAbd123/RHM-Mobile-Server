@@ -72,7 +72,7 @@ if chaquopy_plugin not in root_gradle_text:
     if plugins_anchor not in root_gradle_text:
         raise SystemExit("Could not locate root Gradle plugins block for Chaquopy")
     root_gradle_text = root_gradle_text.replace(
-        plugins_anchor, plugins_anchor + "    " + chaquopy_plugin + "\\n", 1
+        plugins_anchor, plugins_anchor + "    " + chaquopy_plugin + "\n", 1
     )
     root_gradle_path.write_text(root_gradle_text, encoding="utf-8")
 
@@ -114,49 +114,49 @@ gradle_text = gradle_path.read_text(encoding="utf-8")
 
 # Apply Chaquopy to the generated Android app module.
 if 'id("com.chaquo.python")' not in gradle_text:
-    android_plugin_anchor = '    id("com.android.application")\\n'
+    android_plugin_anchor = '    id("com.android.application")\n'
     if android_plugin_anchor not in gradle_text:
         raise SystemExit("Could not locate Android application plugin for Chaquopy")
     gradle_text = gradle_text.replace(
         android_plugin_anchor,
-        android_plugin_anchor + '    id("com.chaquo.python")\\n',
+        android_plugin_anchor + '    id("com.chaquo.python")\n',
         1,
     )
 
 # Python 3.13 is currently supported by Chaquopy 17.2 on ARM64 / minSdk 24.
 abi_filter_line = '        ndk { abiFilters.clear(); abiFilters.add("arm64-v8a") }'
 if 'abiFilters.clear(); abiFilters.add("arm64-v8a")' not in gradle_text:
-    default_config_anchor = "    defaultConfig {\\n"
+    default_config_anchor = "    defaultConfig {\n"
     if default_config_anchor not in gradle_text:
         raise SystemExit("Could not locate defaultConfig for Chaquopy ABI filter")
     gradle_text = gradle_text.replace(
         default_config_anchor,
-        default_config_anchor + abi_filter_line + "\\n",
+        default_config_anchor + abi_filter_line + "\n",
         1,
     )
 
 # Test only the Android candidate dependency set. PostgreSQL, MCP, cryptography,
 # CLI tools and Uvicorn's optional native speedups are intentionally excluded.
 if "chaquopy {" not in gradle_text:
-    flutter_anchor = "flutter {\\n"
+    flutter_anchor = "flutter {\n"
     if flutter_anchor not in gradle_text:
         raise SystemExit("Could not locate flutter block for Chaquopy configuration")
     chaquopy_block = (
-        "chaquopy {\\n"
-        "    defaultConfig {\\n"
-        "        version = \"3.13\"\\n"
-        "        pip {\\n"
-        "            install(\"fastapi==0.162.0\")\\n"
-        "            install(\"uvicorn==0.54.0\")\\n"
-        "            install(\"sqlalchemy==2.1.8\")\\n"
-        "            install(\"alembic==1.20.1\")\\n"
-        "            install(\"pydantic==2.14.2\")\\n"
-        "            install(\"pydantic-settings==2.16.2\")\\n"
-        "            install(\"httpx==0.28.1\")\\n"
-        "            install(\"python-dotenv==1.2.4\")\\n"
-        "        }\\n"
-        "    }\\n"
-        "}\\n\\n"
+        "chaquopy {\n"
+        "    defaultConfig {\n"
+        "        version = \"3.13\"\n"
+        "        pip {\n"
+        "            install(\"fastapi==0.162.0\")\n"
+        "            install(\"uvicorn==0.54.0\")\n"
+        "            install(\"sqlalchemy==2.1.8\")\n"
+        "            install(\"alembic==1.20.1\")\n"
+        "            install(\"pydantic==2.14.2\")\n"
+        "            install(\"pydantic-settings==2.16.2\")\n"
+        "            install(\"httpx==0.28.1\")\n"
+        "            install(\"python-dotenv==1.2.4\")\n"
+        "        }\n"
+        "    }\n"
+        "}\n\n"
     )
     gradle_text = gradle_text.replace(flutter_anchor, chaquopy_block + flutter_anchor, 1)
 
