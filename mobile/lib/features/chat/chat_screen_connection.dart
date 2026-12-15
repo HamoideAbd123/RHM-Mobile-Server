@@ -43,7 +43,6 @@ extension _ChatScreenConnection on _ChatScreenState {
         ? savedUrl!.trim()
         : RhmApiClient.defaultServerUrl;
     _serverUrl.text = url;
-    await _clearAndroidHealthToken();
     final effectiveToken = deviceAccessToken ?? token;
     if ((effectiveToken == null || effectiveToken.trim().isEmpty) &&
         (deviceRefreshToken == null || deviceRefreshToken.isEmpty)) {
@@ -74,16 +73,23 @@ extension _ChatScreenConnection on _ChatScreenState {
 
     try {
       await api.checkConnection();
-      await _clearAndroidHealthToken();
-      if (deviceRefreshToken != null) {
-        await _ensureBackgroundSession(api);
-      }
       if (!mounted) return;
+
+      // The first usable chat frame must not wait for notification bookkeeping,
+      // credential cleanup, or optional background-session provisioning.
       _setState(() => _connectionReady = true);
-      await RhmServerUpdateNotifications.instance.prime(api);
-      await _loadProviders();
-      await _loadProjects();
-      await _restoreConversation();
+      unawaited(_clearAndroidHealthToken());
+      if (deviceRefreshToken != null) {
+        unawaited(_ensureBackgroundSession(api));
+      }
+      unawaited(RhmServerUpdateNotifications.instance.prime(api));
+
+      // Provider discovery is independent of the workspace and conversation
+      // restore. Keep project-before-conversation ordering to preserve scope.
+      await Future.wait<void>([
+        _loadProviders(),
+        _loadProjects().then((_) => _restoreConversation()),
+      ]);
       if (mounted) {
         _setState(() {
           _connectionReady = true;
