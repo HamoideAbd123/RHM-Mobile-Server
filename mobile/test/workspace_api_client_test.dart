@@ -158,6 +158,56 @@ void main() {
     client.close();
   });
 
+  test('streams authenticated conversation deltas and final persisted turn', () async {
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: testToken,
+      httpClient: MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(
+          request.url.path,
+          '/conversations/conversation-1/messages/stream',
+        );
+        expect(request.headers['authorization'], 'Bearer $testToken');
+        expect(request.headers['accept'], 'text/event-stream');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['prompt'], 'Hello by voice');
+        expect(body['request_id'], '8e03978e-40d5-43e8-bc93-6894a57f9324');
+        return http.Response(
+          'event: delta\\n'
+          'data: {"delta":"Hello ","provider":"ollama","model":"local"}\\n'
+          '\\n'
+          'event: delta\\n'
+          'data: {"delta":"there.","provider":"ollama","model":"local"}\\n'
+          '\\n'
+          'event: done\\n'
+          'data: {"conversation_id":"conversation-1","replayed":false,'
+          '"user_message":{"id":"user-1","conversation_id":"conversation-1",'
+          '"role":"user","content":"Hello by voice","created_at":"2026-11-07T00:00:00Z"},'
+          '"assistant_message":{"id":"assistant-1","conversation_id":"conversation-1",'
+          '"role":"assistant","content":"Hello there.","provider":"ollama",'
+          '"model":"local","created_at":"2026-11-07T00:00:01Z"}}\\n'
+          '\\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      }),
+    );
+    final deltas = <String>[];
+
+    final turn = await client.sendConversationMessageStream(
+      'conversation-1',
+      'Hello by voice',
+      requestId: '8e03978e-40d5-43e8-bc93-6894a57f9324',
+      onDelta: deltas.add,
+    );
+
+    expect(deltas, ['Hello ', 'there.']);
+    expect(turn.assistantMessage.content, 'Hello there.');
+    expect(turn.replayed, isFalse);
+    client.close();
+  });
+
   test('supports project, task, memory and safe-agent API contracts', () async {
     final responses = <String, http.Response>{
       '/projects': http.Response(
