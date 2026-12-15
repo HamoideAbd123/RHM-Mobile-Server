@@ -174,20 +174,20 @@ void main() {
         expect(body['prompt'], 'Hello by voice');
         expect(body['request_id'], '8e03978e-40d5-43e8-bc93-6894a57f9324');
         return http.Response(
-          'event: delta\\n'
-          'data: {"delta":"Hello ","provider":"ollama","model":"local"}\\n'
-          '\\n'
-          'event: delta\\n'
-          'data: {"delta":"there.","provider":"ollama","model":"local"}\\n'
-          '\\n'
-          'event: done\\n'
+          'event: delta\n'
+          'data: {"delta":"Hello ","provider":"ollama","model":"local"}\n'
+          '\n'
+          'event: delta\n'
+          'data: {"delta":"there.","provider":"ollama","model":"local"}\n'
+          '\n'
+          'event: done\n'
           'data: {"conversation_id":"conversation-1","replayed":false,'
           '"user_message":{"id":"user-1","conversation_id":"conversation-1",'
           '"role":"user","content":"Hello by voice","created_at":"2026-11-07T00:00:00Z"},'
           '"assistant_message":{"id":"assistant-1","conversation_id":"conversation-1",'
           '"role":"assistant","content":"Hello there.","provider":"ollama",'
-          '"model":"local","created_at":"2026-11-07T00:00:01Z"}}\\n'
-          '\\n',
+          '"model":"local","created_at":"2026-11-07T00:00:01Z"}}\n'
+          '\n',
           200,
           headers: {'content-type': 'text/event-stream'},
         );
