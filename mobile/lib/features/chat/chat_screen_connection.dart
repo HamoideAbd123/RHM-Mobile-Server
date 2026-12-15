@@ -78,7 +78,9 @@ extension _ChatScreenConnection on _ChatScreenState {
       // The first usable chat frame must not wait for notification bookkeeping,
       // credential cleanup, or optional background-session provisioning.
       _setState(() => _connectionReady = true);
-      unawaited(_clearAndroidHealthToken());
+      unawaited(_clearAndroidHealthToken().catchError((Object error) {
+        debugPrint('RHM health-token cleanup deferred: $error');
+      }));
       if (deviceRefreshToken != null) {
         unawaited(_ensureBackgroundSession(api));
       }
