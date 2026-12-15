@@ -143,10 +143,7 @@ void main() {
       ),
     );
 
-    final microphone = tester.widget<IconButton>(
-      find.byTooltip('مقاطعة الرد والاستماع'),
-    );
-    expect(microphone.onPressed, isNotNull);
+    expect(find.byTooltip('مقاطعة الرد والاستماع'), findsOneWidget);
     await tester.tap(find.byTooltip('مقاطعة الرد والاستماع'));
     expect(interrupted, isTrue);
 
