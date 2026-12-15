@@ -76,9 +76,9 @@ root_gradle_text = root_gradle_path.read_text(encoding="utf-8")
 chaquopy_plugin = 'id("com.chaquo.python") version "17.2.0" apply false'
 if chaquopy_plugin not in root_gradle_text:
     root_gradle_text = (
-        "plugins {\\n"
-        "    " + chaquopy_plugin + "\\n"
-        "}\\n\\n"
+        "plugins {\n"
+        "    " + chaquopy_plugin + "\n"
+        "}\n\n"
         + root_gradle_text
     )
     root_gradle_path.write_text(root_gradle_text, encoding="utf-8")
