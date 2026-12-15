@@ -126,6 +126,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _speechInitialized = false;
   bool _offlineRecognition = false;
   bool _speaking = false;
+  bool _voiceReplyPending = false;
+  String _voiceSpeechBuffer = '';
+  Future<void> _voiceSpeechQueue = Future<void>.value();
+  int _voicePlaybackEpoch = 0;
   List<RhmProviderInfo> _providers = [];
   String? _preferredProvider;
   String? _preferredModel;
