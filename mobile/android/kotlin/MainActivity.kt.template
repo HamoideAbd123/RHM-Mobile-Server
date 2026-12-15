@@ -144,7 +144,7 @@ class MainActivity : FlutterActivity() {
                 RhmRuntimeService.start(this, startBackend = false)
             }
             RhmRuntimeService.runBackendCommand(this, action)
-            result.success(mapOf("accepted" to true, "action" to action))
+            result.success(null)
         } catch (error: SecurityException) {
             result.error("termux_permission_required", error.message, null)
         } catch (error: IllegalStateException) {
