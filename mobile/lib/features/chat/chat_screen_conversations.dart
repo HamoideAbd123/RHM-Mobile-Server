@@ -466,17 +466,19 @@ extension _ChatScreenConversations on _ChatScreenState {
       if (shouldFollowResponse) _scrollToLatest(force: true);
     } on RhmApiException catch (error) {
       streamRenderTimer?.cancel();
-      if (streamedMessageAdded && mounted) {
+      if (streamedAssistantText.isNotEmpty && mounted) {
         _voicePlaybackEpoch++;
         _voiceSpeechBuffer = '';
         _voiceSpeechQueue = Future<void>.value();
         _voiceReplyPending = speakVoiceReply;
         unawaited(_tts.stop());
-        _setState(() {
-          if (_messages.isNotEmpty && !_messages.last.isUser) {
-            _messages.removeLast();
-          }
-        });
+        if (streamedMessageAdded) {
+          _setState(() {
+            if (_messages.isNotEmpty && !_messages.last.isUser) {
+              _messages.removeLast();
+            }
+          });
+        }
       }
       if (mounted) {
         _setState(() {
@@ -492,17 +494,19 @@ extension _ChatScreenConversations on _ChatScreenState {
       }
     } catch (_) {
       streamRenderTimer?.cancel();
-      if (streamedMessageAdded && mounted) {
+      if (streamedAssistantText.isNotEmpty && mounted) {
         _voicePlaybackEpoch++;
         _voiceSpeechBuffer = '';
         _voiceSpeechQueue = Future<void>.value();
         _voiceReplyPending = speakVoiceReply;
         unawaited(_tts.stop());
-        _setState(() {
-          if (_messages.isNotEmpty && !_messages.last.isUser) {
-            _messages.removeLast();
-          }
-        });
+        if (streamedMessageAdded) {
+          _setState(() {
+            if (_messages.isNotEmpty && !_messages.last.isUser) {
+              _messages.removeLast();
+            }
+          });
+        }
       }
       if (mounted) {
         _setState(() {
