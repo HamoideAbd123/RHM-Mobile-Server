@@ -425,10 +425,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             const SizedBox(width: 6),
           ],
         ) : null,
-        bottomNavigationBar: keyboardVisible || _selectedDestination == 0
+        bottomNavigationBar: keyboardVisible
             ? null
             : isWide
-                ? const RhmAppVersionFooter()
+                ? (_selectedDestination == 0
+                    ? null
+                    : const RhmAppVersionFooter())
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
