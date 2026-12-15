@@ -21,6 +21,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
             onOpenConnectionSettings: _showConnectionSettings,
             onOpenAndroidRuntime: () => _openWorkspace('android-runtime'),
             onOpenVoiceDiagnostics: () => _openWorkspace('voice'),
+            onOpenAudioLibrary: () => _openWorkspace('audio-library'),
             onCheckAppUpdates: () => _checkForUpdates(),
             onRefreshProviders: _connectionReady ? _loadProviders : null,
             onProviderChanged: (value) {
@@ -51,6 +52,14 @@ extension _ChatScreenNavigation on _ChatScreenState {
     if (section == 'android-runtime') {
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const RhmAndroidRuntimeScreen()),
+      );
+      return;
+    }
+
+    // The local audio library is device-only and remains available offline.
+    if (section == 'audio-library') {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const RhmAudioLibraryScreen()),
       );
       return;
     }
