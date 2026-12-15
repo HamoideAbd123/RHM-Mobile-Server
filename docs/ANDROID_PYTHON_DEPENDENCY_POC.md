@@ -1,7 +1,7 @@
 # Android Python dependency proof — isolated experiment
 
 **Status:** Experimental branch; not production integration.  
-**Branch:** `feature/android-python-dependency-poc-2026-12-16`  
+**Branch:** `feature/android-python-dependency-poc-v2`  
 **Purpose:** Determine whether Chaquopy can package the smallest runtime dependency set needed for the proposed local FastAPI + SQLite server.
 
 ## Scope
@@ -43,3 +43,16 @@ Chaquopy requires the Python major/minor version on the build machine to match t
 The earlier run failed before pip dependency resolution because the GitHub Actions runner did not have Python 3.13 available on PATH. That result was an environment-preparation failure, not a package compatibility failure.
 
 Reference: [Chaquopy 17.2 buildPython setting](https://chaquo.com/chaquopy/doc/current/android.html#buildpython).
+
+## Native dependency exception: pydantic-core
+
+The initial Android dependency resolution reached the first native extension and failed because PyPI does not publish a CPython 3.13 Android ARM64 wheel for `pydantic-core==2.50.2`. The upstream sdist is pinned by SHA-256 in `scripts/build_android_pydantic_core_wheel.sh`.
+
+For this experiment, CI uses the official Chaquopy-recommended `cibuildwheel` Android target to build a wheel for CPython 3.13, Android API 24, ARM64. The generated wheel is a CI artifact and is copied into the temporary generated Android app so Chaquopy pip can install it through `--find-links`. It is not checked into the repository and is not distributed as a general-purpose wheel.
+
+The wheel-build stage must pass before the Gradle/Chaquopy packaging stage can proceed. A successful cross-compile is not a substitute for the later on-device import test; runtime loading against Chaquopy embedded `libpython` remains a separate acceptance gate.
+
+References:
+- [Chaquopy guidance for building and using Android wheels](https://github.com/chaquo/chaquopy/blob/master/server/pypi/README.md)
+- [cibuildwheel Android cross-compilation requirements](https://cibuildwheel.pypa.io/en/v4.3.1/platforms/)
+- [pydantic-core 2.50.2 source distribution metadata](https://pypi.org/project/pydantic_core/2.50.2/)
