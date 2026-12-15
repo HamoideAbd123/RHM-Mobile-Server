@@ -156,15 +156,15 @@ if github_env:
         name = "googleMavenCentralMirror"
         url = uri("%s")
     }
+    settings.dependencyResolutionManagement.repositories.maven {
+        name = "googleMavenCentralMirrorDependencies"
+        url = uri("%s")
+    }
 }
 
 gradle.beforeProject { project ->
     project.buildscript.repositories.maven {
         name = "googleMavenCentralMirrorBuildscript"
-        url = uri("%s")
-    }
-    project.repositories.maven {
-        name = "googleMavenCentralMirrorProject"
         url = uri("%s")
     }
 }
