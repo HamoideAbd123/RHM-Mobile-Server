@@ -45,6 +45,7 @@ cp "${KOTLIN_SOURCE}/RhmTermuxRuntimeController.kt.template" "${KOTLIN_PACKAGE_D
 cp "${KOTLIN_SOURCE}/RhmHealthTokenStore.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmHealthTokenStore.kt"
 python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" "${ANDROID_PROJECT}/android/settings.gradle.kts" <<'PY'
 from pathlib import Path
+import os
 import sys
 
 manifest_path = Path(sys.argv[1])
@@ -137,20 +138,40 @@ if missing_gradle:
 
 gradle_path.write_text(gradle_text, encoding="utf-8")
 
-# Use Google's Maven Central mirror before the canonical endpoint. This keeps
-# transient Maven Central 429 responses from blocking otherwise valid builds.
-settings_text = settings_path.read_text(encoding="utf-8")
-mirror_repository = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
-if mirror_repository not in settings_text:
-    repository_anchor = "repositories {\n"
-    if settings_text.count(repository_anchor) < 1:
-        raise SystemExit("Could not safely locate the generated Gradle plugin repository block")
-    settings_text = settings_text.replace(
-        repository_anchor,
-        repository_anchor + "        " + mirror_repository + "\n",
-        1,
-    )
-settings_path.write_text(settings_text, encoding="utf-8")
+# Use Google's Maven Central mirror for plugin, buildscript, and project
+# dependency resolution. An init script also applies to Flutter's included
+# Gradle build, not only the generated Android host project.
+mirror_url = "https://maven-central.storage-download.googleapis.com/maven2/"
+init_script_path = ANDROID_PROJECT / "rhm-maven-mirror.init.gradle"
+init_script_path.write_text(
+    """gradle.beforeSettings { settings ->
+    settings.pluginManagement.repositories.maven {
+        name = "googleMavenCentralMirror"
+        url = uri("%s")
+    }
+}
+
+gradle.beforeProject { project ->
+    project.buildscript.repositories.maven {
+        name = "googleMavenCentralMirrorBuildscript"
+        url = uri("%s")
+    }
+    project.repositories.maven {
+        name = "googleMavenCentralMirrorProject"
+        url = uri("%s")
+    }
+}
+""" % (mirror_url, mirror_url, mirror_url),
+    encoding="utf-8",
+)
+
+# GitHub Actions persists this setting for the subsequent Flutter build step.
+github_env = os.environ.get("GITHUB_ENV")
+if github_env:
+    current_gradle_opts = os.environ.get("GRADLE_OPTS", "").strip()
+    gradle_opts = f"{current_gradle_opts} -I {init_script_path}".strip()
+    with open(github_env, "a", encoding="utf-8") as env_file:
+        env_file.write(f"GRADLE_OPTS={gradle_opts}\n")
 
 PY
 
