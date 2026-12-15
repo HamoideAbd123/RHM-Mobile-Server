@@ -20,6 +20,25 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
+            "com.rhm.rhm_mobile/embedded_python"
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "probe") {
+                result.notImplemented()
+            } else {
+                try {
+                    result.success(RhmEmbeddedPythonRuntime.probe(applicationContext))
+                } catch (_: Exception) {
+                    result.error(
+                        "embedded_python_probe_failed",
+                        "Embedded Python dependency probe failed.",
+                        null
+                    )
+                }
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
             RhmNativeRuntimeBridge.CHANNEL
         ).setMethodCallHandler { call, result ->
             when (call.method) {
