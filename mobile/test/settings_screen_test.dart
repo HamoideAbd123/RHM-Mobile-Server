@@ -6,6 +6,7 @@ void main() {
   testWidgets('settings remain accessible when the backend is offline', (tester) async {
     var connectionOpened = false;
     var voiceDiagnosticsOpened = false;
+    var audioLibraryOpened = false;
     ThemeMode? selectedThemeMode;
 
     await tester.pumpWidget(
@@ -22,6 +23,7 @@ void main() {
           onOpenConnectionSettings: () => connectionOpened = true,
           onOpenAndroidRuntime: () {},
           onOpenVoiceDiagnostics: () => voiceDiagnosticsOpened = true,
+          onOpenAudioLibrary: () => audioLibraryOpened = true,
           onCheckAppUpdates: () {},
           onProviderChanged: (_) {},
           onModelChanged: (_) {},
@@ -65,5 +67,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('تشخيص الصوت'));
     expect(voiceDiagnosticsOpened, isTrue);
+
+    await tester.scrollUntilVisible(
+      find.text('مكتبة التسجيلات الصوتية'),
+      180,
+      scrollable: settingsScrollable,
+    );
+    await tester.ensureVisible(find.text('مكتبة التسجيلات الصوتية'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مكتبة التسجيلات الصوتية'));
+    expect(audioLibraryOpened, isTrue);
   });
 }
