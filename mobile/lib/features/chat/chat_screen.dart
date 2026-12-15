@@ -169,7 +169,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _serverUrl.text = RhmApiClient.defaultServerUrl;
     _bootstrap();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _checkForUpdates(silent: true);
+      // Release discovery is non-critical for first paint and can perform I/O.
+      unawaited(Future<void>.delayed(const Duration(seconds: 4), () {
+        if (mounted) _checkForUpdates(silent: true);
+      }));
     });
     _updateTimer = Timer.periodic(_updateCheckInterval, (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -180,7 +183,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       const Duration(minutes: 2),
       (_) => _pollServerUpdateNotifications(),
     );
-    unawaited(RhmServerUpdateNotifications.instance.initialize());
+    // Notification plugins are initialized after the first frame in main.dart.
   }
 
 
