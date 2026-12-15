@@ -139,12 +139,19 @@ if missing_gradle:
 gradle_path.write_text(gradle_text, encoding="utf-8")
 
 # Use Google's Maven Central mirror for plugin, buildscript, and project
-# dependency resolution. An init script also applies to Flutter's included
+# dependency resolution. An init.d script also applies to Flutter's included
 # Gradle build, not only the generated Android host project.
-mirror_url = "https://maven-central.storage-download.googleapis.com/maven2/"
-init_script_path = android_project / "rhm-maven-mirror.init.gradle"
-init_script_path.write_text(
-    """gradle.beforeSettings { settings ->
+github_env = os.environ.get("GITHUB_ENV")
+if github_env:
+    gradle_user_home = Path(
+        os.environ.get("GRADLE_USER_HOME", str(Path.home() / ".gradle"))
+    )
+    init_dir = gradle_user_home / "init.d"
+    init_dir.mkdir(parents=True, exist_ok=True)
+    init_script_path = init_dir / "rhm-maven-mirror.gradle"
+    mirror_url = "https://maven-central.storage-download.googleapis.com/maven2/"
+    init_script_path.write_text(
+        """gradle.beforeSettings { settings ->
     settings.pluginManagement.repositories.maven {
         name = "googleMavenCentralMirror"
         url = uri("%s")
@@ -162,16 +169,8 @@ gradle.beforeProject { project ->
     }
 }
 """ % (mirror_url, mirror_url, mirror_url),
-    encoding="utf-8",
-)
-
-# GitHub Actions persists this setting for the subsequent Flutter build step.
-github_env = os.environ.get("GITHUB_ENV")
-if github_env:
-    current_gradle_opts = os.environ.get("GRADLE_OPTS", "").strip()
-    gradle_opts = f"{current_gradle_opts} -I {init_script_path}".strip()
-    with open(github_env, "a", encoding="utf-8") as env_file:
-        env_file.write(f"GRADLE_OPTS={gradle_opts}\n")
+        encoding="utf-8",
+    )
 
 PY
 
