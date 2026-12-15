@@ -213,9 +213,10 @@ extension RhmConversationsApi on RhmApiClient {
       throw const RhmApiException('أرسل خادم RHM حدثًا متدفقًا غير صالح.');
     }
 
-    if (completedTurn == null) {
+    final turn = completedTurn;
+    if (turn == null) {
       throw const RhmApiException('انقطع تدفق RHM قبل تأكيد حفظ الرد.');
     }
-    return completedTurn;
+    return turn;
   }
 }
