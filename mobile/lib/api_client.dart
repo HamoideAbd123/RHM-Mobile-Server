@@ -158,17 +158,34 @@ class RhmApiClient {
     } else {
       request.headers.remove('authorization');
     }
+    final deadline = Stopwatch()..start();
     final response = await _dispatch(request, timeout: timeout);
     if (response.statusCode != 401 || _refreshToken == null) {
       return response;
     }
 
-    await _refreshCredentials();
+    // Treat the supplied timeout as an end-to-end deadline, including token
+    // refresh and the authenticated retry. A slow refresh must not multiply
+    // the startup readiness window.
+    var remaining = timeout - deadline.elapsed;
+    if (remaining <= Duration.zero) {
+      throw const RhmApiException('انتهت مهلة الاتصال قبل تجديد اعتماد RHM.');
+    }
+    try {
+      await _refreshCredentials().timeout(remaining);
+    } on TimeoutException {
+      throw const RhmApiException('انتهت مهلة تجديد اعتماد RHM.');
+    }
+
+    remaining = timeout - deadline.elapsed;
+    if (remaining <= Duration.zero) {
+      throw const RhmApiException('انتهت مهلة الاتصال قبل إعادة المحاولة.');
+    }
     final retry = http.Request(method, uri)
       ..headers.addAll(headers)
       ..bodyBytes = bodyBytes;
     retry.headers['authorization'] = 'Bearer $_token';
-    return _dispatch(retry, timeout: timeout);
+    return _dispatch(retry, timeout: remaining);
   }
 
   Future<void> _refreshCredentials() {
