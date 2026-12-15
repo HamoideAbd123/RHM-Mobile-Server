@@ -43,14 +43,14 @@ cp "${KOTLIN_SOURCE}/RhmRuntimeService.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmRu
 cp "${KOTLIN_SOURCE}/RhmBootReceiver.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmBootReceiver.kt"
 cp "${KOTLIN_SOURCE}/RhmTermuxRuntimeController.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmTermuxRuntimeController.kt"
 cp "${KOTLIN_SOURCE}/RhmHealthTokenStore.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmHealthTokenStore.kt"
-python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" "${ANDROID_PROJECT}/android/settings.gradle.kts" <<'PY'
+python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" "${ANDROID_PROJECT}" <<'PY'
 from pathlib import Path
 import os
 import sys
 
 manifest_path = Path(sys.argv[1])
 gradle_path = Path(sys.argv[2])
-settings_path = Path(sys.argv[3])
+android_project = Path(sys.argv[3])
 text = manifest_path.read_text(encoding="utf-8")
 permission = '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n'
 if "android.permission.REQUEST_INSTALL_PACKAGES" not in text:
@@ -142,7 +142,7 @@ gradle_path.write_text(gradle_text, encoding="utf-8")
 # dependency resolution. An init script also applies to Flutter's included
 # Gradle build, not only the generated Android host project.
 mirror_url = "https://maven-central.storage-download.googleapis.com/maven2/"
-init_script_path = ANDROID_PROJECT / "rhm-maven-mirror.init.gradle"
+init_script_path = android_project / "rhm-maven-mirror.init.gradle"
 init_script_path.write_text(
     """gradle.beforeSettings { settings ->
     settings.pluginManagement.repositories.maven {
