@@ -66,7 +66,7 @@ void main() {
       TextDirection.rtl,
     );
 
-    await tester.tap(find.byTooltip('تسجيل صوتي'));
+    await tester.tap(find.byTooltip('مقاطعة الرد والاستماع'));
     await tester.tap(find.byTooltip('إرسال الرسالة'));
     await tester.tap(find.byTooltip('إيقاف القراءة الصوتية'));
     expect(recorded, isTrue);
@@ -111,6 +111,44 @@ void main() {
     );
     expect(sendButton.onPressed, isNull);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
+  testWidgets('composer allows microphone interruption during spoken response', (tester) async {
+    final controller = TextEditingController();
+    var interrupted = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: RhmTheme.dark,
+        home: Scaffold(
+          body: RhmChatComposer(
+            controller: controller,
+            projects: const [],
+            selectedProjectName: null,
+            projectScopeInitialized: false,
+            hasPendingRequest: true,
+            isBusy: true,
+            isListening: false,
+            isSpeaking: true,
+            onProjectChanged: (_) {},
+            onTextChanged: (_) {},
+            directionFor: (_) => TextDirection.rtl,
+            onToggleRecording: () => interrupted = true,
+            onSend: () {},
+            onStopSpeaking: () {},
+          ),
+        ),
+      ),
+    );
+
+    final microphone = tester.widget<IconButton>(
+      find.byTooltip('مقاطعة الرد والاستماع'),
+    );
+    expect(microphone.onPressed, isNotNull);
+    await tester.tap(find.byTooltip('مقاطعة الرد والاستماع'));
+    expect(interrupted, isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
