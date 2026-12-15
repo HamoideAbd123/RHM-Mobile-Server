@@ -1,0 +1,152 @@
+# Standalone Android Runtime — Architecture Decision and Proof of Concept
+
+**Status:** Approved direction; implementation not yet validated  
+**Decision date:** 2026-12-15  
+**Working branch:** `feature/standalone-android-runtime-poc`  
+**Scope:** Mobile repository only. The private Core repository remains authoritative for backend source.
+
+## 1. Accepted architecture decision
+
+RHM will use independent local runtimes:
+
+- **Android:** RHM can operate on the phone without Termux or Debian being installed. Its data is local to the phone.
+- **Desktop:** RHM runs its own local runtime and data store on the computer.
+- **Synchronization:** device-to-device synchronization is optional, explicit, authenticated, encrypted in transit, conflict-aware, and disabled until separately implemented and reviewed.
+- **Shared application core:** Android and desktop should reuse the same backend domain/application services and API contracts where technically feasible. Platform-specific runtime hosts and storage adapters provide OS/database integration.
+
+Neither device is the mandatory primary server. Losing connectivity to the other device must not prevent local use.
+
+## 2. Important boundary
+
+The Flutter app is currently a client for the private FastAPI service. The current Android integration invokes a Termux-managed supervisor. That is a transitional development/runtime path, not the final standalone architecture.
+
+The target Android application must package and own its compatible runtime and start it through an Android-native lifecycle manager. It must not silently depend on Termux, PRoot, a laptop, or an always-available remote service.
+
+A standalone application does not imply that every AI model runs locally. Model inference remains behind provider adapters: a phone may use an explicitly configured remote provider, a reachable local Ollama host, or a future supported on-device model. Local data and core application services must remain useful independently of remote inference.
+
+## 3. Proposed target layout
+
+```text
+RHM shared backend source (private Core repository)
+  ├── domain and application services
+  ├── API contracts / DTOs
+  ├── agent, MCP, memory, projects, tasks and policy services
+  ├── storage interfaces
+  └── provider interfaces
+          │
+          ├── Android host (this repository)
+          │     Flutter UI
+          │       ↕ platform channel
+          │     Kotlin Runtime Host / lifecycle manager
+          │       ↕ embedded Python runtime
+          │     shared backend package
+          │       ↕ Android storage adapter
+          │     app-private local database and files
+          │
+          └── Desktop host (future desktop target)
+                desktop UI
+                  ↕ local runtime host
+                shared backend package
+                  ↕ desktop storage adapter
+                local database and files
+
+Optional device sync: explicit sync service between independently operating devices.
+AI inference: separate provider adapter; not coupled to storage or runtime packaging.
+```
+
+## 4. Runtime technology assessment
+
+The first Android proof of concept will evaluate **Chaquopy** as the embedded Python host because the existing UI is Flutter and its Android project is generated through Gradle. This is a candidate, not a final selection.
+
+The proof of concept must demonstrate:
+1. Flutter can call Kotlin and Kotlin can initialize the embedded Python runtime.
+2. Python imports a minimal, isolated RHM backend package and starts a local health endpoint or equivalent in-process service.
+3. The app can stop/restart the runtime cleanly and report startup failures.
+4. The runtime works on ARM64 and the project's minimum supported Android API.
+5. The APK size, cold-start time, memory use and background behavior are measured on the target Huawei Android 10 device.
+6. The implementation does not require Termux/PRoot or an external shell.
+
+Do not bundle PostgreSQL or Ollama in the first Android milestone. Do not assume that the current Psycopg binary wheel, Uvicorn extras, native extensions, or every Python dependency can run on Android. Each dependency must be checked against Android ABI support and the chosen embedded runtime.
+
+## 5. Initial Core compatibility findings
+
+The private Core repository currently declares Python >=3.11 and these direct runtime dependencies:
+
+- FastAPI and Uvicorn (including the standard extras)
+- SQLAlchemy and Psycopg binary
+- Alembic
+- Pydantic and Pydantic Settings
+- Typer and Rich
+- HTTPX
+- Cryptography
+- MCP SDK
+
+The pinned lock also includes native or platform-sensitive transitive packages such as Psycopg binary, cffi/cryptography, httptools, uvloop and watchfiles. These are **not presumed Android-compatible**.
+
+The Core currently documents PostgreSQL as its source of truth. Android must not silently replace or migrate the user's existing PostgreSQL database. An Android-local database adapter (potentially SQLite) is only a proposal until the code audit proves the required SQLAlchemy behavior, migration strategy, query compatibility, and data export/import semantics.
+
+### Compatibility audit still required
+
+- Enumerate imports and runtime paths that assume PostgreSQL or Psycopg.
+- Identify direct use of OS processes, signals, filesystem paths, Unix sockets, shell commands, and server reload/watch features.
+- Separate backend application services from CLI, web server, desktop-only and operational modules.
+- Verify FastAPI/ASGI server options and whether an in-process ASGI transport or embedded loopback server is more reliable.
+- Audit MCP transport and subprocess assumptions; unsupported transports must be disabled on Android, not emulated unsafely.
+- Audit cryptography/native wheels for ARM64 Android.
+- Inventory file paths, permissions, encryption-at-rest, backups and database migrations.
+- Define an explicit dependency allowlist for the Android package.
+
+## 6. Data and migration safety
+
+- Android data is stored under the app's private storage area.
+- Desktop data remains local to the desktop.
+- No device may overwrite another device's local database as part of synchronization.
+- Sync must use stable object IDs, per-device identity, version/vector metadata, conflict detection, retry-safe operations and explicit deletion/tombstone semantics.
+- Credentials and encryption keys must use platform secure storage/keystore facilities.
+- Existing PostgreSQL data remains untouched throughout the Android proof of concept.
+- No schema migration or destructive database command is allowed as part of this mobile-host milestone.
+
+## 7. Delivery sequence and gates
+
+### Phase A — Compatibility audit
+Produce a dependency/platform matrix against the real private Core source and identify the smallest importable application-service slice. No runtime migration or database changes.
+
+### Phase B — Embedded-runtime spike
+Create an isolated Android-only sample under this repository. Prove Kotlin-to-Python startup and health reporting on ARM64. Measure APK size, startup, memory, stop/restart and Android 10 compatibility.
+
+### Phase C — Storage abstraction
+Only after Phase B passes, isolate repository/database operations behind interfaces. Keep PostgreSQL behavior unchanged for desktop/current runtime. Prototype Android-local storage with separate test data and migration tests.
+
+### Phase D — Backend vertical slice
+Package one low-risk vertical slice (health, settings/device identity, then a read-only domain operation) using the shared application services. Add parity tests against the existing Core implementation.
+
+### Phase E — Incremental feature enablement
+Add features by dependency group. MCP subprocess transports, agent sandboxes, voice/native integrations and local model runtimes require their own platform-specific acceptance gates.
+
+### Phase F — Optional sync
+Design and implement sync only after each device is independently reliable. Sync is not a prerequisite for standalone operation.
+
+## 8. Acceptance criteria before replacing Termux
+
+The standalone runtime is not considered complete until all of the following are evidenced:
+
+- Fresh installation works without Termux or Debian.
+- App startup starts the local backend and reports authenticated readiness.
+- App close/reopen and process death recover without corrupting local data.
+- Android 10 ARM64 device acceptance passes; newer Android background/foreground-service behavior is separately tested.
+- Core features selected for mobile pass parity and regression tests.
+- Local database backup/restore and app upgrade migrations pass.
+- No API tokens, provider secrets, signing keys or database credentials are embedded in the APK.
+- APK size, startup latency, idle/peak memory and battery impact are measured and accepted.
+- Existing Termux runtime and PostgreSQL data remain available as rollback until the new runtime has passed an extended acceptance period.
+
+## 9. Current blockers and verified facts
+
+- PR #10 remains open and unmerged. It is a transitional Termux-on-app-launch change.
+- Latest observed PR #10 workflow run #49518394633: Flutter tests passed and static analysis passed; ARM64 APK build failed while resolving Android Gradle Plugin `com.android.application:9.3.1`. This is a separate CI/build blocker and must be resolved before claiming a usable test APK.
+- The Android Gradle host is generated by `scripts/prepare_android_project.sh`; the checked-in repository stores templates rather than a complete generated Gradle project.
+- No embedded Python runtime, Android storage adapter, standalone backend, or device-sync implementation is claimed to exist yet.
+
+## 10. Next exact engineering action
+
+Complete Phase A by auditing the private Core dependency/import/runtime assumptions and producing a compatibility matrix. Then implement only the smallest Chaquopy ARM64 startup spike in this mobile repository. Do not change Core's production runtime, PostgreSQL schema, existing Termux supervisor, PR #10, or `main` as part of that spike.
