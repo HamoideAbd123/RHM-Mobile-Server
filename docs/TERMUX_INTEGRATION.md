@@ -12,6 +12,14 @@ The Termux wrapper invokes the existing private-core command:
 
 This is intentional. Do not replace it with a raw Uvicorn command: the existing private supervisor owns FastAPI/Uvicorn and the Next.js frontend lifecycle. It restarts an exited API process, periodically checks the frontend, and attempts to restore unhealthy frontend state. PostgreSQL is an existing prerequisite; the wrapper attempts to start already-configured offline Debian clusters using `pg_ctlcluster --skip-systemctl-redirect` when those utilities exist. It never initializes, drops, migrates or resets a database.
 
+## Start Backend when RHM opens
+
+On Android, opening the RHM app sends the fixed `start` action through the existing Termux RUN_COMMAND bridge. The wrapper first checks its protected supervisor PID and process start time; if the same RHM supervisor is already running, it returns without starting a duplicate. This app-launch behavior is independent of the optional **start Backend after phone boot** preference.
+
+After the command is accepted, Flutter waits for the authenticated `GET /mobile/health` connection check to succeed, retrying transient startup failures for up to 30 seconds. Authentication failures are reported immediately rather than retried. If Termux is missing, RUN_COMMAND is not granted, or the owner setup is incomplete, the app reports the failure and keeps saved credentials and local data unchanged. Opening RHM again safely retries the idempotent start action.
+
+The Android foreground monitor may show its ongoing service notification while active; notification permission is not used as a prerequisite for the app-launch Termux command. Android and Huawei battery policies can still stop background components, so this is a user-initiated best-effort startup rather than a guarantee of permanent execution.
+
 ## One-time owner setup
 
 1. Install Termux from a trusted compatible distribution and install the Debian PRoot environment already used by RHM.
