@@ -11,7 +11,7 @@ class RhmEmbeddedPythonProbe {
   static Future<String> run() async {
     final result = await _channel.invokeMethod<String>('probe');
     if (result == null || result.isEmpty) {
-      throw const PlatformException(
+      throw PlatformException(
         code: 'empty_python_probe',
         message: 'Embedded Python returned an empty health result.',
       );
