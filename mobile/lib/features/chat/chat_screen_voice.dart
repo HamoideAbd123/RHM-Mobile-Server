@@ -262,6 +262,9 @@ extension _ChatScreenVoice on _ChatScreenState {
   }
 
   Future<void> _stopSpeaking() async {
+    _voicePlaybackEpoch++;
+    _voiceSpeechBuffer = '';
+    _voiceReplyPending = false;
     await _tts.stop();
     if (mounted) _setState(() => _speaking = false);
   }
