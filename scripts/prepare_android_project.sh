@@ -177,7 +177,7 @@ if 'abiFilters.clear(); abiFilters.add("arm64-v8a")' not in gradle_text:
         raise SystemExit("Could not locate defaultConfig for Chaquopy ABI filter")
     gradle_text = gradle_text.replace(
         default_config_anchor,
-        default_config_anchor + abi_filter_line + "\\n",
+        default_config_anchor + abi_filter_line + "\n",
         1,
     )
 if "chaquopy {" not in gradle_text:
