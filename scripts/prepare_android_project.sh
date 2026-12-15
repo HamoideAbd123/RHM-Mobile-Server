@@ -43,6 +43,10 @@ cp "${KOTLIN_SOURCE}/RhmRuntimeService.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmRu
 cp "${KOTLIN_SOURCE}/RhmBootReceiver.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmBootReceiver.kt"
 cp "${KOTLIN_SOURCE}/RhmTermuxRuntimeController.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmTermuxRuntimeController.kt"
 cp "${KOTLIN_SOURCE}/RhmHealthTokenStore.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmHealthTokenStore.kt"
+cp "${KOTLIN_SOURCE}/RhmEmbeddedPythonRuntime.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmEmbeddedPythonRuntime.kt"
+PYTHON_SOURCE="${MOBILE_DIR}/android/python"
+mkdir -p "${ANDROID_APP}/src/main/python"
+cp -a "${PYTHON_SOURCE}/." "${ANDROID_APP}/src/main/python/"
 python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" "${ANDROID_PROJECT}" <<'PY'
 from pathlib import Path
 import os
@@ -136,6 +140,51 @@ missing_gradle = [item for item in required_gradle if item not in gradle_text]
 if missing_gradle:
     raise SystemExit(f"Generated Gradle file is missing required settings: {missing_gradle}")
 
+gradle_path.write_text(gradle_text, encoding="utf-8")
+
+# Isolated embedded-Python proof of concept. The production Termux path remains intact.
+root_gradle_path = android_project / "android" / "build.gradle.kts"
+root_gradle_text = root_gradle_path.read_text(encoding="utf-8")
+if 'id("com.chaquo.python") version "17.2.0" apply false' not in root_gradle_text:
+    root_gradle_text = """plugins {
+    id("com.chaquo.python") version "17.2.0" apply false
+}
+
+""" + root_gradle_text
+root_gradle_path.write_text(root_gradle_text, encoding="utf-8")
+
+settings_path = android_project / "android" / "settings.gradle.kts"
+settings_text = settings_path.read_text(encoding="utf-8")
+if "mavenCentral()" not in settings_text:
+    raise SystemExit("Generated settings.gradle.kts must include mavenCentral() for Chaquopy")
+
+if 'id("com.chaquo.python")' not in gradle_text:
+    plugins_anchor = "plugins {\n"
+    if plugins_anchor not in gradle_text:
+        raise SystemExit("Could not locate plugins block for Chaquopy")
+    gradle_text = gradle_text.replace(
+        plugins_anchor,
+        plugins_anchor + '    id("com.chaquo.python")\n',
+        1,
+    )
+if 'abiFilters += listOf("arm64-v8a")' not in gradle_text:
+    default_config_anchor = "    defaultConfig {\n"
+    if default_config_anchor not in gradle_text:
+        raise SystemExit("Could not locate defaultConfig for Chaquopy ABI filter")
+    gradle_text = gradle_text.replace(
+        default_config_anchor,
+        default_config_anchor + '        ndk { abiFilters += listOf("arm64-v8a") }\n',
+        1,
+    )
+if "chaquopy {" not in gradle_text:
+    flutter_anchor = "flutter {\n"
+    if flutter_anchor not in gradle_text:
+        raise SystemExit("Could not locate flutter block for Chaquopy configuration")
+    gradle_text = gradle_text.replace(
+        flutter_anchor,
+        'chaquopy {\n    defaultConfig {\n        version = "3.13"\n    }\n}\n\n' + flutter_anchor,
+        1,
+    )
 gradle_path.write_text(gradle_text, encoding="utf-8")
 
 # Use Google's Maven Central mirror for plugin, buildscript, and project
