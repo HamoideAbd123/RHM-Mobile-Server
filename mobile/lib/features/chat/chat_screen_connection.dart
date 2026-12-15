@@ -2,6 +2,7 @@ part of 'chat_screen.dart';
 
 extension _ChatScreenConnection on _ChatScreenState {
   Future<void> _bootstrap() async {
+    String? runtimeStartError;
     // Opening RHM is the user's explicit request to bring up its local backend.
     // The Termux wrapper is idempotent, so an already-running supervisor is not duplicated.
     if (defaultTargetPlatform == TargetPlatform.android) {
@@ -14,6 +15,7 @@ extension _ChatScreenConnection on _ChatScreenState {
           });
         }
       } on RhmAndroidRuntimeException catch (error) {
+        runtimeStartError = error.message;
         if (mounted) {
           _setState(() {
             _status = 'تعذر بدء Backend تلقائياً. تحقق من إعداد Termux ثم أعد المحاولة من مضيف Android المحلي.';
@@ -30,6 +32,14 @@ extension _ChatScreenConnection on _ChatScreenState {
     ]);
     if (!mounted) return;
     await _restoreConnection();
+    // Preserve the actionable Termux setup error when connection restoration
+    // exits early because no saved credentials exist or the backend is offline.
+    if (mounted && runtimeStartError != null && !_connectionReady) {
+      _setState(() {
+        _status = 'تعذر بدء Backend تلقائياً. أصلح إعداد Termux ثم أعد فتح RHM.';
+        _error = runtimeStartError;
+      });
+    }
   }
 
   Future<void> _restoreConnection() async {
