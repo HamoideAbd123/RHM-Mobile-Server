@@ -68,6 +68,20 @@ settings_path = android_project / "android" / "settings.gradle.kts"
 settings_text = settings_path.read_text(encoding="utf-8")
 if "mavenCentral()" not in settings_text:
     raise SystemExit("Generated settings.gradle.kts must include mavenCentral() for Chaquopy")
+
+# Declare the Chaquopy plugin version at the generated Android root project.
+# Flutter's Kotlin DSL scaffold may have no plugins block, so prepend one.
+root_gradle_path = android_project / "android" / "build.gradle.kts"
+root_gradle_text = root_gradle_path.read_text(encoding="utf-8")
+chaquopy_plugin = 'id("com.chaquo.python") version "17.2.0" apply false'
+if chaquopy_plugin not in root_gradle_text:
+    root_gradle_text = (
+        "plugins {\\n"
+        "    " + chaquopy_plugin + "\\n"
+        "}\\n\\n"
+        + root_gradle_text
+    )
+    root_gradle_path.write_text(root_gradle_text, encoding="utf-8")
 text = manifest_path.read_text(encoding="utf-8")
 permission = '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n'
 if "android.permission.REQUEST_INSTALL_PACKAGES" not in text:
@@ -107,7 +121,7 @@ if 'id("com.chaquo.python")' not in gradle_text:
         raise SystemExit("Could not locate Android application plugin for Chaquopy")
     gradle_text = gradle_text.replace(
         android_plugin_anchor,
-        android_plugin_anchor + '    id("com.chaquo.python") version "17.2.0"\n',
+        android_plugin_anchor + '    id("com.chaquo.python")\n',
         1,
     )
 
@@ -197,6 +211,9 @@ if "coreLibraryDesugaring(" not in gradle_text:
         "}\n"
     )
 
+root_gradle_text = root_gradle_path.read_text(encoding="utf-8")
+if chaquopy_plugin not in root_gradle_text:
+    raise SystemExit("Root Gradle file is missing the Chaquopy plugin version")
 required_gradle = (
     'applicationId = "com.rhm.rhm_mobile"',
     'applicationIdSuffix = ".debug"',
