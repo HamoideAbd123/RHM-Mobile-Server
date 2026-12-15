@@ -46,6 +46,20 @@ void main() {
     expect(status.lastRecoveryAction, 'restart');
   });
 
+  test('requests backend startup through the fixed Android method channel', () async {
+    var received = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'startBackend');
+      received = true;
+      return null;
+    });
+
+    await bridge.startBackend();
+
+    expect(received, isTrue);
+  });
+
   test('sends the explicit boot preference to Android', () async {
     bool? receivedValue;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
