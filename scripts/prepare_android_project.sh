@@ -50,6 +50,16 @@ PYTHON_SOURCE="${MOBILE_DIR}/android/python"
 mkdir -p "${ANDROID_APP}/src/main/python"
 cp -a "${PYTHON_SOURCE}/." "${ANDROID_APP}/src/main/python/"
 
+PYTHON_WHEEL_SOURCE="${MOBILE_DIR}/android/python-wheels"
+PYTHON_WHEEL_DEST="${ANDROID_APP}/python-wheels"
+PYTHON_WHEEL="${PYTHON_WHEEL_SOURCE}/pydantic_core-2.50.2-cp313-cp313-android_24_arm64_v8a.whl"
+if [[ ! -f "${PYTHON_WHEEL}" ]]; then
+  echo "Missing Android pydantic-core wheel. Run scripts/build_android_pydantic_core_wheel.sh first." >&2
+  exit 1
+fi
+mkdir -p "${PYTHON_WHEEL_DEST}"
+cp "${PYTHON_WHEEL}" "${PYTHON_WHEEL_DEST}/"
+
 KOTLIN_TEST_SOURCE="${MOBILE_DIR}/android/kotlin-test"
 KOTLIN_TEST_DIR="${ANDROID_APP}/src/test/java/com/rhm/rhm_mobile"
 mkdir -p "${KOTLIN_TEST_DIR}"
@@ -149,6 +159,8 @@ if "chaquopy {" not in gradle_text:
         "        version = \"3.13\"\n"
         "        buildPython(\"python3.13\")\n"
         "        pip {\n"
+        "            options(\"--find-links\", \"python-wheels\")\n"
+        "            install(\"pydantic-core==2.50.2\")\n"
         "            install(\"fastapi==0.162.0\")\n"
         "            install(\"uvicorn==0.54.0\")\n"
         "            install(\"sqlalchemy==2.1.8\")\n"
@@ -223,6 +235,8 @@ required_gradle = (
     "coreLibraryDesugaring(",
     'id("com.chaquo.python")',
     'version = "3.13"',
+    'options("--find-links", "python-wheels")',
+    'install("pydantic-core==2.50.2")',
     'install("fastapi==0.162.0")',
     'install("pydantic==2.14.2")',
     'testImplementation("junit:junit:4.13.2")',
