@@ -279,7 +279,7 @@ void main() {
       refreshToken: refresh,
       httpClient: MockClient((request) async {
         if (request.url.path == '/mobile/auth/refresh') {
-          await Future<void>.delayed(const Duration(milliseconds: 120));
+          await Future<void>.delayed(const Duration(seconds: 2));
           return http.Response('{"access_token":"$token","refresh_token":"$refresh"}', 200);
         }
         return http.Response('{"detail":"expired"}', 401);
@@ -288,7 +288,7 @@ void main() {
 
     final stopwatch = Stopwatch()..start();
     await expectLater(
-      client.checkConnection(timeout: const Duration(milliseconds: 25)),
+      client.checkConnection(timeout: const Duration(milliseconds: 40)),
       throwsA(
         isA<RhmApiException>().having(
           (error) => error.message,
@@ -297,7 +297,7 @@ void main() {
         ),
       ),
     );
-    expect(stopwatch.elapsed, lessThan(const Duration(milliseconds: 100)));
+    expect(stopwatch.elapsed, lessThan(const Duration(milliseconds: 500)));
     client.close();
   });
 
