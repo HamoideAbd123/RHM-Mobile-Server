@@ -2,8 +2,11 @@ part of 'chat_screen.dart';
 
 extension _ChatScreenConnection on _ChatScreenState {
   Future<void> _bootstrap() async {
-    await _restoreAppPreferences();
-    await _restoreComposerDraft();
+    // These independent local restores should not serialize their secure-storage reads.
+    await Future.wait<void>([
+      _restoreAppPreferences(),
+      _restoreComposerDraft(),
+    ]);
     if (!mounted) return;
     await _restoreConnection();
   }
@@ -14,10 +17,16 @@ extension _ChatScreenConnection on _ChatScreenState {
     String? deviceAccessToken;
     String? deviceRefreshToken;
     try {
-      savedUrl = await _ChatScreenState._storage.read(key: _ChatScreenState._serverKey);
-      token = await _ChatScreenState._storage.read(key: _ChatScreenState._tokenKey);
-      deviceAccessToken = await _ChatScreenState._storage.read(key: _ChatScreenState._deviceAccessTokenKey);
-      deviceRefreshToken = await _ChatScreenState._storage.read(key: _ChatScreenState._deviceRefreshTokenKey);
+      final credentials = await Future.wait<String?>([
+        _ChatScreenState._storage.read(key: _ChatScreenState._serverKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._tokenKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._deviceAccessTokenKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._deviceRefreshTokenKey),
+      ]);
+      savedUrl = credentials[0];
+      token = credentials[1];
+      deviceAccessToken = credentials[2];
+      deviceRefreshToken = credentials[3];
     } catch (_) {
       // Never erase credentials as a side effect of a read/decryption error.
       // Keep the user on the chat screen and surface a recoverable warning.
