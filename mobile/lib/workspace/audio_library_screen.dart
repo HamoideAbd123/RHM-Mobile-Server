@@ -21,7 +21,6 @@ class _RhmAudioLibraryScreenState extends State<RhmAudioLibraryScreen> {
   Timer? _ticker;
   Directory? _directory;
   List<File> _recordings = [];
-  String? _recordingPath;
   String? _playingPath;
   String? _error;
   String _status = 'التسجيلات محفوظة محلياً على هذا الهاتف فقط.';
@@ -129,7 +128,6 @@ class _RhmAudioLibraryScreenState extends State<RhmAudioLibraryScreen> {
         }
       });
       setState(() {
-        _recordingPath = path;
         _recording = true;
         _status = 'جارٍ التسجيل. أوقفه لحفظ الملف أو ألغِه لحذفه.';
       });
@@ -160,7 +158,6 @@ class _RhmAudioLibraryScreenState extends State<RhmAudioLibraryScreen> {
         if (mounted) {
           setState(() {
             _status = 'تم حفظ التسجيل في المكتبة المحلية.';
-            _recordingPath = null;
             _recording = false;
           });
         }
@@ -179,7 +176,6 @@ class _RhmAudioLibraryScreenState extends State<RhmAudioLibraryScreen> {
         setState(() {
           _busy = false;
           _recording = false;
-          _recordingPath = null;
         });
       }
     }
@@ -195,7 +191,6 @@ class _RhmAudioLibraryScreenState extends State<RhmAudioLibraryScreen> {
       if (mounted) {
         setState(() {
           _recording = false;
-          _recordingPath = null;
           _elapsedSeconds = 0;
           _status = 'تم إلغاء التسجيل وحذف الملف المؤقت.';
         });
