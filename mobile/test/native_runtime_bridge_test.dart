@@ -37,6 +37,8 @@ void main() {
         'agentsIntegrated': false,
         'mcpIntegrated': false,
         'pythonRuntimePackaged': false,
+        'runtimeServiceCount': 0,
+        'runtimeServices': <Map<String, Object?>>[],
       };
     });
 
@@ -45,5 +47,6 @@ void main() {
     expect(info.sdkInt, 29);
     expect(info.coreIntegrated, isFalse);
     expect(info.pythonRuntimePackaged, isFalse);
+    expect(info.runtimeServiceCount, 0);
   });
 }
