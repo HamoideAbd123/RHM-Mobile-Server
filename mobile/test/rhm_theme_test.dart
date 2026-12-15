@@ -2,6 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rhm_mobile/rhm_theme.dart';
 
+double _contrastRatio(Color foreground, Color background) {
+  final a = foreground.computeLuminance();
+  final b = background.computeLuminance();
+  final lighter = a > b ? a : b;
+  final darker = a > b ? b : a;
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 void main() {
   test('dark theme matches the approved RHM web palette', () {
     final theme = RhmTheme.dark;
@@ -14,7 +22,19 @@ void main() {
     expect(theme.colorScheme.onSurface, const Color(0xfff2f4f1));
     expect(tokens.sidebar, const Color(0xff151716));
     expect(tokens.border, const Color(0xff2a2e2b));
-    expect(tokens.danger, const Color(0xff8d3936));
+    expect(tokens.danger, const Color(0xffff8a80));
+    expect(
+      _contrastRatio(theme.colorScheme.onSurface, theme.colorScheme.surface),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      _contrastRatio(tokens.muted, theme.colorScheme.surface),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      _contrastRatio(theme.colorScheme.error, theme.colorScheme.surface),
+      greaterThanOrEqualTo(4.5),
+    );
   });
 
   test('light theme matches the approved RHM web palette', () {
@@ -29,6 +49,18 @@ void main() {
     expect(tokens.sidebar, const Color(0xfff0f2ee));
     expect(tokens.border, const Color(0xffe1e6df));
     expect(tokens.muted, const Color(0xff667266));
+    expect(
+      _contrastRatio(theme.colorScheme.onSurface, theme.colorScheme.surface),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      _contrastRatio(tokens.muted, theme.colorScheme.surface),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      _contrastRatio(theme.colorScheme.error, theme.colorScheme.surface),
+      greaterThanOrEqualTo(4.5),
+    );
     expect(RhmDesignTokens.minimumTouchTarget, 48);
     expect(RhmDesignTokens.spacing16, 16);
     expect(RhmDesignTokens.radiusCard, 12);
