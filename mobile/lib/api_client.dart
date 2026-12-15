@@ -98,6 +98,52 @@ class RhmApiClient {
     }
   }
 
+  Future<http.StreamedResponse> _dispatchStream(
+    http.Request request, {
+    Duration timeout = const Duration(minutes: 9),
+  }) async {
+    request.followRedirects = false;
+    request.maxRedirects = 0;
+    request.headers.putIfAbsent('accept', () => 'text/event-stream');
+    try {
+      return await _http.send(request).timeout(timeout);
+    } on TimeoutException {
+      throw const RhmApiException('انتهت مهلة الاتصال بتدفق RHM.');
+    } on RhmApiException {
+      rethrow;
+    } on http.ClientException {
+      throw const RhmApiException(
+        'تعذر الوصول إلى خادم RHM أثناء استقبال الرد المتدفق.',
+      );
+    }
+  }
+
+  Future<http.StreamedResponse> _sendStream(
+    http.Request request, {
+    Duration timeout = const Duration(minutes: 9),
+  }) async {
+    final method = request.method;
+    final uri = request.url;
+    final headers = Map<String, String>.from(request.headers);
+    final bodyBytes = request.bodyBytes;
+    if (_token != null) {
+      request.headers['authorization'] = 'Bearer $_token';
+    } else {
+      request.headers.remove('authorization');
+    }
+    final response = await _dispatchStream(request, timeout: timeout);
+    if (response.statusCode != 401 || _refreshToken == null) {
+      return response;
+    }
+
+    await _refreshCredentials();
+    final retry = http.Request(method, uri)
+      ..headers.addAll(headers)
+      ..bodyBytes = bodyBytes;
+    retry.headers['authorization'] = 'Bearer $_token';
+    return _dispatchStream(retry, timeout: timeout);
+  }
+
   Future<http.Response> _send(
     http.Request request, {
     Duration timeout = const Duration(seconds: 90),
