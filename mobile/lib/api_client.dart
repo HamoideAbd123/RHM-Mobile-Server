@@ -84,9 +84,12 @@ class RhmApiClient {
     request.followRedirects = false;
     request.maxRedirects = 0;
     request.headers.putIfAbsent('accept', () => 'application/json');
+    final deadline = Stopwatch()..start();
     try {
       final streamed = await _http.send(request).timeout(timeout);
-      return await http.Response.fromStream(streamed).timeout(timeout);
+      final remaining = timeout - deadline.elapsed;
+      if (remaining <= Duration.zero) throw TimeoutException('HTTP request deadline exceeded');
+      return await http.Response.fromStream(streamed).timeout(remaining);
     } on TimeoutException {
       throw const RhmApiException('لم يستجب خادم RHM قبل انتهاء المهلة.');
     } on RhmApiException {
