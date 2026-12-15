@@ -6,12 +6,12 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class RhmRuntimeServiceRegistryTest {
+class RhmManagedRuntimeServiceRegistryTest {
     private class FakeService(
         override val serviceId: String,
         private val events: MutableList<String>,
         private val failOnStart: Boolean = false
-    ) : RhmRuntimeService {
+    ) : RhmManagedRuntimeService {
         override fun start() {
             events += "start:$serviceId"
             if (failOnStart) error("private diagnostic text must not escape")
@@ -25,14 +25,14 @@ class RhmRuntimeServiceRegistryTest {
     @Test
     fun startsInRegistrationOrderAndStopsInReverseOrder() {
         val events = mutableListOf<String>()
-        val registry = RhmRuntimeServiceRegistry()
+        val registry = RhmManagedRuntimeServiceRegistry()
         registry.register(FakeService("storage", events))
         registry.register(FakeService("provider_gateway", events))
 
         assertEquals(
             listOf(
-                RhmRuntimeServiceState.RUNNING,
-                RhmRuntimeServiceState.RUNNING
+                RhmManagedRuntimeServiceState.RUNNING,
+                RhmManagedRuntimeServiceState.RUNNING
             ),
             registry.startAll().map { it.state }
         )
@@ -43,8 +43,8 @@ class RhmRuntimeServiceRegistryTest {
 
         assertEquals(
             listOf(
-                RhmRuntimeServiceState.STOPPED,
-                RhmRuntimeServiceState.STOPPED
+                RhmManagedRuntimeServiceState.STOPPED,
+                RhmManagedRuntimeServiceState.STOPPED
             ),
             registry.stopAll().map { it.state }
         )
@@ -62,7 +62,7 @@ class RhmRuntimeServiceRegistryTest {
     @Test
     fun failedStartupRollsBackPreviouslyStartedServices() {
         val events = mutableListOf<String>()
-        val registry = RhmRuntimeServiceRegistry()
+        val registry = RhmManagedRuntimeServiceRegistry()
         registry.register(FakeService("storage", events))
         registry.register(FakeService("provider_gateway", events, failOnStart = true))
         registry.register(FakeService("agent_runtime", events))
@@ -77,17 +77,17 @@ class RhmRuntimeServiceRegistryTest {
             ),
             events
         )
-        assertEquals(RhmRuntimeServiceState.STOPPED, snapshot[0].state)
-        assertEquals(RhmRuntimeServiceState.FAILED, snapshot[1].state)
+        assertEquals(RhmManagedRuntimeServiceState.STOPPED, snapshot[0].state)
+        assertEquals(RhmManagedRuntimeServiceState.FAILED, snapshot[1].state)
         assertEquals("IllegalStateException", snapshot[1].failureCode)
         assertFalse(snapshot[1].failureCode.orEmpty().contains("private"))
-        assertEquals(RhmRuntimeServiceState.REGISTERED, snapshot[2].state)
+        assertEquals(RhmManagedRuntimeServiceState.REGISTERED, snapshot[2].state)
     }
 
     @Test
     fun rejectsDuplicateAndInvalidServiceIds() {
         val events = mutableListOf<String>()
-        val registry = RhmRuntimeServiceRegistry()
+        val registry = RhmManagedRuntimeServiceRegistry()
         registry.register(FakeService("storage", events))
 
         assertThrows(IllegalStateException::class.java) {
@@ -101,13 +101,13 @@ class RhmRuntimeServiceRegistryTest {
     @Test
     fun repeatedStartDoesNotStartRunningServiceTwice() {
         val events = mutableListOf<String>()
-        val registry = RhmRuntimeServiceRegistry()
+        val registry = RhmManagedRuntimeServiceRegistry()
         registry.register(FakeService("storage", events))
 
         registry.startAll()
         registry.startAll()
 
         assertEquals(1, events.count { it == "start:storage" })
-        assertTrue(registry.snapshot().single().state == RhmRuntimeServiceState.RUNNING)
+        assertTrue(registry.snapshot().single().state == RhmManagedRuntimeServiceState.RUNNING)
     }
 }
