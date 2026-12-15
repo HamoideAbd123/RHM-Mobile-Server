@@ -43,7 +43,12 @@ cp "${KOTLIN_SOURCE}/RhmRuntimeService.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmRu
 cp "${KOTLIN_SOURCE}/RhmBootReceiver.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmBootReceiver.kt"
 cp "${KOTLIN_SOURCE}/RhmTermuxRuntimeController.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmTermuxRuntimeController.kt"
 cp "${KOTLIN_SOURCE}/RhmHealthTokenStore.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmHealthTokenStore.kt"
+cp "${KOTLIN_SOURCE}/RhmRuntimeServiceRegistry.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmRuntimeServiceRegistry.kt"
 cp "${KOTLIN_SOURCE}/RhmNativeRuntimeBridge.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmNativeRuntimeBridge.kt"
+KOTLIN_TEST_SOURCE="${MOBILE_DIR}/android/kotlin-test"
+KOTLIN_TEST_DIR="${ANDROID_APP}/src/test/java/com/rhm/rhm_mobile"
+mkdir -p "${KOTLIN_TEST_DIR}"
+cp "${KOTLIN_TEST_SOURCE}/RhmRuntimeServiceRegistryTest.kt.template" "${KOTLIN_TEST_DIR}/RhmRuntimeServiceRegistryTest.kt"
 python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" "${ANDROID_PROJECT}" <<'PY'
 from pathlib import Path
 import os
@@ -119,6 +124,13 @@ if "isCoreLibraryDesugaringEnabled = true" not in gradle_text:
         raise SystemExit("Could not safely enable core library desugaring in generated Gradle file")
     gradle_text = gradle_text.replace(gradle_anchor, gradle_replacement, 1)
 
+if 'testImplementation("junit:junit:4.13.2")' not in gradle_text:
+    gradle_text += (
+        "\ndependencies {\n"
+        '    testImplementation("junit:junit:4.13.2")\n'
+        "}\n"
+    )
+
 if "coreLibraryDesugaring(" not in gradle_text:
     gradle_text += (
         "\ndependencies {\n"
@@ -132,6 +144,7 @@ required_gradle = (
     "minSdk = 24",
     "isCoreLibraryDesugaringEnabled = true",
     "coreLibraryDesugaring(",
+    'testImplementation("junit:junit:4.13.2")',
 )
 missing_gradle = [item for item in required_gradle if item not in gradle_text]
 if missing_gradle:

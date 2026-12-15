@@ -15,6 +15,7 @@ class RhmNativeRuntimeInfo {
     required this.agentsIntegrated,
     required this.mcpIntegrated,
     required this.pythonRuntimePackaged,
+    required this.runtimeServiceCount,
   });
 
   final int protocolVersion;
@@ -30,6 +31,7 @@ class RhmNativeRuntimeInfo {
   final bool agentsIntegrated;
   final bool mcpIntegrated;
   final bool pythonRuntimePackaged;
+  final int runtimeServiceCount;
 
   factory RhmNativeRuntimeInfo.fromMap(Map<Object?, Object?> map) {
     return RhmNativeRuntimeInfo(
@@ -46,6 +48,7 @@ class RhmNativeRuntimeInfo {
       agentsIntegrated: map['agentsIntegrated'] == true,
       mcpIntegrated: map['mcpIntegrated'] == true,
       pythonRuntimePackaged: map['pythonRuntimePackaged'] == true,
+      runtimeServiceCount: map['runtimeServiceCount'] as int? ?? 0,
     );
   }
 }

@@ -28,6 +28,8 @@ internal object RhmNativeRuntimeBridge {
         "storageIntegrated" to false,
         "agentsIntegrated" to false,
         "mcpIntegrated" to false,
-        "pythonRuntimePackaged" to false
+        "pythonRuntimePackaged" to false,
+        "runtimeServiceCount" to RhmRuntimeServices.registry.snapshot().size,
+        "runtimeServices" to RhmRuntimeServices.registry.snapshot().map { it.toChannelMap() }
     )
 }
