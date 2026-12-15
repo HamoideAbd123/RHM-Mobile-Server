@@ -141,24 +141,23 @@ if "chaquopy {" not in gradle_text:
     flutter_anchor = "flutter {\\n"
     if flutter_anchor not in gradle_text:
         raise SystemExit("Could not locate flutter block for Chaquopy configuration")
-    chaquopy_block = \"""
-chaquopy {
-    defaultConfig {
-        version = "3.13"
-        pip {
-            install("fastapi==0.162.0")
-            install("uvicorn==0.54.0")
-            install("sqlalchemy==2.1.8")
-            install("alembic==1.20.1")
-            install("pydantic==2.14.2")
-            install("pydantic-settings==2.16.2")
-            install("httpx==0.28.1")
-            install("python-dotenv==1.2.4")
-        }
-    }
-}
-
-\"""
+    chaquopy_block = (
+        "chaquopy {\\n"
+        "    defaultConfig {\\n"
+        "        version = \"3.13\"\\n"
+        "        pip {\\n"
+        "            install(\"fastapi==0.162.0\")\\n"
+        "            install(\"uvicorn==0.54.0\")\\n"
+        "            install(\"sqlalchemy==2.1.8\")\\n"
+        "            install(\"alembic==1.20.1\")\\n"
+        "            install(\"pydantic==2.14.2\")\\n"
+        "            install(\"pydantic-settings==2.16.2\")\\n"
+        "            install(\"httpx==0.28.1\")\\n"
+        "            install(\"python-dotenv==1.2.4\")\\n"
+        "        }\\n"
+        "    }\\n"
+        "}\\n\\n"
+    )
     gradle_text = gradle_text.replace(flutter_anchor, chaquopy_block + flutter_anchor, 1)
 
 # Give debug builds a separate Android identity so testers never overwrite
