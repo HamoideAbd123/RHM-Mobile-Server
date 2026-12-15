@@ -62,7 +62,6 @@ test -f "${SOURCE_DIR}/pyproject.toml"
   ANDROID_API_LEVEL="24" \
     "${PYTHON}" -m cibuildwheel \
       --platform android \
-      --only cp313-android_arm64_v8a \
       --output-dir "${WHEEL_DIR}" \
       .
 )
