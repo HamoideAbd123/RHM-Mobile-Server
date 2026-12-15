@@ -96,9 +96,9 @@ extension _ChatScreenConnection on _ChatScreenState {
       // Termux starts asynchronously. Retry transient startup failures for a bounded
       // window, but do not hide credential/authorization errors behind repeated waits.
       RhmApiException? lastStartupError;
-      for (var attempt = 0; attempt < 15; attempt++) {
+      for (var attempt = 0; attempt < 10; attempt++) {
         try {
-          await api.checkConnection();
+          await api.checkConnection(timeout: const Duration(seconds: 1));
           lastStartupError = null;
           break;
         } on RhmApiException catch (error) {
@@ -108,10 +108,10 @@ extension _ChatScreenConnection on _ChatScreenState {
               error.message.contains('HTTP 403') ||
               error.message.contains('أعد ربط الهاتف') ||
               error.message.contains('بيانات اعتماد');
-          if (authorizationFailure || attempt == 14) rethrow;
+          if (authorizationFailure || attempt == 9) rethrow;
           if (mounted) {
             _setState(() {
-              _status = 'Backend قيد التشغيل؛ ننتظر جاهزية FastAPI (${attempt + 1}/15)…';
+              _status = 'Backend قيد التشغيل؛ ننتظر جاهزية FastAPI (${attempt + 1}/10)…';
               _error = null;
             });
           }
