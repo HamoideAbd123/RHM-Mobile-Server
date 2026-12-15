@@ -1,9 +1,12 @@
 part of '../api_client.dart';
 
 extension RhmProvidersChatApi on RhmApiClient {
-  Future<void> checkConnection() async {
+  Future<void> checkConnection({
+    Duration timeout = const Duration(seconds: 90),
+  }) async {
     final response = await _send(
       http.Request('GET', _endpoint('mobile/health')),
+      timeout: timeout,
     );
     if (response.statusCode != 200) {
       throw RhmApiException('RHM connection failed (HTTP ${response.statusCode}).');
