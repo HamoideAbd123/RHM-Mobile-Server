@@ -179,8 +179,10 @@ extension RhmConversationsApi on RhmApiClient {
             throw const RhmApiException('جزء الرد المتدفق غير صالح.');
           }
           onDelta?.call(delta);
+          break;
         case 'done':
           completedTurn = RhmConversationTurn.fromJson(payload);
+          break;
         case 'error':
           final detail = payload['detail'];
           throw RhmApiException(
