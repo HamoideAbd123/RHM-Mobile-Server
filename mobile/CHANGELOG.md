@@ -1,5 +1,15 @@
 # RHM Mobile changelog
 
+## Unreleased — 2026-12-15
+
+### Secure device pairing and session management
+- Added owner-approved local QR/code pairing with a one-time approval code and Ed25519 proof of possession.
+- Added device-specific access credentials with rotating refresh credentials and replay-triggered revocation.
+- Kept the device private key in Android-backed secure storage; the server receives only the public key.
+- Isolated foreground and background notification sessions to avoid refresh-token rotation races.
+- Kept legacy master-token authentication available for compatibility; successful secure pairing removes the client-side legacy token.
+- Added API-client coverage and pairing instructions; backend pairing support is already merged, while physical-device acceptance remains required.
+
 ## 0.1.11+12 — 2026-11-21
 
 ### Independent app update manager

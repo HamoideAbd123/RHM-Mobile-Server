@@ -9,6 +9,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../api_client.dart';
+import '../../device_pairing_dialog.dart';
 import '../../app_version_footer.dart';
 import '../../conversation/chat_composer.dart';
 import '../../conversation/chat_message_bubble.dart';
@@ -64,6 +65,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   static const _serverKey = 'rhm_server_url';
   static const _tokenKey = 'rhm_mobile_token';
+  static const _deviceAccessTokenKey = 'rhm_device_access_token';
+  static const _deviceRefreshTokenKey = 'rhm_device_refresh_token';
+  static const _deviceIdKey = 'rhm_device_id';
+  static const _devicePrivateKeyKey = 'rhm_device_private_key_seed';
+  static const _devicePublicKeyKey = 'rhm_device_public_key';
   static const _providerPreferenceKey = 'rhm_preferred_provider';
   static const _modelPreferenceKey = 'rhm_preferred_model';
   static const _voiceLocalePreferenceKey = 'rhm_voice_locale';
@@ -358,62 +364,65 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ],
           ),
           actions: [
-            IconButton(
-              tooltip: 'مركز الإشعارات',
-              onPressed: !_connectionReady ? null : () => _openWorkspace('notifications'),
-              icon: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  const Icon(Icons.notifications_none_rounded),
-                  if (_unreadNotifications > 0)
-                    Positioned(
-                      top: -7,
-                      right: -8,
-                      child: Container(
-                        constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.error,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
+            PopupMenuButton<String>(
+              tooltip: 'إجراءات RHM',
+              icon: const Icon(Icons.more_vert_rounded),
+              onSelected: (value) {
+                switch (value) {
+                  case 'notifications':
+                    _openWorkspace('notifications');
+                    break;
+                  case 'connection':
+                    _verifyConnection();
+                    break;
+                  case 'updates':
+                    _checkForUpdates();
+                    break;
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem<String>(
+                  value: 'notifications',
+                  enabled: _connectionReady,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.notifications_none_rounded, size: 20),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text('مركز الإشعارات')),
+                      if (_unreadNotifications > 0)
+                        Text(
                           _unreadNotifications > 99 ? '99+' : '$_unreadNotifications',
                           style: TextStyle(
-                            color: Theme.of(context).colorScheme.onError,
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.error,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: 'اختبار اتصال RHM',
-              onPressed: _checkingConnection ? null : _verifyConnection,
-              icon: _checkingConnection
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.wifi_tethering_rounded),
-            ),
-            IconButton(
-              tooltip: 'التحقق من تحديث RHM',
-              onPressed: _checkingUpdate ? null : () => _checkForUpdates(),
-              icon: _checkingUpdate
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.system_update_alt_rounded),
-            ),
-            IconButton(
-              tooltip: 'إعدادات RHM',
-              onPressed: () => _openWorkspace('settings'),
-              icon: const Icon(Icons.settings_outlined),
+                    ],
+                  ),
+                ),
+                PopupMenuItem<String>(
+                  value: 'connection',
+                  enabled: !_checkingConnection,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.wifi_tethering_rounded, size: 20),
+                      const SizedBox(width: 12),
+                      Text(_checkingConnection ? 'جارٍ فحص الاتصال…' : 'اختبار اتصال RHM'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem<String>(
+                  value: 'updates',
+                  enabled: !_checkingUpdate,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.system_update_alt_rounded, size: 20),
+                      const SizedBox(width: 12),
+                      Text(_checkingUpdate ? 'جارٍ فحص التحديثات…' : 'التحقق من التحديثات'),
+                    ],
+                  ),
+                ),
+              ],
             ),
             const SizedBox(width: 6),
           ],

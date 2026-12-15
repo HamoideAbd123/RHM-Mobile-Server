@@ -52,4 +52,33 @@ void main() {
     await tester.tap(find.byIcon(Icons.folder_outlined));
     expect(selected, 1);
   });
+
+  testWidgets('phone destinations retain Android minimum touch targets', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: RhmPrimaryNavigation(
+            selectedIndex: 0,
+            onDestinationSelected: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    for (final destination in tester.widgetList<NavigationDestination>(
+      find.byType(NavigationDestination),
+    )) {
+      expect(destination.label, isNotEmpty);
+    }
+    for (final element in find.byType(NavigationDestination).evaluate()) {
+      final size = tester.getSize(find.byWidget(element.widget));
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+    }
+  });
 }
