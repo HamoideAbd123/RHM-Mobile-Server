@@ -146,7 +146,7 @@ class RhmChatComposer extends StatelessWidget {
                               : isSpeaking
                                   ? 'مقاطعة الرد والاستماع'
                                   : 'تسجيل صوتي',
-                          onPressed: isBusy && !isSpeaking ? null : onToggleRecording,
+                          onPressed: isBusy && !isSpeaking && !isListening ? null : onToggleRecording,
                           style: IconButton.styleFrom(
                             minimumSize: const Size(
                               RhmDesignTokens.minimumTouchTarget,
