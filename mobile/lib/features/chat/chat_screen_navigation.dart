@@ -103,6 +103,73 @@ extension _ChatScreenNavigation on _ChatScreenState {
     );
   }
 
+  Future<void> _showProjectScopePicker() async {
+    final canChange = !_projectScopeInitialized && _pendingRequestId == null;
+    String? draftSelection = _selectedProjectName;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('مشروع المحادثة'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: draftSelection,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'سياق المشروع',
+                  prefixIcon: Icon(Icons.folder_outlined),
+                ),
+                items: [
+                  const DropdownMenuItem<String>(
+                    value: null,
+                    child: Text('بدون مشروع محدد'),
+                  ),
+                  ..._projects.map(
+                    (project) => DropdownMenuItem<String>(
+                      value: project.name,
+                      child: Text(
+                        project.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+                onChanged: canChange
+                    ? (value) => setDialogState(() => draftSelection = value)
+                    : null,
+              ),
+              if (!canChange) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'تم تثبيت سياق هذه المحادثة بالفعل، ولا يمكن تغييره الآن.',
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إغلاق'),
+            ),
+            if (canChange)
+              FilledButton(
+                onPressed: () {
+                  _setState(() => _selectedProjectName = draftSelection);
+                  _scheduleComposerDraftSave(_prompt.text);
+                  Navigator.pop(dialogContext);
+                },
+                child: const Text('حفظ'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   bool _isNearLatest({double threshold = 120}) {
     if (!_scrollController.hasClients) return true;
     final position = _scrollController.position;
@@ -519,6 +586,14 @@ extension _ChatScreenNavigation on _ChatScreenState {
                 ),
               ),
             ),
+          _hubTile(
+            icon: Icons.folder_open_outlined,
+            title: 'سياق مشروع المحادثة',
+            subtitle: _selectedProjectName == null
+                ? 'لا يوجد مشروع محدد للمحادثات الجديدة'
+                : 'المشروع المحدد: $_selectedProjectName',
+            onTap: _showProjectScopePicker,
+          ),
           _hubTile(
             icon: Icons.settings_outlined,
             title: 'إعدادات RHM',
