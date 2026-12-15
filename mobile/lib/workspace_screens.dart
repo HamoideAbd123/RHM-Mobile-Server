@@ -6,3 +6,4 @@ export 'workspace/agent_screen.dart';
 export 'workspace/audit_screen.dart';
 export 'workspace/devices_screen.dart';
 export 'workspace/voice_diagnostics_screen.dart';
+export 'workspace/audio_library_screen.dart';
