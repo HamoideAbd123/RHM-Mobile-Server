@@ -136,6 +136,7 @@ class RhmApiClient {
       return response;
     }
 
+    await response.stream.drain<void>();
     await _refreshCredentials();
     final retry = http.Request(method, uri)
       ..headers.addAll(headers)
