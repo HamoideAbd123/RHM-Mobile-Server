@@ -58,7 +58,7 @@ test -f "${SOURCE_DIR}/pyproject.toml"
   CIBW_BUILD="cp313-android_arm64_v8a" \
   CIBW_BUILD_FRONTEND="build" \
   CIBW_BUILD_VERBOSITY_ANDROID="1" \
-  CIBW_XBUILD_TOOLS="cargo rustc" \
+  CIBW_XBUILD_TOOLS="cargo rustc rustup" \
   ANDROID_API_LEVEL="24" \
     "${PYTHON}" -m cibuildwheel \
       --platform android \
