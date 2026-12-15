@@ -43,6 +43,16 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Set up Python for Chaquopy
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Verify Chaquopy build Python
+        run: |
+          python --version
+          python3.13 --version
+
       - name: Prepare generated Android host
         run: bash ./scripts/prepare_android_project.sh
 
