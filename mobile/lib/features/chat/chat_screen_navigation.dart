@@ -525,6 +525,12 @@ extension _ChatScreenNavigation on _ChatScreenState {
             subtitle: 'الاتصال والمزوّد والصوت والتحديثات',
             onTap: () => _openWorkspace('settings'),
           ),
+          _hubTile(
+            icon: Icons.library_music_outlined,
+            title: 'مكتبة التسجيلات الصوتية',
+            subtitle: 'تسجيل صوتي محلي وتشغيل التسجيلات وإدارتها',
+            onTap: () => _openWorkspace('audio-library'),
+          ),
           if (showServerModules) ...[
             _hubTile(
               icon: Icons.psychology_outlined,
