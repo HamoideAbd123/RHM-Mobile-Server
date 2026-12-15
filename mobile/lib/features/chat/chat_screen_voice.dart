@@ -224,7 +224,7 @@ extension _ChatScreenVoice on _ChatScreenState {
     _voiceSpeechBuffer += delta;
 
     while (_voiceSpeechBuffer.isNotEmpty) {
-      final sentenceBoundary = RegExp(r'[.!?؟]+(?:\\s+|$)|\\n+')
+      final sentenceBoundary = RegExp(r'[.!?؟]+(?:\s+|$)|\n+')
           .firstMatch(_voiceSpeechBuffer);
       String chunk;
       if (sentenceBoundary != null) {
