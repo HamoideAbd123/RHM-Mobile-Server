@@ -20,6 +20,17 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
+            RhmNativeRuntimeBridge.CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getRuntimeInfo" -> result.success(RhmNativeRuntimeBridge.getRuntimeInfo(this))
+                "ping" -> result.success(mapOf("status" to "ok", "protocolVersion" to 1))
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
             "com.rhm.rhm_mobile/embedded_python"
         ).setMethodCallHandler { call, result ->
             if (call.method != "probe") {
