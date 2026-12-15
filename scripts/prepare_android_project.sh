@@ -43,12 +43,13 @@ cp "${KOTLIN_SOURCE}/RhmRuntimeService.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmRu
 cp "${KOTLIN_SOURCE}/RhmBootReceiver.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmBootReceiver.kt"
 cp "${KOTLIN_SOURCE}/RhmTermuxRuntimeController.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmTermuxRuntimeController.kt"
 cp "${KOTLIN_SOURCE}/RhmHealthTokenStore.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmHealthTokenStore.kt"
-python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" <<'PY'
+python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" "${ANDROID_PROJECT}/android/settings.gradle.kts" <<'PY'
 from pathlib import Path
 import sys
 
 manifest_path = Path(sys.argv[1])
 gradle_path = Path(sys.argv[2])
+settings_path = Path(sys.argv[3])
 text = manifest_path.read_text(encoding="utf-8")
 permission = '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n'
 if "android.permission.REQUEST_INSTALL_PACKAGES" not in text:
@@ -135,6 +136,21 @@ if missing_gradle:
     raise SystemExit(f"Generated Gradle file is missing required settings: {missing_gradle}")
 
 gradle_path.write_text(gradle_text, encoding="utf-8")
+
+# Use Google's Maven Central mirror before the canonical endpoint. This keeps
+# transient Maven Central 429 responses from blocking otherwise valid builds.
+settings_text = settings_path.read_text(encoding="utf-8")
+mirror_repository = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
+if mirror_repository not in settings_text:
+    repository_anchor = "repositories {\\n"
+    if settings_text.count(repository_anchor) < 2:
+        raise SystemExit("Could not safely locate both generated Gradle repository blocks")
+    settings_text = settings_text.replace(
+        repository_anchor,
+        repository_anchor + "        " + mirror_repository + "\\n",
+        2,
+    )
+settings_path.write_text(settings_text, encoding="utf-8")
 
 PY
 
