@@ -167,13 +167,17 @@ if 'id("com.chaquo.python")' not in gradle_text:
         plugins_anchor + '    id("com.chaquo.python")\n',
         1,
     )
-if 'abiFilters += listOf("arm64-v8a")' not in gradle_text:
+# Python 3.13 is available only for 64-bit Android ABIs. Replace,
+# rather than append to, any Flutter/AGP defaults so Chaquopy never configures
+# an armeabi-v7a variant for this ARM64-only application.
+abi_filter_line = '        ndk { abiFilters.clear(); abiFilters.add("arm64-v8a") }'
+if 'abiFilters.clear(); abiFilters.add("arm64-v8a")' not in gradle_text:
     default_config_anchor = "    defaultConfig {\n"
     if default_config_anchor not in gradle_text:
         raise SystemExit("Could not locate defaultConfig for Chaquopy ABI filter")
     gradle_text = gradle_text.replace(
         default_config_anchor,
-        default_config_anchor + '        ndk { abiFilters += listOf("arm64-v8a") }\n',
+        default_config_anchor + abi_filter_line + "\\n",
         1,
     )
 if "chaquopy {" not in gradle_text:
