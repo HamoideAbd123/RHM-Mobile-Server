@@ -168,7 +168,7 @@ extension RhmConversationsApi on RhmApiClient {
         eventName = 'message';
         return;
       }
-      final payload = jsonDecode(dataLines.join('\\n'));
+      final payload = jsonDecode(dataLines.join('\n'));
       if (payload is! Map<String, dynamic>) {
         throw const RhmApiException('استجابة تدفق RHM غير صالحة.');
       }
