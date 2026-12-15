@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../api_client.dart';
@@ -95,6 +96,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final _token = TextEditingController();
   final _scrollController = ScrollController();
   final _tts = FlutterTts();
+  final _speech = SpeechToText();
   final List<RhmChatMessage> _messages = [];
   List<RhmConversation> _conversations = [];
   String? _conversationId;
@@ -206,6 +208,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _token.dispose();
     _scrollController.removeListener(_handleScrollPosition);
     _scrollController.dispose();
+    _speech.stop();
     _tts.stop();
     super.dispose();
   }
