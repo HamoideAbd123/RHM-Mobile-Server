@@ -44,11 +44,13 @@ cp "${KOTLIN_SOURCE}/RhmBootReceiver.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmBoot
 cp "${KOTLIN_SOURCE}/RhmTermuxRuntimeController.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmTermuxRuntimeController.kt"
 cp "${KOTLIN_SOURCE}/RhmHealthTokenStore.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmHealthTokenStore.kt"
 cp "${KOTLIN_SOURCE}/RhmRuntimeServiceRegistry.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmRuntimeServiceRegistry.kt"
+cp "${KOTLIN_SOURCE}/RhmProviderGateway.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmProviderGateway.kt"
 cp "${KOTLIN_SOURCE}/RhmNativeRuntimeBridge.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmNativeRuntimeBridge.kt"
 KOTLIN_TEST_SOURCE="${MOBILE_DIR}/android/kotlin-test"
 KOTLIN_TEST_DIR="${ANDROID_APP}/src/test/java/com/rhm/rhm_mobile"
 mkdir -p "${KOTLIN_TEST_DIR}"
 cp "${KOTLIN_TEST_SOURCE}/RhmRuntimeServiceRegistryTest.kt.template" "${KOTLIN_TEST_DIR}/RhmRuntimeServiceRegistryTest.kt"
+cp "${KOTLIN_TEST_SOURCE}/RhmProviderGatewayContractTest.kt.template" "${KOTLIN_TEST_DIR}/RhmProviderGatewayContractTest.kt"
 python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" "${ANDROID_PROJECT}" <<'PY'
 from pathlib import Path
 import os
