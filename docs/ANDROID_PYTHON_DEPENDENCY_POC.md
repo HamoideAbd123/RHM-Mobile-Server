@@ -34,3 +34,12 @@ This proves package import and SQLite library availability only. It does **not**
 - [ ] Only after these gates: evaluate RHM Core imports and SQLite schema/migrations.
 
 No production files in the private Core repository or user database are changed by this experiment.
+
+
+## Build host Python requirement
+
+Chaquopy requires the Python major/minor version on the build machine to match the app's configured version. This experiment configures Python 3.13 in the Android package, so CI now installs Python 3.13 using `actions/setup-python@v7`, verifies both `python` and `python3.13`, and configures Gradle with `buildPython("python3.13")`.
+
+The earlier run failed before pip dependency resolution because the GitHub Actions runner did not have Python 3.13 available on PATH. That result was an environment-preparation failure, not a package compatibility failure.
+
+Reference: [Chaquopy 17.2 buildPython setting](https://chaquo.com/chaquopy/doc/current/android.html#buildpython).
