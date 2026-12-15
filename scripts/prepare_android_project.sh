@@ -156,9 +156,21 @@ if github_env:
         name = "googleMavenCentralMirror"
         url = uri("%s")
     }
+    settings.pluginManagement.repositories.maven {
+        name = "gradlePluginPortalFallback"
+        url = uri("https://plugins.gradle.org/m2/")
+    }
+    settings.pluginManagement.repositories.maven {
+        name = "googleMavenFallback"
+        url = uri("https://dl.google.com/dl/android/maven2/")
+    }
     settings.dependencyResolutionManagement.repositories.maven {
         name = "googleMavenCentralMirrorDependencies"
         url = uri("%s")
+    }
+    settings.dependencyResolutionManagement.repositories.maven {
+        name = "googleMavenFallbackDependencies"
+        url = uri("https://dl.google.com/dl/android/maven2/")
     }
 }
 
@@ -166,6 +178,14 @@ gradle.beforeProject { project ->
     project.buildscript.repositories.maven {
         name = "googleMavenCentralMirrorBuildscript"
         url = uri("%s")
+    }
+    project.buildscript.repositories.maven {
+        name = "gradlePluginPortalBuildscript"
+        url = uri("https://plugins.gradle.org/m2/")
+    }
+    project.buildscript.repositories.maven {
+        name = "googleMavenBuildscript"
+        url = uri("https://dl.google.com/dl/android/maven2/")
     }
 }
 """ % (mirror_url, mirror_url, mirror_url),
