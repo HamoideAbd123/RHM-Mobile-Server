@@ -64,18 +64,6 @@ gradle_path = Path(sys.argv[2])
 android_project = Path(sys.argv[3])
 
 # Isolated embedded-Python dependency proof. This is not the production runtime yet.
-root_gradle_path = android_project / "android" / "build.gradle.kts"
-root_gradle_text = root_gradle_path.read_text(encoding="utf-8")
-chaquopy_plugin = 'id("com.chaquo.python") version "17.2.0" apply false'
-if chaquopy_plugin not in root_gradle_text:
-    plugins_anchor = "plugins {\n"
-    if plugins_anchor not in root_gradle_text:
-        raise SystemExit("Could not locate root Gradle plugins block for Chaquopy")
-    root_gradle_text = root_gradle_text.replace(
-        plugins_anchor, plugins_anchor + "    " + chaquopy_plugin + "\n", 1
-    )
-    root_gradle_path.write_text(root_gradle_text, encoding="utf-8")
-
 settings_path = android_project / "android" / "settings.gradle.kts"
 settings_text = settings_path.read_text(encoding="utf-8")
 if "mavenCentral()" not in settings_text:
@@ -119,7 +107,7 @@ if 'id("com.chaquo.python")' not in gradle_text:
         raise SystemExit("Could not locate Android application plugin for Chaquopy")
     gradle_text = gradle_text.replace(
         android_plugin_anchor,
-        android_plugin_anchor + '    id("com.chaquo.python")\n',
+        android_plugin_anchor + '    id("com.chaquo.python") version "17.2.0"\n',
         1,
     )
 
