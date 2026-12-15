@@ -126,9 +126,9 @@ if "isCoreLibraryDesugaringEnabled = true" not in gradle_text:
 
 if 'testImplementation("junit:junit:4.13.2")' not in gradle_text:
     gradle_text += (
-        "\\ndependencies {\\n"
-        '    testImplementation("junit:junit:4.13.2")\\n'
-        "}\\n"
+        "\ndependencies {\n"
+        '    testImplementation("junit:junit:4.13.2")\n'
+        "}\n"
     )
 
 if "coreLibraryDesugaring(" not in gradle_text:
