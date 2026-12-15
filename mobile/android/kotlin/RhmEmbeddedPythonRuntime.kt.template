@@ -1,0 +1,22 @@
+package com.rhm.rhm_mobile
+
+import android.content.Context
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+
+/**
+ * Isolated embedded-Python proof of concept.
+ * This does not import or start the production RHM backend yet.
+ */
+object RhmEmbeddedPythonRuntime {
+    @Synchronized
+    fun probe(context: Context): String {
+        if (!Python.isStarted()) {
+            Python.start(AndroidPlatform(context.applicationContext))
+        }
+        return Python.getInstance()
+            .getModule("rhm_android_probe")
+            .callAttr("health_json")
+            .toString()
+    }
+}
