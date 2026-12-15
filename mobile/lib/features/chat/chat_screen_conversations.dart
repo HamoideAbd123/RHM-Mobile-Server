@@ -315,6 +315,15 @@ extension _ChatScreenConversations on _ChatScreenState {
     });
 
     var pendingRequestId = _pendingRequestId;
+    var streamedAssistantText = '';
+    var streamedMessageAdded = false;
+    Timer? streamRenderTimer;
+    final speakVoiceReply = _voiceReplyPending;
+    final voicePlaybackEpoch = speakVoiceReply ? ++_voicePlaybackEpoch : _voicePlaybackEpoch;
+    if (speakVoiceReply) {
+      _voiceSpeechBuffer = '';
+      _voiceSpeechQueue = Future<void>.value();
+    }
     try {
       // Persist the exact composer content before creating a conversation or
       // sending network requests, so an app/process restart cannot lose it.
@@ -376,14 +385,41 @@ extension _ChatScreenConversations on _ChatScreenState {
       }
       _scrollToLatest(force: true);
 
-      final turn = await api.sendConversationMessage(
+      final turn = await api.sendConversationMessageStream(
         activeConversationId,
         text,
         requestId: pendingRequestId,
         projectName: isRetry ? _pendingProjectName : _selectedProjectName,
         preferredProvider: isRetry ? _pendingProvider : _preferredProvider,
         preferredModel: isRetry ? _pendingModel : _preferredModel,
+        onDelta: (delta) {
+          streamedAssistantText += delta;
+          if (speakVoiceReply) {
+            _queueVoiceReplyDelta(delta, voicePlaybackEpoch);
+          }
+          if (streamRenderTimer?.isActive ?? false) return;
+          streamRenderTimer = Timer(const Duration(milliseconds: 45), () {
+            if (!mounted || streamedAssistantText.isEmpty) return;
+            _setState(() {
+              final partial = RhmChatMessage(
+                false,
+                streamedAssistantText,
+                provider: 'RHM · جارٍ الرد',
+              );
+              if (streamedMessageAdded &&
+                  _messages.isNotEmpty &&
+                  !_messages.last.isUser) {
+                _messages[_messages.length - 1] = partial;
+              } else {
+                _messages.add(partial);
+                streamedMessageAdded = true;
+              }
+            });
+            _scrollToLatest(force: false);
+          });
+        },
       );
+      streamRenderTimer?.cancel();
       if (!mounted) return;
       final shouldFollowResponse = _isNearLatest();
       _setState(() {
@@ -394,7 +430,18 @@ extension _ChatScreenConversations on _ChatScreenState {
             _messages[_messages.length - 2].text == text &&
             !_messages.last.isUser &&
             _messages.last.text == turn.assistantMessage.content;
-        if (!alreadyRenderedTurn && (_messages.isEmpty || _messages.last.isUser || _messages.last.text != turn.assistantMessage.content)) {
+        if (streamedMessageAdded &&
+            _messages.isNotEmpty &&
+            !_messages.last.isUser) {
+          _messages[_messages.length - 1] = RhmChatMessage(
+            false,
+            turn.assistantMessage.content,
+            provider: '${turn.assistantMessage.provider ?? 'RHM'} · ${turn.assistantMessage.model ?? ''}',
+          );
+        } else if (!alreadyRenderedTurn &&
+            (_messages.isEmpty ||
+                _messages.last.isUser ||
+                _messages.last.text != turn.assistantMessage.content)) {
           _messages.add(RhmChatMessage(
             false,
             turn.assistantMessage.content,
@@ -405,6 +452,9 @@ extension _ChatScreenConversations on _ChatScreenState {
             ? 'استُعيد الرد السابق بأمان دون تكرار الرسالة.'
             : 'تم حفظ المحادثة والرد في سجل RHM.';
       });
+      if (speakVoiceReply) {
+        await _flushVoiceReply(voicePlaybackEpoch);
+      }
       if (_prompt.text.trim().isEmpty) {
         await _clearComposerDraft();
       } else {
@@ -415,6 +465,19 @@ extension _ChatScreenConversations on _ChatScreenState {
       await _refreshConversationList();
       if (shouldFollowResponse) _scrollToLatest(force: true);
     } on RhmApiException catch (error) {
+      streamRenderTimer?.cancel();
+      if (streamedMessageAdded && mounted) {
+        _voicePlaybackEpoch++;
+        _voiceSpeechBuffer = '';
+        _voiceSpeechQueue = Future<void>.value();
+        _voiceReplyPending = speakVoiceReply;
+        unawaited(_tts.stop());
+        _setState(() {
+          if (_messages.isNotEmpty && !_messages.last.isUser) {
+            _messages.removeLast();
+          }
+        });
+      }
       if (mounted) {
         _setState(() {
           _error = error.message;
@@ -428,6 +491,19 @@ extension _ChatScreenConversations on _ChatScreenState {
         });
       }
     } catch (_) {
+      streamRenderTimer?.cancel();
+      if (streamedMessageAdded && mounted) {
+        _voicePlaybackEpoch++;
+        _voiceSpeechBuffer = '';
+        _voiceSpeechQueue = Future<void>.value();
+        _voiceReplyPending = speakVoiceReply;
+        unawaited(_tts.stop());
+        _setState(() {
+          if (_messages.isNotEmpty && !_messages.last.isUser) {
+            _messages.removeLast();
+          }
+        });
+      }
       if (mounted) {
         _setState(() {
           _error = 'تعذر إكمال المحادثة. تحقق من اتصال الخادم ثم أعد المحاولة.';
