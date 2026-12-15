@@ -142,12 +142,12 @@ gradle_path.write_text(gradle_text, encoding="utf-8")
 settings_text = settings_path.read_text(encoding="utf-8")
 mirror_repository = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
 if mirror_repository not in settings_text:
-    repository_anchor = "repositories {\\n"
+    repository_anchor = "repositories {\n"
     if settings_text.count(repository_anchor) < 2:
         raise SystemExit("Could not safely locate both generated Gradle repository blocks")
     settings_text = settings_text.replace(
         repository_anchor,
-        repository_anchor + "        " + mirror_repository + "\\n",
+        repository_anchor + "        " + mirror_repository + "\n",
         2,
     )
 settings_path.write_text(settings_text, encoding="utf-8")
