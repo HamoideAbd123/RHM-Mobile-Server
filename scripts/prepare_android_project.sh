@@ -147,6 +147,7 @@ if "chaquopy {" not in gradle_text:
         "chaquopy {\n"
         "    defaultConfig {\n"
         "        version = \"3.13\"\n"
+        "        buildPython(\"python3.13\")\n"
         "        pip {\n"
         "            install(\"fastapi==0.162.0\")\n"
         "            install(\"uvicorn==0.54.0\")\n"
