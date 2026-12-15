@@ -135,7 +135,7 @@ abstract final class RhmTheme {
         onSecondary: const Color(0xffe7eae5),
         accentSoft: const Color(0xff292e2a),
         border: const Color(0xff2a2e2b),
-        danger: const Color(0xff8d3936),
+        danger: const Color(0xffff8a80),
         success: const Color(0xff80b993),
         warning: const Color(0xffd7b26a),
         info: const Color(0xff86aeca),
