@@ -9,13 +9,13 @@ import kotlin.concurrent.withLock
  * Implementations must keep platform-specific APIs behind adapters. Do not expose
  * secrets or exception messages through service status.
  */
-internal interface RhmRuntimeService {
+internal interface RhmManagedRuntimeService {
     val serviceId: String
     fun start()
     fun stop()
 }
 
-internal enum class RhmRuntimeServiceState {
+internal enum class RhmManagedRuntimeServiceState {
     REGISTERED,
     STARTING,
     RUNNING,
@@ -24,9 +24,9 @@ internal enum class RhmRuntimeServiceState {
     FAILED
 }
 
-internal data class RhmRuntimeServiceSnapshot(
+internal data class RhmManagedRuntimeServiceSnapshot(
     val serviceId: String,
-    val state: RhmRuntimeServiceState,
+    val state: RhmManagedRuntimeServiceState,
     val failureCode: String? = null
 ) {
     fun toChannelMap(): Map<String, Any?> = mapOf(
@@ -44,52 +44,52 @@ internal data class RhmRuntimeServiceSnapshot(
  * class names are exposed as failure codes; exception messages may contain
  * credentials, paths, prompts, or other private data.
  */
-internal class RhmRuntimeServiceRegistry {
+internal class RhmManagedRuntimeServiceRegistry {
     private val lock = ReentrantLock()
-    private val services = LinkedHashMap<String, RhmRuntimeService>()
-    private val states = LinkedHashMap<String, RhmRuntimeServiceSnapshot>()
+    private val services = LinkedHashMap<String, RhmManagedRuntimeService>()
+    private val states = LinkedHashMap<String, RhmManagedRuntimeServiceSnapshot>()
 
-    fun register(service: RhmRuntimeService) = lock.withLock {
+    fun register(service: RhmManagedRuntimeService) = lock.withLock {
         val id = service.serviceId
         require(ID_PATTERN.matches(id)) { "Invalid runtime service id" }
         check(!services.containsKey(id)) { "Runtime service already registered" }
         services[id] = service
-        states[id] = RhmRuntimeServiceSnapshot(
+        states[id] = RhmManagedRuntimeServiceSnapshot(
             serviceId = id,
-            state = RhmRuntimeServiceState.REGISTERED
+            state = RhmManagedRuntimeServiceState.REGISTERED
         )
     }
 
-    fun startAll(): List<RhmRuntimeServiceSnapshot> = lock.withLock {
-        val started = mutableListOf<RhmRuntimeService>()
+    fun startAll(): List<RhmManagedRuntimeServiceSnapshot> = lock.withLock {
+        val started = mutableListOf<RhmManagedRuntimeService>()
         for ((id, service) in services) {
             val current = states.getValue(id).state
-            if (current == RhmRuntimeServiceState.RUNNING) continue
-            if (current == RhmRuntimeServiceState.FAILED) break
+            if (current == RhmManagedRuntimeServiceState.RUNNING) continue
+            if (current == RhmManagedRuntimeServiceState.FAILED) break
 
-            states[id] = RhmRuntimeServiceSnapshot(id, RhmRuntimeServiceState.STARTING)
+            states[id] = RhmManagedRuntimeServiceSnapshot(id, RhmManagedRuntimeServiceState.STARTING)
             try {
                 service.start()
-                states[id] = RhmRuntimeServiceSnapshot(id, RhmRuntimeServiceState.RUNNING)
+                states[id] = RhmManagedRuntimeServiceSnapshot(id, RhmManagedRuntimeServiceState.RUNNING)
                 started += service
             } catch (error: Exception) {
-                states[id] = RhmRuntimeServiceSnapshot(
+                states[id] = RhmManagedRuntimeServiceSnapshot(
                     serviceId = id,
-                    state = RhmRuntimeServiceState.FAILED,
+                    state = RhmManagedRuntimeServiceState.FAILED,
                     failureCode = error.javaClass.simpleName.ifBlank { "ServiceStartFailed" }
                 )
                 started.asReversed().forEach { startedService ->
                     val startedId = startedService.serviceId
                     try {
                         startedService.stop()
-                        states[startedId] = RhmRuntimeServiceSnapshot(
+                        states[startedId] = RhmManagedRuntimeServiceSnapshot(
                             startedId,
-                            RhmRuntimeServiceState.STOPPED
+                            RhmManagedRuntimeServiceState.STOPPED
                         )
                     } catch (rollbackError: Exception) {
-                        states[startedId] = RhmRuntimeServiceSnapshot(
+                        states[startedId] = RhmManagedRuntimeServiceSnapshot(
                             serviceId = startedId,
-                            state = RhmRuntimeServiceState.FAILED,
+                            state = RhmManagedRuntimeServiceState.FAILED,
                             failureCode = rollbackError.javaClass.simpleName.ifBlank {
                                 "ServiceRollbackFailed"
                             }
@@ -102,17 +102,17 @@ internal class RhmRuntimeServiceRegistry {
         snapshotLocked()
     }
 
-    fun stopAll(): List<RhmRuntimeServiceSnapshot> = lock.withLock {
+    fun stopAll(): List<RhmManagedRuntimeServiceSnapshot> = lock.withLock {
         services.entries.toList().asReversed().forEach { (id, service) ->
-            if (states[id]?.state != RhmRuntimeServiceState.RUNNING) return@forEach
-            states[id] = RhmRuntimeServiceSnapshot(id, RhmRuntimeServiceState.STOPPING)
+            if (states[id]?.state != RhmManagedRuntimeServiceState.RUNNING) return@forEach
+            states[id] = RhmManagedRuntimeServiceSnapshot(id, RhmManagedRuntimeServiceState.STOPPING)
             try {
                 service.stop()
-                states[id] = RhmRuntimeServiceSnapshot(id, RhmRuntimeServiceState.STOPPED)
+                states[id] = RhmManagedRuntimeServiceSnapshot(id, RhmManagedRuntimeServiceState.STOPPED)
             } catch (error: Exception) {
-                states[id] = RhmRuntimeServiceSnapshot(
+                states[id] = RhmManagedRuntimeServiceSnapshot(
                     serviceId = id,
-                    state = RhmRuntimeServiceState.FAILED,
+                    state = RhmManagedRuntimeServiceState.FAILED,
                     failureCode = error.javaClass.simpleName.ifBlank { "ServiceStopFailed" }
                 )
             }
@@ -120,11 +120,11 @@ internal class RhmRuntimeServiceRegistry {
         snapshotLocked()
     }
 
-    fun snapshot(): List<RhmRuntimeServiceSnapshot> = lock.withLock {
+    fun snapshot(): List<RhmManagedRuntimeServiceSnapshot> = lock.withLock {
         snapshotLocked()
     }
 
-    private fun snapshotLocked(): List<RhmRuntimeServiceSnapshot> = states.values.toList()
+    private fun snapshotLocked(): List<RhmManagedRuntimeServiceSnapshot> = states.values.toList()
 
     private companion object {
         val ID_PATTERN = Regex("[a-z][a-z0-9_.-]{0,63}")
@@ -132,6 +132,6 @@ internal class RhmRuntimeServiceRegistry {
 }
 
 /** Process-wide registry. Services are added only by explicitly integrated modules. */
-internal object RhmRuntimeServices {
-    val registry = RhmRuntimeServiceRegistry()
+internal object RhmManagedRuntimeServices {
+    val registry = RhmManagedRuntimeServiceRegistry()
 }
