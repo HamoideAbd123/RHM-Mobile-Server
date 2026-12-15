@@ -1,6 +1,10 @@
 # RHM Mobile changelog
 
-## Unreleased — 2026-12-15
+## Unreleased
+
+_No changes recorded yet._
+
+## 0.1.12+13 — 2026-12-15
 
 ### Secure device pairing and session management
 - Added owner-approved local QR/code pairing with a one-time approval code and Ed25519 proof of possession.
