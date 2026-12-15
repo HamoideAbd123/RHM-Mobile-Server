@@ -14,7 +14,6 @@ import '../../app_version_footer.dart';
 import '../../conversation/chat_composer.dart';
 import '../../conversation/chat_message_bubble.dart';
 import '../../conversation/chat_message.dart';
-import '../../conversation/suggestion_chip.dart';
 import '../../android_runtime_bridge.dart';
 import '../../update_service.dart';
 import '../../server_update_notifications.dart';
@@ -457,53 +456,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   SafeArea(
                     child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _error != null
-                                ? Theme.of(context).colorScheme.error
-                                : _connectionReady
-                                    ? Theme.of(context).extension<RhmUiTokens>()!.success
-                                    : Theme.of(context).extension<RhmUiTokens>()!.warning,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              _error ?? _status,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: _error == null
-                                    ? Theme.of(context).colorScheme.onSurfaceVariant
-                                    : Theme.of(context).colorScheme.error,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        if (_connectionReady)
-                          RhmMcpStatusChip(
-                            api: _api,
-                            onPressed: () => _openWorkspace('mcp'),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
               Expanded(
                 child: Scrollbar(
                   controller: _scrollController,
@@ -516,7 +468,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     ),
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.all(12),
-                  itemCount: (_messages.isEmpty ? 1 : _messages.length) + (_hasOlderMessages ? 1 : 0),
+                  itemCount: _messages.length + (_hasOlderMessages ? 1 : 0),
                   itemBuilder: (context, index) {
                     if (_hasOlderMessages && index == 0) {
                       return Center(
@@ -530,62 +482,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       );
                     }
                     final messageIndex = index - (_hasOlderMessages ? 1 : 0);
-                    if (_messages.isEmpty) {
-                      return Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 76,
-                                height: 76,
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context).extension<RhmUiTokens>()!.accentSoft,
-                                  borderRadius: BorderRadius.circular(26),
-                                ),
-                                child: Icon(
-                                  Icons.forum_rounded,
-                                  size: 36,
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              Text(
-                                'أهلًا بك في RHM',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 23,
-                                  fontWeight: FontWeight.w800,
-                                  color: Theme.of(context).colorScheme.onSurface,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'أنا مساعدك الشخصي. اسألني، خطّط لمشاريعك، أو ابدأ محادثة صوتية.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  height: 1.7,
-                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: 22),
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  RhmSuggestionChip(label: 'خطّط ليومي', icon: Icons.today_rounded, onTap: () => _useSuggestion('ساعدني في تنظيم يومي.')),
-                                  RhmSuggestionChip(label: 'طوّر مشروعي', icon: Icons.code_rounded, onTap: () => _useSuggestion('ساعدني في تطوير مشروعي خطوة بخطوة.')),
-                                  RhmSuggestionChip(label: 'تعلّم شيئًا', icon: Icons.school_rounded, onTap: () => _useSuggestion('اقترح لي درسًا عمليًا أتعلمه اليوم.')),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
                     final message = _messages[messageIndex];
                     return RhmChatMessageBubble(
                       message: message,
@@ -611,22 +507,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ),
               RhmChatComposer(
                 controller: _prompt,
-                projects: _projects,
-                selectedProjectName: _selectedProjectName,
-                projectScopeInitialized: _projectScopeInitialized,
-                hasPendingRequest: _pendingRequestId != null,
                 isBusy: _busy,
-                isListening: _listening,
-                isSpeaking: _speaking,
-                onProjectChanged: (value) {
-                  setState(() => _selectedProjectName = value);
-                  _scheduleComposerDraftSave(_prompt.text);
-                },
                 onTextChanged: _scheduleComposerDraftSave,
                 directionFor: _directionFor,
-                onToggleRecording: _toggleRecording,
                 onSend: _sendMessage,
-                onStopSpeaking: _stopSpeaking,
               ),
             ],
           ),
