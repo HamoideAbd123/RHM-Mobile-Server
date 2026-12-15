@@ -1,7 +1,6 @@
 package com.rhm.rhm_mobile
 
 import java.util.UUID
-import java.util.concurrent.CancellationException
 
 /** Stable provider identifiers shared by Android-native provider adapters. */
 enum class RhmProviderId {
@@ -145,6 +144,9 @@ class DefaultRhmProviderGateway(
     }
 
     override suspend fun complete(request: RhmProviderRequest): RhmProviderResponse {
+        if (request.stream) {
+            throw RhmProviderException(request.provider, RhmProviderErrorCode.INVALID_REQUEST)
+        }
         val adapter = adapterFor(request, RhmProviderCapability.CHAT)
         val response = adapter.complete(request)
         return validateResponse(request, response)
@@ -154,6 +156,9 @@ class DefaultRhmProviderGateway(
         request: RhmProviderRequest,
         onDelta: suspend (String) -> Unit
     ): RhmProviderResponse {
+        if (!request.stream) {
+            throw RhmProviderException(request.provider, RhmProviderErrorCode.INVALID_REQUEST)
+        }
         val adapter = adapterFor(request, RhmProviderCapability.STREAMING)
         val response = adapter.stream(request, onDelta)
         return validateResponse(request, response)
