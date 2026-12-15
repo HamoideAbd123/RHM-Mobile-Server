@@ -215,6 +215,10 @@ required_gradle = (
     "minSdk = 24",
     "isCoreLibraryDesugaringEnabled = true",
     "coreLibraryDesugaring(",
+    'id("com.chaquo.python")',
+    'version = "3.13"',
+    'install("fastapi==0.162.0")',
+    'install("pydantic==2.14.2")',
     'testImplementation("junit:junit:4.13.2")',
 )
 missing_gradle = [item for item in required_gradle if item not in gradle_text]
