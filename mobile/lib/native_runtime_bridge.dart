@@ -64,7 +64,7 @@ class RhmNativeRuntimeBridge {
     final response =
         await _channel.invokeMapMethod<Object?, Object?>('getRuntimeInfo');
     if (response == null) {
-      throw const PlatformException(
+      throw PlatformException(
         code: 'empty_runtime_response',
         message: 'Android runtime host returned no diagnostic data.',
       );
