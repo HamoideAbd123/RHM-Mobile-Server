@@ -12,6 +12,14 @@ The Termux wrapper invokes the existing private-core command:
 
 This is intentional. Do not replace it with a raw Uvicorn command: the existing private supervisor owns FastAPI/Uvicorn and the Next.js frontend lifecycle. It restarts an exited API process, periodically checks the frontend, and attempts to restore unhealthy frontend state. PostgreSQL is an existing prerequisite; the wrapper attempts to start already-configured offline Debian clusters using `pg_ctlcluster --skip-systemctl-redirect` when those utilities exist. It never initializes, drops, migrates or resets a database.
 
+## Start Backend when RHM opens
+
+On Android, opening the RHM app sends the fixed `start` action through the existing Termux RUN_COMMAND bridge. The wrapper first checks its protected supervisor PID and process start time; if the same RHM supervisor is already running, it returns without starting a duplicate. This app-launch behavior is independent of the optional **start Backend after phone boot** preference.
+
+After the command is accepted, Flutter waits for the authenticated `GET /mobile/health` connection check to succeed, retrying transient startup failures for up to 30 seconds. Authentication failures are reported immediately rather than retried. If Termux is missing, RUN_COMMAND is not granted, or the owner setup is incomplete, the app reports the failure and keeps saved credentials and local data unchanged. Opening RHM again safely retries the idempotent start action.
+
+The Android foreground monitor may show its ongoing service notification while active; notification permission is not used as a prerequisite for the app-launch Termux command. Android and Huawei battery policies can still stop background components, so this is a user-initiated best-effort startup rather than a guarantee of permanent execution.
+
 ## One-time owner setup
 
 1. Install Termux from a trusted compatible distribution and install the Debian PRoot environment already used by RHM.
@@ -43,7 +51,7 @@ This is intentional. Do not replace it with a raw Uvicorn command: the existing 
    ```
 
    Change the example project path only when the real private checkout uses a different path. Do not place API tokens, provider keys or passwords in this file.
-6. Open RHM once, confirm its saved server URL and API token work, and synchronize the token to Android Keystore. Then open **Settings → النظام المحلي → مضيف Android المحلي**, enable **تشغيل Backend بعد إقلاع الهاتف**, and grant the notification permission if Android requests it. This toggle starts the foreground manager and requests the backend immediately.
+6. Open RHM once; opening the app now requests Backend startup automatically. Confirm its saved server URL and API token work, and synchronize the token to Android Keystore. If you also want startup after a phone reboot, separately open **Settings → النظام المحلي → مضيف Android المحلي** and enable **تشغيل Backend بعد إقلاع الهاتف**; that optional boot feature may request notification permission.
 7. On Huawei, allow RHM and Termux to auto-launch and set battery handling to a mode that does not aggressively stop their background activity. These manufacturer settings are required for best-effort boot recovery.
 
 ## Controls
