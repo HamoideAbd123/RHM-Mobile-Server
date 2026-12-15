@@ -17,10 +17,10 @@ Read the repository-level README and `docs/` before changing API routes, update 
 
 ## App-launch backend startup
 
-On Android, the Flutter chat bootstrap requests the existing fixed Termux `start` action whenever RHM opens. The Termux wrapper is idempotent and validates the supervisor PID/start time before deciding whether to launch; Flutter then waits up to 30 seconds for authenticated `/mobile/health` readiness. This does not enable boot-time startup: the phone-boot preference remains a separate optional setting.
+On Android, the Flutter chat bootstrap requests the existing fixed Termux `start` action whenever RHM opens. The Termux wrapper is idempotent and validates the supervisor PID/start time before deciding whether to launch; Flutter then waits up to about 30 seconds for authenticated `/mobile/health` readiness. The probe deadline includes access-token refresh and the retry request. This does not enable boot-time startup: the phone-boot preference remains a separate optional setting.
 
 ## Android host status
 
-The generated Android host includes Kotlin foreground monitoring, a notification channel, a Flutter method channel, and a boot receiver whose preference is off until the user enables it. The service checks the local `GET /health` liveness endpoint at `127.0.0.1:8000`; this does not share the app's rotating credentials and does not prove database or model-provider readiness. Authenticated app readiness is checked separately by Flutter through `GET /mobile/health`.
+The generated Android host includes Kotlin foreground monitoring, a notification channel, a Flutter method channel, and a boot receiver whose preference is off until the user enables it. The service checks the unauthenticated local `GET /health` liveness endpoint at `127.0.0.1:8000`; it does not read or share app credentials and does not prove database or model-provider readiness. Authenticated app readiness is checked separately by Flutter through `GET /mobile/health`.
 
 Debug builds receive the application ID suffix `.debug` to keep them separate from the release app. The intended release ID remains `com.rhm.rhm_mobile`; verify the installed APK identity and signer before any release.
