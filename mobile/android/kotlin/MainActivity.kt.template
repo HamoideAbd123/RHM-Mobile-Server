@@ -29,25 +29,6 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            "com.rhm.rhm_mobile/embedded_python"
-        ).setMethodCallHandler { call, result ->
-            if (call.method != "probe") {
-                result.notImplemented()
-            } else {
-                try {
-                    result.success(RhmEmbeddedPythonRuntime.probe(applicationContext))
-                } catch (error: Exception) {
-                    result.error(
-                        "embedded_python_probe_failed",
-                        error.message ?: "Embedded Python initialization failed.",
-                        null
-                    )
-                }
-            }
-        }
-
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
