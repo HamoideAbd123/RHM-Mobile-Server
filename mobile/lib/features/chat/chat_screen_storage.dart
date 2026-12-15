@@ -3,10 +3,17 @@ part of 'chat_screen.dart';
 extension _ChatScreenStorage on _ChatScreenState {
   Future<void> _restoreAppPreferences() async {
     try {
-      final provider = await _ChatScreenState._storage.read(key: _ChatScreenState._providerPreferenceKey);
-      final model = await _ChatScreenState._storage.read(key: _ChatScreenState._modelPreferenceKey);
-      final locale = await _ChatScreenState._storage.read(key: _ChatScreenState._voiceLocalePreferenceKey);
-      final offline = await _ChatScreenState._storage.read(key: _ChatScreenState._offlineRecognitionPreferenceKey);
+      // Read independent secure preferences concurrently to reduce startup I/O.
+      final values = await Future.wait<String?>([
+        _ChatScreenState._storage.read(key: _ChatScreenState._providerPreferenceKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._modelPreferenceKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._voiceLocalePreferenceKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._offlineRecognitionPreferenceKey),
+      ]);
+      final provider = values[0];
+      final model = values[1];
+      final locale = values[2];
+      final offline = values[3];
       if (!mounted) return;
       _setState(() {
         _preferredProvider = provider;
@@ -23,8 +30,12 @@ extension _ChatScreenStorage on _ChatScreenState {
 
   Future<void> _restoreComposerDraft() async {
     try {
-      final draft = await _ChatScreenState._storage.read(key: _ChatScreenState._composerDraftKey);
-      final projectName = await _ChatScreenState._storage.read(key: _ChatScreenState._composerDraftProjectKey);
+      final values = await Future.wait<String?>([
+        _ChatScreenState._storage.read(key: _ChatScreenState._composerDraftKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._composerDraftProjectKey),
+      ]);
+      final draft = values[0];
+      final projectName = values[1];
       if (!mounted || draft == null || draft.isEmpty) return;
       _composerDraftProjectName = projectName == 'none' ? null : projectName;
       _prompt.value = TextEditingValue(
