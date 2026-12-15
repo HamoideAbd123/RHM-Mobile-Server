@@ -134,6 +134,24 @@ class RhmProviderGatewayContractTest {
     }
 
     @Test
+    fun requestStreamingFlagMustMatchGatewayOperation() {
+        val adapter = FakeAdapter(RhmProviderId.GEMINI)
+        val gateway = DefaultRhmProviderGateway(listOf(adapter))
+
+        val completeError = assertThrows(RhmProviderException::class.java) {
+            runSuspend { gateway.complete(request(stream = true)) }
+        }
+        val streamError = assertThrows(RhmProviderException::class.java) {
+            runSuspend { gateway.stream(request(stream = false)) { } }
+        }
+
+        assertEquals(RhmProviderErrorCode.INVALID_REQUEST, completeError.code)
+        assertEquals(RhmProviderErrorCode.INVALID_REQUEST, streamError.code)
+        assertEquals(0, adapter.completeCalls)
+        assertEquals(0, adapter.streamCalls)
+    }
+
+    @Test
     fun duplicateAdaptersAreRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             DefaultRhmProviderGateway(
