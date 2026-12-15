@@ -147,6 +147,34 @@ void main() {
     await tester.tap(find.byTooltip('مقاطعة الرد والاستماع'));
     expect(interrupted, isTrue);
 
+    interrupted = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: RhmTheme.dark,
+        home: Scaffold(
+          body: RhmChatComposer(
+            controller: controller,
+            projects: const [],
+            selectedProjectName: null,
+            projectScopeInitialized: false,
+            hasPendingRequest: true,
+            isBusy: true,
+            isListening: true,
+            isSpeaking: false,
+            onProjectChanged: (_) {},
+            onTextChanged: (_) {},
+            directionFor: (_) => TextDirection.rtl,
+            onToggleRecording: () => interrupted = true,
+            onSend: () {},
+            onStopSpeaking: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.byTooltip('إيقاف التسجيل'), findsOneWidget);
+    await tester.tap(find.byTooltip('إيقاف التسجيل'));
+    expect(interrupted, isTrue);
+
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });
