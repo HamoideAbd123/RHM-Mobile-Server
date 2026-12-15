@@ -135,10 +135,18 @@ class RhmChatComposer extends StatelessWidget {
                     children: [
                       Semantics(
                         button: true,
-                        label: isListening ? 'إيقاف التسجيل الصوتي' : 'إملاء صوتي',
+                        label: isListening
+                            ? 'إيقاف التسجيل الصوتي'
+                            : isSpeaking
+                                ? 'مقاطعة الرد والاستماع'
+                                : 'إملاء صوتي',
                         child: IconButton(
-                          tooltip: isListening ? 'إيقاف التسجيل' : 'تسجيل صوتي',
-                          onPressed: isBusy ? null : onToggleRecording,
+                          tooltip: isListening
+                              ? 'إيقاف التسجيل'
+                              : isSpeaking
+                                  ? 'مقاطعة الرد والاستماع'
+                                  : 'تسجيل صوتي',
+                          onPressed: isBusy && !isSpeaking && !isListening ? null : onToggleRecording,
                           style: IconButton.styleFrom(
                             minimumSize: const Size(
                               RhmDesignTokens.minimumTouchTarget,

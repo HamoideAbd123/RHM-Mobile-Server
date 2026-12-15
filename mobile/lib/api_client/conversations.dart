@@ -118,4 +118,105 @@ extension RhmConversationsApi on RhmApiClient {
     }
     return RhmConversationTurn.fromJson(_decode(response));
   }
+
+  Future<RhmConversationTurn> sendConversationMessageStream(
+    String conversationId,
+    String prompt, {
+    required String requestId,
+    String? projectName,
+    String? preferredProvider,
+    String? preferredModel,
+    void Function(String delta)? onDelta,
+  }) async {
+    if (prompt.trim().isEmpty) {
+      throw const RhmApiException('اكتب رسالة قبل الإرسال.');
+    }
+    final request = http.Request(
+      'POST',
+      _endpoint(
+        'conversations/${Uri.encodeComponent(conversationId)}/messages/stream',
+      ),
+    )
+      ..headers['content-type'] = 'application/json'
+      ..headers['accept'] = 'text/event-stream'
+      ..body = jsonEncode({
+        'prompt': prompt,
+        'request_id': requestId,
+        'project_name': projectName,
+        'preferred_provider': preferredProvider,
+        'preferred_model': preferredModel,
+        'allow_cloud_fallback': false,
+      });
+
+    final timeout = const Duration(minutes: 9);
+    final streamed = await _sendStream(request, timeout: timeout);
+    if (streamed.statusCode != 200) {
+      final response = await http.Response.fromStream(streamed);
+      final data = _decode(response);
+      final detail = data is Map<String, dynamic> && data['detail'] is String
+          ? data['detail'] as String
+          : 'HTTP ${response.statusCode}';
+      throw RhmApiException('تعذر استقبال الرد المتدفق: $detail');
+    }
+
+    var eventName = 'message';
+    final dataLines = <String>[];
+    RhmConversationTurn? completedTurn;
+
+    void dispatchEvent() {
+      if (dataLines.isEmpty) {
+        eventName = 'message';
+        return;
+      }
+      final payload = jsonDecode(dataLines.join('\n'));
+      if (payload is! Map<String, dynamic>) {
+        throw const RhmApiException('استجابة تدفق RHM غير صالحة.');
+      }
+      switch (eventName) {
+        case 'delta':
+          final delta = payload['delta'];
+          if (delta is! String) {
+            throw const RhmApiException('جزء الرد المتدفق غير صالح.');
+          }
+          onDelta?.call(delta);
+          break;
+        case 'done':
+          completedTurn = RhmConversationTurn.fromJson(payload);
+          break;
+        case 'error':
+          final detail = payload['detail'];
+          throw RhmApiException(
+            detail is String ? detail : 'تعذر إكمال الرد الصوتي.',
+          );
+      }
+      eventName = 'message';
+      dataLines.clear();
+    }
+
+    try {
+      await for (final line in streamed.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .timeout(timeout)) {
+        if (line.isEmpty) {
+          dispatchEvent();
+        } else if (line.startsWith('event:')) {
+          eventName = line.substring(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.add(line.substring(5).trimLeft());
+        }
+      }
+      if (dataLines.isNotEmpty) dispatchEvent();
+    } on TimeoutException {
+      throw const RhmApiException('انتهت مهلة انتظار رد RHM المتدفق.');
+    } on FormatException {
+      throw const RhmApiException('أرسل خادم RHM حدثًا متدفقًا غير صالح.');
+    }
+
+    final turn = completedTurn;
+    if (turn == null) {
+      throw const RhmApiException('انقطع تدفق RHM قبل تأكيد حفظ الرد.');
+    }
+    return turn;
+  }
 }

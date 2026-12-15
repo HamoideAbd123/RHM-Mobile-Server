@@ -17,6 +17,7 @@ class RhmSettingsScreen extends StatelessWidget {
     required this.onOpenConnectionSettings,
     required this.onOpenAndroidRuntime,
     required this.onOpenVoiceDiagnostics,
+    required this.onOpenAudioLibrary,
     required this.onCheckAppUpdates,
     required this.onProviderChanged,
     required this.onModelChanged,
@@ -37,6 +38,7 @@ class RhmSettingsScreen extends StatelessWidget {
   final VoidCallback onOpenConnectionSettings;
   final VoidCallback onOpenAndroidRuntime;
   final VoidCallback onOpenVoiceDiagnostics;
+  final VoidCallback onOpenAudioLibrary;
   final VoidCallback onCheckAppUpdates;
   final VoidCallback? onRefreshProviders;
   final ValueChanged<String?> onProviderChanged;
@@ -223,6 +225,15 @@ class RhmSettingsScreen extends StatelessWidget {
                       icon: const Icon(Icons.graphic_eq),
                       label: const Text('تشخيص الصوت'),
                     ),
+                  ),
+                  const Divider(height: 20),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.library_music_outlined),
+                    title: const Text('مكتبة التسجيلات الصوتية'),
+                    subtitle: const Text('تسجيلات محلية مع التشغيل والإلغاء والحذف.'),
+                    trailing: const Icon(Icons.chevron_left),
+                    onTap: onOpenAudioLibrary,
                   ),
                 ],
               ),

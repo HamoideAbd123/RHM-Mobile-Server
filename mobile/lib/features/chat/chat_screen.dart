@@ -126,6 +126,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _speechInitialized = false;
   bool _offlineRecognition = false;
   bool _speaking = false;
+  bool _voiceReplyPending = false;
+  String _voiceSpeechBuffer = '';
+  Future<void> _voiceSpeechQueue = Future<void>.value();
+  int _voicePlaybackEpoch = 0;
   List<RhmProviderInfo> _providers = [];
   String? _preferredProvider;
   String? _preferredModel;
@@ -169,7 +173,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _serverUrl.text = RhmApiClient.defaultServerUrl;
     _bootstrap();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _checkForUpdates(silent: true);
+      // Release discovery is non-critical for first paint and can perform I/O.
+      unawaited(Future<void>.delayed(const Duration(seconds: 4), () {
+        if (mounted) _checkForUpdates(silent: true);
+      }));
     });
     _updateTimer = Timer.periodic(_updateCheckInterval, (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -180,7 +187,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       const Duration(minutes: 2),
       (_) => _pollServerUpdateNotifications(),
     );
-    unawaited(RhmServerUpdateNotifications.instance.initialize());
+    // Notification plugins are initialized after the first frame in main.dart.
   }
 
 
@@ -311,15 +318,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final configuredProviders = _providers
-        .where((provider) => provider.configured && provider.models.isNotEmpty)
-        .toList(growable: false);
-    final selectedProviderInfo = configuredProviders.where(
-      (provider) => provider.provider == _preferredProvider,
-    );
-    final availableModels = selectedProviderInfo.isEmpty
-        ? <String>[]
-        : selectedProviderInfo.first.models.toSet().toList(growable: false);
     final isWide = MediaQuery.sizeOf(context).width >= RhmDesignTokens.tabletBreakpoint;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
@@ -427,7 +425,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             const SizedBox(width: 6),
           ],
         ) : null,
-        bottomNavigationBar: keyboardVisible
+        bottomNavigationBar: keyboardVisible || _selectedDestination == 0
             ? null
             : isWide
                 ? const RhmAppVersionFooter()
@@ -502,134 +500,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       ],
                     ),
                   ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
-                    borderRadius: BorderRadius.circular(RhmDesignTokens.radiusCard),
-                    border: Border.all(
-                      color: Theme.of(context).extension<RhmUiTokens>()!.border,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.auto_awesome_outlined,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 5,
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            value: configuredProviders.any(
-                              (provider) => provider.provider == _preferredProvider,
-                            ) ? _preferredProvider : null,
-                            isExpanded: true,
-                            hint: const Text('المزوّد تلقائي'),
-                            style: Theme.of(context).textTheme.bodySmall,
-                            items: [
-                              const DropdownMenuItem<String>(
-                                value: null,
-                                child: Text('تلقائي'),
-                              ),
-                              ...configuredProviders.map(
-                                (provider) => DropdownMenuItem<String>(
-                                  value: provider.provider,
-                                  child: Text(
-                                    provider.provider == 'gemini'
-                                        ? 'Gemini'
-                                        : provider.provider == 'ollama'
-                                            ? 'Ollama'
-                                            : provider.provider,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            onChanged: _busy || _pendingRequestId != null
-                                ? null
-                                : (value) {
-                                    _setState(() {
-                                      _preferredProvider = value;
-                                      _preferredModel = null;
-                                    });
-                                    _persistAppPreferences();
-                                  },
-                          ),
-                        ),
-                      ),
-                      Container(
-                        width: 1,
-                        height: 26,
-                        margin: const EdgeInsets.symmetric(horizontal: 8),
-                        color: Theme.of(context).extension<RhmUiTokens>()!.border,
-                      ),
-                      Expanded(
-                        flex: 6,
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            value: availableModels.contains(_preferredModel)
-                                ? _preferredModel
-                                : null,
-                            isExpanded: true,
-                            hint: Text(
-                              _preferredProvider == null
-                                  ? 'النموذج تلقائي'
-                                  : 'اختر النموذج',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            style: Theme.of(context).textTheme.bodySmall,
-                            items: [
-                              const DropdownMenuItem<String>(
-                                value: null,
-                                child: Text('تلقائي'),
-                              ),
-                              ...availableModels.map(
-                                (model) => DropdownMenuItem<String>(
-                                  value: model,
-                                  child: Text(
-                                    model,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            onChanged: _busy ||
-                                    _pendingRequestId != null ||
-                                    _preferredProvider == null
-                                ? null
-                                : (value) {
-                                    _setState(() => _preferredModel = value);
-                                    _persistAppPreferences();
-                                  },
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'تحديث قائمة المزوّدين والنماذج',
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(
-                          width: RhmDesignTokens.minimumTouchTarget,
-                          height: RhmDesignTokens.minimumTouchTarget,
-                        ),
-                        onPressed: _api == null || _loadingProviders
-                            ? null
-                            : _loadProviders,
-                        icon: _loadingProviders
-                            ? const SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.refresh_rounded, size: 19),
-                      ),
-                    ],
-                  ),
                 ),
               ),
               Expanded(

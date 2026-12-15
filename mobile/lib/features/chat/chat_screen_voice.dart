@@ -12,6 +12,9 @@ extension _ChatScreenVoice on _ChatScreenState {
       }
       return;
     }
+    _voicePlaybackEpoch++;
+    _voiceReplyPending = false;
+    _voiceSpeechBuffer = '';
     await _tts.stop();
     if (!mounted) return;
     List<LocaleName> matchingLocales;
@@ -216,7 +219,52 @@ extension _ChatScreenVoice on _ChatScreenState {
     }
   }
 
+  void _queueVoiceReplyDelta(String delta, int epoch) {
+    if (epoch != _voicePlaybackEpoch || !_voiceReplyPending) return;
+    _voiceSpeechBuffer += delta;
+
+    while (_voiceSpeechBuffer.isNotEmpty) {
+      final sentenceBoundary = RegExp(r'[.!?؟]+(?:\s+|$)|\n+')
+          .firstMatch(_voiceSpeechBuffer);
+      String chunk;
+      if (sentenceBoundary != null) {
+        chunk = _voiceSpeechBuffer.substring(0, sentenceBoundary.end).trim();
+        _voiceSpeechBuffer =
+            _voiceSpeechBuffer.substring(sentenceBoundary.end).trimLeft();
+      } else {
+        if (_voiceSpeechBuffer.length <= 180) return;
+        final splitAt = _voiceSpeechBuffer.lastIndexOf(' ', 180);
+        if (splitAt < 60) return;
+        chunk = _voiceSpeechBuffer.substring(0, splitAt).trim();
+        _voiceSpeechBuffer = _voiceSpeechBuffer.substring(splitAt).trimLeft();
+      }
+
+      if (chunk.isNotEmpty) {
+        _voiceSpeechQueue = _voiceSpeechQueue.then((_) async {
+          if (!mounted || epoch != _voicePlaybackEpoch) return;
+          await _speakResponse(chunk);
+        });
+      }
+    }
+  }
+
+  Future<void> _flushVoiceReply(int epoch) async {
+    final remaining = _voiceSpeechBuffer.trim();
+    _voiceSpeechBuffer = '';
+    if (remaining.isNotEmpty && epoch == _voicePlaybackEpoch) {
+      _voiceSpeechQueue = _voiceSpeechQueue.then((_) async {
+        if (!mounted || epoch != _voicePlaybackEpoch) return;
+        await _speakResponse(remaining);
+      });
+    }
+    await _voiceSpeechQueue;
+    if (epoch == _voicePlaybackEpoch) _voiceReplyPending = false;
+  }
+
   Future<void> _stopSpeaking() async {
+    _voicePlaybackEpoch++;
+    _voiceSpeechBuffer = '';
+    _voiceReplyPending = false;
     await _tts.stop();
     if (mounted) _setState(() => _speaking = false);
   }

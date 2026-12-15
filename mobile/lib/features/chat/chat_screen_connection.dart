@@ -2,8 +2,11 @@ part of 'chat_screen.dart';
 
 extension _ChatScreenConnection on _ChatScreenState {
   Future<void> _bootstrap() async {
-    await _restoreAppPreferences();
-    await _restoreComposerDraft();
+    // These independent local restores should not serialize their secure-storage reads.
+    await Future.wait<void>([
+      _restoreAppPreferences(),
+      _restoreComposerDraft(),
+    ]);
     if (!mounted) return;
     await _restoreConnection();
   }
@@ -14,10 +17,16 @@ extension _ChatScreenConnection on _ChatScreenState {
     String? deviceAccessToken;
     String? deviceRefreshToken;
     try {
-      savedUrl = await _ChatScreenState._storage.read(key: _ChatScreenState._serverKey);
-      token = await _ChatScreenState._storage.read(key: _ChatScreenState._tokenKey);
-      deviceAccessToken = await _ChatScreenState._storage.read(key: _ChatScreenState._deviceAccessTokenKey);
-      deviceRefreshToken = await _ChatScreenState._storage.read(key: _ChatScreenState._deviceRefreshTokenKey);
+      final credentials = await Future.wait<String?>([
+        _ChatScreenState._storage.read(key: _ChatScreenState._serverKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._tokenKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._deviceAccessTokenKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._deviceRefreshTokenKey),
+      ]);
+      savedUrl = credentials[0];
+      token = credentials[1];
+      deviceAccessToken = credentials[2];
+      deviceRefreshToken = credentials[3];
     } catch (_) {
       // Never erase credentials as a side effect of a read/decryption error.
       // Keep the user on the chat screen and surface a recoverable warning.
@@ -34,7 +43,6 @@ extension _ChatScreenConnection on _ChatScreenState {
         ? savedUrl!.trim()
         : RhmApiClient.defaultServerUrl;
     _serverUrl.text = url;
-    await _clearAndroidHealthToken();
     final effectiveToken = deviceAccessToken ?? token;
     if ((effectiveToken == null || effectiveToken.trim().isEmpty) &&
         (deviceRefreshToken == null || deviceRefreshToken.isEmpty)) {
@@ -65,16 +73,25 @@ extension _ChatScreenConnection on _ChatScreenState {
 
     try {
       await api.checkConnection();
-      await _clearAndroidHealthToken();
-      if (deviceRefreshToken != null) {
-        await _ensureBackgroundSession(api);
-      }
       if (!mounted) return;
+
+      // The first usable chat frame must not wait for notification bookkeeping,
+      // credential cleanup, or optional background-session provisioning.
       _setState(() => _connectionReady = true);
-      await RhmServerUpdateNotifications.instance.prime(api);
-      await _loadProviders();
-      await _loadProjects();
-      await _restoreConversation();
+      unawaited(_clearAndroidHealthToken().catchError((Object error) {
+        debugPrint('RHM health-token cleanup deferred: $error');
+      }));
+      if (deviceRefreshToken != null) {
+        unawaited(_ensureBackgroundSession(api));
+      }
+      unawaited(RhmServerUpdateNotifications.instance.prime(api));
+
+      // Provider discovery is independent of the workspace and conversation
+      // restore. Keep project-before-conversation ordering to preserve scope.
+      await Future.wait<void>([
+        _loadProviders(),
+        _loadProjects().then((_) => _restoreConversation()),
+      ]);
       if (mounted) {
         _setState(() {
           _connectionReady = true;
