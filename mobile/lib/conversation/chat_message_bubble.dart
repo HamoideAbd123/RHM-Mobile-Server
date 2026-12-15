@@ -137,23 +137,41 @@ class RhmChatMessageBubble extends StatelessWidget {
                               tableHeadAlign: TextAlign.center,
                               tableBorder: buildRhmMarkdownTableBorder(Theme.of(context)),
                               tablePadding: const EdgeInsets.only(bottom: 4),
-                              tableCellsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                              tableCellsPadding: MediaQuery.sizeOf(context).width < 380
+                                  ? const EdgeInsets.fromLTRB(6, 7, 6, 7)
+                                  : MediaQuery.sizeOf(context).width < 600
+                                      ? const EdgeInsets.fromLTRB(9, 8, 9, 8)
+                                      : const EdgeInsets.fromLTRB(16, 8, 16, 8),
                               tableCellsDecoration: const BoxDecoration(),
                               blockquotePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                               blockquoteDecoration: BoxDecoration(
                                 color: colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(3),
+                                borderRadius: BorderRadius.circular(8),
                                 border: Border(
-                                  left: BorderSide(
-                                    color: colorScheme.primary,
-                                    width: 3,
-                                  ),
+                                  left: textDirection == TextDirection.rtl
+                                      ? BorderSide.none
+                                      : BorderSide(
+                                          color: colorScheme.primary,
+                                          width: 3,
+                                        ),
+                                  right: textDirection == TextDirection.rtl
+                                      ? BorderSide(
+                                          color: colorScheme.primary,
+                                          width: 3,
+                                        )
+                                      : BorderSide.none,
                                 ),
                               ),
-                              codeblockPadding: const EdgeInsets.all(8),
+                              codeblockPadding: const EdgeInsets.all(12),
                               codeblockDecoration: BoxDecoration(
-                                color: Theme.of(context).cardTheme.color ?? colorScheme.surface,
-                                borderRadius: BorderRadius.circular(2),
+                                color: Theme.of(context).cardTheme.color ??
+                                    colorScheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: Theme.of(context)
+                                      .extension<RhmUiTokens>()!
+                                      .border,
+                                ),
                               ),
                               horizontalRuleDecoration: BoxDecoration(
                                 border: Border(

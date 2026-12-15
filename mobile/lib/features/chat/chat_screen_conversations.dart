@@ -76,6 +76,7 @@ extension _ChatScreenConversations on _ChatScreenState {
       if (!mounted) return;
       await _ChatScreenState._storage.write(key: _ChatScreenState._conversationKey, value: conversation.id);
       _setState(() {
+        _hasUnreadBelow = false;
         _conversationId = conversation.id;
         _conversationTitle = conversation.title;
         _selectedProjectName = conversation.projectName;
@@ -93,7 +94,7 @@ extension _ChatScreenConversations on _ChatScreenState {
         _nextMessageCursor = page.nextBefore;
       });
       if (refreshList) await _refreshConversationList();
-      _scrollToLatest();
+      _scrollToLatest(force: true);
     } catch (error) {
       if (mounted) {
         _setState(() => _error = error is RhmApiException
@@ -120,6 +121,7 @@ extension _ChatScreenConversations on _ChatScreenState {
       if (!mounted) return;
       await _ChatScreenState._storage.write(key: _ChatScreenState._conversationKey, value: conversation.id);
       _setState(() {
+        _hasUnreadBelow = false;
         _conversationId = conversation.id;
         _conversationTitle = conversation.title;
         _selectedProjectName = null;
@@ -367,11 +369,12 @@ extension _ChatScreenConversations on _ChatScreenState {
           !_messages.last.isUser;
       if (!isRetry || (!existingLastUserMessage && !restoredCompletedTurn)) {
         _setState(() {
+          _hasUnreadBelow = false;
           _messages.add(RhmChatMessage(true, text));
           _status = 'تم حفظ رسالتك؛ ينتظر رد RHM…';
         });
       }
-      _scrollToLatest();
+      _scrollToLatest(force: true);
 
       final turn = await api.sendConversationMessage(
         activeConversationId,
@@ -382,7 +385,9 @@ extension _ChatScreenConversations on _ChatScreenState {
         preferredModel: isRetry ? _pendingModel : _preferredModel,
       );
       if (!mounted) return;
+      final shouldFollowResponse = _isNearLatest();
       _setState(() {
+        _hasUnreadBelow = !shouldFollowResponse;
         final alreadyRenderedTurn = isRetry &&
             _messages.length >= 2 &&
             _messages[_messages.length - 2].isUser &&
@@ -408,7 +413,7 @@ extension _ChatScreenConversations on _ChatScreenState {
       await _clearPendingTurn();
       _projectScopeInitialized = true;
       await _refreshConversationList();
-      _scrollToLatest();
+      if (shouldFollowResponse) _scrollToLatest(force: true);
     } on RhmApiException catch (error) {
       if (mounted) {
         _setState(() {

@@ -56,6 +56,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     setState(callback);
   }
 
+  void _handleScrollPosition() {
+    if (!_hasUnreadBelow || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.maxScrollExtent - position.pixels > 120) return;
+    _setState(() => _hasUnreadBelow = false);
+  }
+
   static const _serverKey = 'rhm_server_url';
   static const _tokenKey = 'rhm_mobile_token';
   static const _deviceAccessTokenKey = 'rhm_device_access_token';
@@ -97,6 +104,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String _conversationTitle = 'محادثة جديدة';
   bool _loadingConversations = false;
   bool _loadingOlderMessages = false;
+  bool _hasUnreadBelow = false;
   bool _hasOlderMessages = false;
   String? _nextMessageCursor;
   String? _pendingRequestId;
@@ -140,6 +148,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_handleScrollPosition);
     _tts.setStartHandler(() {
       if (mounted) setState(() => _speaking = true);
     });
@@ -205,6 +214,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _conversationSearch.dispose();
     _serverUrl.dispose();
     _token.dispose();
+    _scrollController.removeListener(_handleScrollPosition);
     _scrollController.dispose();
     _speech.stop();
     _tts.stop();
@@ -301,6 +311,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final configuredProviders = _providers
+        .where((provider) => provider.configured && provider.models.isNotEmpty)
+        .toList(growable: false);
+    final selectedProviderInfo = configuredProviders.where(
+      (provider) => provider.provider == _preferredProvider,
+    );
+    final availableModels = selectedProviderInfo.isEmpty
+        ? <String>[]
+        : selectedProviderInfo.first.models.toSet().toList(growable: false);
     final isWide = MediaQuery.sizeOf(context).width >= RhmDesignTokens.tabletBreakpoint;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
@@ -482,6 +501,134 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   ],
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surface,
+                    borderRadius: BorderRadius.circular(RhmDesignTokens.radiusCard),
+                    border: Border.all(
+                      color: Theme.of(context).extension<RhmUiTokens>()!.border,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_outlined,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 5,
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: configuredProviders.any(
+                              (provider) => provider.provider == _preferredProvider,
+                            ) ? _preferredProvider : null,
+                            isExpanded: true,
+                            hint: const Text('المزوّد تلقائي'),
+                            style: Theme.of(context).textTheme.bodySmall,
+                            items: [
+                              const DropdownMenuItem<String>(
+                                value: null,
+                                child: Text('تلقائي'),
+                              ),
+                              ...configuredProviders.map(
+                                (provider) => DropdownMenuItem<String>(
+                                  value: provider.provider,
+                                  child: Text(
+                                    provider.provider == 'gemini'
+                                        ? 'Gemini'
+                                        : provider.provider == 'ollama'
+                                            ? 'Ollama'
+                                            : provider.provider,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            onChanged: _busy || _pendingRequestId != null
+                                ? null
+                                : (value) {
+                                    _setState(() {
+                                      _preferredProvider = value;
+                                      _preferredModel = null;
+                                    });
+                                    _persistAppPreferences();
+                                  },
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 26,
+                        margin: const EdgeInsets.symmetric(horizontal: 8),
+                        color: Theme.of(context).extension<RhmUiTokens>()!.border,
+                      ),
+                      Expanded(
+                        flex: 6,
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: availableModels.contains(_preferredModel)
+                                ? _preferredModel
+                                : null,
+                            isExpanded: true,
+                            hint: Text(
+                              _preferredProvider == null
+                                  ? 'النموذج تلقائي'
+                                  : 'اختر النموذج',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall,
+                            items: [
+                              const DropdownMenuItem<String>(
+                                value: null,
+                                child: Text('تلقائي'),
+                              ),
+                              ...availableModels.map(
+                                (model) => DropdownMenuItem<String>(
+                                  value: model,
+                                  child: Text(
+                                    model,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            onChanged: _busy ||
+                                    _pendingRequestId != null ||
+                                    _preferredProvider == null
+                                ? null
+                                : (value) {
+                                    _setState(() => _preferredModel = value);
+                                    _persistAppPreferences();
+                                  },
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'تحديث قائمة المزوّدين والنماذج',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(
+                          width: RhmDesignTokens.minimumTouchTarget,
+                          height: RhmDesignTokens.minimumTouchTarget,
+                        ),
+                        onPressed: _api == null || _loadingProviders
+                            ? null
+                            : _loadProviders,
+                        icon: _loadingProviders
+                            ? const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.refresh_rounded, size: 19),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               Expanded(
                 child: Scrollbar(
                   controller: _scrollController,
@@ -575,6 +722,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+              if (_hasUnreadBelow)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: RhmDesignTokens.spacing4),
+                  child: FilledButton.tonalIcon(
+                    onPressed: () {
+                      _setState(() => _hasUnreadBelow = false);
+                      _scrollToLatest(force: true);
+                    },
+                    icon: const Icon(Icons.south_rounded, size: 18),
+                    label: const Text('رد جديد — الانتقال للأسفل'),
+                  ),
+                ),
               RhmChatComposer(
                 controller: _prompt,
                 projects: _projects,

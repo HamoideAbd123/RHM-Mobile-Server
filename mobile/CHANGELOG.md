@@ -1,19 +1,16 @@
 # RHM Mobile changelog
 
-## Unreleased — 2026-11-22
+## Unreleased — 2026-12-15
 
 ### Secure device pairing and session management
-- Added a QR/code pairing dialog that creates a 10-minute one-time request and requires explicit owner approval from `rhm device approve` in Termux.
-- Added Ed25519 proof-of-possession; the private key is held in Android-backed secure storage and the server receives only the public key.
-- Added device-specific 15-minute access credentials and 30-day rotating refresh credentials with replay detection and device revocation.
-- Added automatic access-token refresh and secure persistence of rotated credentials; the app removes the saved legacy master token after successful device pairing.
-- Added an isolated background-notification session so WorkManager and the foreground UI never rotate the same refresh token.
-- Added recovery for expired, consumed or revoked pairing requests and preserved unfinished pairing state across app suspension.
-- Separated Android runtime liveness monitoring from app authentication: the native monitor checks loopback `/health` and does not retain the device refresh credential.
-- Added API-client tests for pairing bootstrap, pending approval, credential rotation and rejected refresh credentials.
-- Backend integration and Android ARM64 CI acceptance remain required before release.
+- Added owner-approved local QR/code pairing with a one-time approval code and Ed25519 proof of possession.
+- Added device-specific access credentials with rotating refresh credentials and replay-triggered revocation.
+- Kept the device private key in Android-backed secure storage; the server receives only the public key.
+- Isolated foreground and background notification sessions to avoid refresh-token rotation races.
+- Kept legacy master-token authentication available for compatibility; successful secure pairing removes the client-side legacy token.
+- Added API-client coverage and pairing instructions; backend pairing support is already merged, while physical-device acceptance remains required.
 
-## Unreleased — 2026-11-21
+## 0.1.11+12 — 2026-11-21
 
 ### Independent app update manager
 - Moved app release discovery off the authenticated RHM FastAPI update proxy and onto the fixed RHM-Mobile-Server GitHub Releases source.
@@ -22,6 +19,7 @@
 - Added a standalone update notification channel and a best-effort 12-hour WorkManager release check that does not require the local RHM server or bearer token.
 - Added an in-app update check on launch and six-hour foreground/resume checks, with a download progress dialog and Android installer handoff.
 - Added the Android `REQUEST_INSTALL_PACKAGES` manifest permission for sideloaded releases; Android still requires the user to approve installation.
+- Bumped the Android app version to `0.1.11+12` for the standalone updater release candidate.
 - Production release remains gated on the original signing certificate, installed package identity and data-preservation acceptance.
 
 
