@@ -1,0 +1,346 @@
+"""Embedded FastAPI server for the Android local-runtime experiment.
+
+The listener is hard-bound to 127.0.0.1. The public health route reveals only
+liveness; all Core routes require a per-process bearer token.
+"""
+
+from __future__ import annotations
+
+import hmac
+import ipaddress
+import json
+import threading
+import time
+from contextlib import asynccontextmanager
+from typing import Literal
+
+import uvicorn
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from rhm_android_core import AndroidCoreStore
+
+SERVER_HOST = "127.0.0.1"
+SERVER_PORT = 8765
+STARTUP_TIMEOUT_SECONDS = 20.0
+STOP_TIMEOUT_SECONDS = 8.0
+
+
+def _is_loopback(host: str | None) -> bool:
+    if not host:
+        return False
+    normalized = host.strip().lower().split("%", 1)[0]
+    if normalized == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
+def create_app(database_path: str, auth_token: str) -> FastAPI:
+    if not isinstance(auth_token, str) or len(auth_token) < 32:
+        raise ValueError("AndroidLocalTokenInvalid")
+
+    store = AndroidCoreStore(database_path)
+    store.initialize()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            store.close()
+
+    app = FastAPI(
+        title="RHM Android Local API",
+        version="0.1.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+    app.state.core_store = store
+
+    @app.middleware("http")
+    async def enforce_loopback(request: Request, call_next):
+        peer = request.client.host if request.client else None
+        host = request.url.hostname
+        if not _is_loopback(peer) or not _is_loopback(host):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Local connections only"},
+            )
+        return await call_next(request)
+
+    def require_local_token(
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> None:
+        if not authorization:
+            raise HTTPException(
+                status_code=401,
+                detail="Bearer token required",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        scheme, separator, supplied = authorization.partition(" ")
+        if (
+            not separator
+            or scheme.lower() != "bearer"
+            or not supplied
+            or not hmac.compare_digest(supplied, auth_token)
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid bearer token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+    class ProjectIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        name: str = Field(min_length=1, max_length=200)
+        description: str | None = Field(default=None, max_length=10_000)
+
+    class ProjectOut(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        id: str
+        name: str
+        description: str | None
+        status: str
+        created_at: str
+        updated_at: str
+
+    class TaskIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        title: str = Field(min_length=1, max_length=300)
+        project_name: str | None = Field(default=None, max_length=200)
+        description: str | None = Field(default=None, max_length=10_000)
+        priority: Literal["low", "normal", "high", "urgent"] = "normal"
+
+    class TaskOut(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        id: str
+        project_id: str | None
+        title: str
+        description: str | None
+        status: str
+        priority: str
+        created_at: str
+        updated_at: str
+
+    @app.get("/health")
+    def health():
+        return {
+            "status": "ok",
+            "service": "rhm-android-fastapi",
+            "storage": "sqlite",
+        }
+
+    @app.get("/api/v1/runtime", dependencies=[Depends(require_local_token)])
+    def runtime_status():
+        return {
+            "status": "ok",
+            "service": "rhm-android-fastapi",
+            "python": __import__("sys").version.split()[0],
+            "fastapi": FastAPI.__module__,
+            "uvicorn": uvicorn.__version__,
+            "storage": "sqlite",
+            "core_schema_revision": store.schema_revision,
+        }
+
+    @app.get("/api/v1/storage/health", dependencies=[Depends(require_local_token)])
+    def storage_health():
+        return {"status": "ok" if store.storage_health() else "unavailable"}
+
+    @app.get(
+        "/api/v1/projects",
+        response_model=list[ProjectOut],
+        dependencies=[Depends(require_local_token)],
+    )
+    def projects(limit: int = Query(default=50, ge=1, le=100)):
+        return store.list_projects(limit=limit)
+
+    @app.post(
+        "/api/v1/projects",
+        response_model=ProjectOut,
+        dependencies=[Depends(require_local_token)],
+    )
+    def create_project(payload: ProjectIn):
+        return store.create_project(payload.name.strip(), payload.description)
+
+    @app.get(
+        "/api/v1/tasks",
+        response_model=list[TaskOut],
+        dependencies=[Depends(require_local_token)],
+    )
+    def tasks(
+        project_name: str | None = Query(default=None, max_length=200),
+        limit: int = Query(default=50, ge=1, le=100),
+    ):
+        return store.list_tasks(project_name=project_name, limit=limit)
+
+    @app.post(
+        "/api/v1/tasks",
+        response_model=TaskOut,
+        dependencies=[Depends(require_local_token)],
+    )
+    def create_task(payload: TaskIn):
+        try:
+            return store.create_task(
+                title=payload.title.strip(),
+                project_name=payload.project_name,
+                description=payload.description,
+                priority=payload.priority,
+            )
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Project not found") from None
+
+    return app
+
+
+class _EmbeddedServer:
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.server: uvicorn.Server | None = None
+        self.thread: threading.Thread | None = None
+        self.store: AndroidCoreStore | None = None
+        self.failure_code: str | None = None
+        self.host = SERVER_HOST
+        self.port = SERVER_PORT
+
+    def _run(self, server: uvicorn.Server) -> None:
+        try:
+            server.run()
+        except Exception as exc:
+            # Never surface exception text: it may contain paths or request data.
+            self.failure_code = type(exc).__name__
+        finally:
+            pass
+
+    def start(
+        self,
+        database_path: str,
+        auth_token: str,
+        host: str = SERVER_HOST,
+        port: int = SERVER_PORT,
+    ) -> dict:
+        if host != SERVER_HOST:
+            raise ValueError("AndroidServerHostMustBeLoopback")
+        if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
+            raise ValueError("AndroidServerPortInvalid")
+
+        with self.lock:
+            if self.thread is not None and self.thread.is_alive():
+                if self.server is not None and self.server.started:
+                    return self.status()
+                raise RuntimeError(self.failure_code or "AndroidServerStarting")
+
+            self.failure_code = None
+            app = create_app(database_path, auth_token)
+            self.store = app.state.core_store
+            config = uvicorn.Config(
+                app,
+                host=SERVER_HOST,
+                port=port,
+                loop="asyncio",
+                http="h11",
+                lifespan="on",
+                access_log=False,
+                proxy_headers=False,
+                log_level="error",
+                timeout_keep_alive=5,
+                limit_concurrency=32,
+                backlog=64,
+            )
+            server = uvicorn.Server(config)
+            self.server = server
+            self.host = SERVER_HOST
+            self.port = port
+            self.thread = threading.Thread(
+                target=self._run,
+                args=(server,),
+                name="rhm-embedded-fastapi",
+                daemon=True,
+            )
+            self.thread.start()
+
+        deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
+        while time.monotonic() < deadline:
+            if server.started:
+                return self.status()
+            thread = self.thread
+            if thread is None or not thread.is_alive():
+                raise RuntimeError(self.failure_code or "AndroidServerExitedDuringStartup")
+            time.sleep(0.05)
+
+        server.should_exit = True
+        thread = self.thread
+        if thread is not None:
+            thread.join(timeout=2)
+        raise TimeoutError("AndroidServerStartupTimedOut")
+
+    def status(self) -> dict:
+        with self.lock:
+            running = bool(
+                self.server is not None
+                and self.server.started
+                and self.thread is not None
+                and self.thread.is_alive()
+            )
+            port = self.port
+            if running and self.server is not None:
+                servers = getattr(self.server, "servers", None) or []
+                if servers and servers[0].sockets:
+                    port = int(servers[0].sockets[0].getsockname()[1])
+            revision = (
+                self.store.schema_revision
+                if running and self.store is not None
+                else "unavailable"
+            )
+            return {
+                "status": "running" if running else "stopped",
+                "host": self.host,
+                "port": port,
+                "storage": "sqlite",
+                "core_schema_revision": revision,
+            }
+
+    def stop(self) -> dict:
+        with self.lock:
+            server = self.server
+            thread = self.thread
+            if server is None or thread is None or not thread.is_alive():
+                return self.status()
+            server.should_exit = True
+
+        thread.join(timeout=STOP_TIMEOUT_SECONDS)
+        if thread.is_alive():
+            server.force_exit = True
+            thread.join(timeout=2)
+        if thread.is_alive():
+            raise TimeoutError("AndroidServerStopTimedOut")
+
+        with self.lock:
+            self.server = None
+            self.thread = None
+            self.store = None
+            self.failure_code = None
+        return self.status()
+
+
+_RUNTIME = _EmbeddedServer()
+
+
+def start_server(database_path: str, auth_token: str) -> str:
+    return json.dumps(
+        _RUNTIME.start(database_path, auth_token),
+        separators=(",", ":"),
+    )
+
+
+def stop_server() -> str:
+    return json.dumps(_RUNTIME.stop(), separators=(",", ":"))
+
+
+def server_status_json() -> str:
+    return json.dumps(_RUNTIME.status(), separators=(",", ":"))
