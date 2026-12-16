@@ -58,6 +58,26 @@ object RhmEmbeddedPythonRuntime {
         )
     }
 
+
+    fun configureCloudProviders(
+        context: Context,
+        credentials: Map<String, String?>
+    ): Map<String, Boolean> {
+        val raw = python(context)
+            .getModule("rhm_android_server")
+            .callAttr(
+                "configure_cloud_providers_json",
+                JSONObject(credentials).toString()
+            )
+            .toString()
+        val configured = JSONObject(raw)
+        return mapOf(
+            "gemini" to configured.optBoolean("gemini", false),
+            "deepseek" to configured.optBoolean("deepseek", false),
+            "openai" to configured.optBoolean("openai", false)
+        )
+    }
+
     @Synchronized
     fun getServerStatus(context: Context): Map<String, Any> {
         if (!Python.isStarted()) {
