@@ -74,7 +74,7 @@ class RhmEmbeddedPythonProbe {
       final body = await utf8.decoder.bind(response).join();
       if (response.statusCode != HttpStatus.ok) {
         throw PlatformException(
-          code: 'embedded_server_http_' + response.statusCode.toString(),
+          code: 'embedded_server_http_${response.statusCode}',
           message: 'The local RHM API returned an unexpected status.',
         );
       }
