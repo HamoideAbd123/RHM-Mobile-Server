@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import base64
+import binascii
 from datetime import datetime
-import threading
 import uuid
 from pathlib import Path
 from typing import Iterator
@@ -48,8 +48,6 @@ class AndroidCoreStore:
         self.engine: Engine | None = None
         self._session_factory: sessionmaker[Session] | None = None
         self._initialized = False
-        self._conversation_locks: dict[uuid.UUID, threading.RLock] = {}
-        self._conversation_locks_guard = threading.Lock()
 
     def initialize(self) -> None:
         if self._initialized:
@@ -300,14 +298,6 @@ class AndroidCoreStore:
             "created_at": item.created_at.isoformat(),
         }
 
-    def _conversation_lock(self, conversation_id: uuid.UUID) -> threading.RLock:
-        with self._conversation_locks_guard:
-            lock = self._conversation_locks.get(conversation_id)
-            if lock is None:
-                lock = threading.RLock()
-                self._conversation_locks[conversation_id] = lock
-            return lock
-
     def create_conversation(self, title: str = "New conversation") -> dict:
         with self.session() as db:
             item = Conversation(title=title.strip() or "New conversation")
@@ -356,7 +346,7 @@ class AndroidCoreStore:
             raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
             timestamp, message_id = raw.rsplit("|", 1)
             return datetime.fromisoformat(timestamp), uuid.UUID(message_id)
-        except (ValueError, UnicodeError):
+        except (ValueError, UnicodeError, binascii.Error):
             raise ValueError("Invalid conversation message cursor") from None
 
     def list_conversation_messages(
