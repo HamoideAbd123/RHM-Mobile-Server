@@ -14,6 +14,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Literal
 
+import fastapi
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -142,7 +143,7 @@ def create_app(database_path: str, auth_token: str) -> FastAPI:
             "status": "ok",
             "service": "rhm-android-fastapi",
             "python": __import__("sys").version.split()[0],
-            "fastapi": FastAPI.__module__,
+            "fastapi": fastapi.__version__,
             "uvicorn": uvicorn.__version__,
             "storage": "sqlite",
             "core_schema_revision": store.schema_revision,
