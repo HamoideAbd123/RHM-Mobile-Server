@@ -55,6 +55,7 @@ test -f "${SOURCE_DIR}/pyproject.toml"
 
 (
   cd "${SOURCE_DIR}"
+  CIBW_ARCHS_ANDROID="arm64_v8a" \
   CIBW_BUILD="cp313-android_arm64_v8a" \
   CIBW_BUILD_FRONTEND="build" \
   CIBW_BUILD_VERBOSITY_ANDROID="1" \
