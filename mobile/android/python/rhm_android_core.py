@@ -8,18 +8,23 @@ the existing Core service functions.
 from __future__ import annotations
 
 from contextlib import contextmanager
+import base64
+from datetime import datetime
+import threading
+import uuid
 from pathlib import Path
 from typing import Iterator
 from urllib.parse import quote
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import and_, create_engine, desc, event, or_, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from rhm.core.projects import create_project, list_projects
 from rhm.core.tasks import create_task, list_tasks
+from rhm.models.conversation import Conversation, ConversationMessage
 from rhm.core.memory import (
     add_memory as core_add_memory,
     delete_memory as core_delete_memory,
@@ -43,6 +48,8 @@ class AndroidCoreStore:
         self.engine: Engine | None = None
         self._session_factory: sessionmaker[Session] | None = None
         self._initialized = False
+        self._conversation_locks: dict[uuid.UUID, threading.RLock] = {}
+        self._conversation_locks_guard = threading.Lock()
 
     def initialize(self) -> None:
         if self._initialized:
@@ -50,15 +57,24 @@ class AndroidCoreStore:
 
         migration_dir = self.migrations_path
         version_file = migration_dir / "versions" / "0001_initial.py"
-        memory_version_file = migration_dir / "versions" / "0002_memory_quality.py"
+        required_migrations = (
+            "0002_memory_quality.py",
+            "0002_conversations_preferences.py",
+            "0003_android_conversation_merge.py",
+            "0004_conversation_idempotency.py",
+            "0005_conversation_project_scope.py",
+        )
         env_file = migration_dir / "env.py"
-        if not version_file.is_file() or not memory_version_file.is_file() or not env_file.is_file():
-            raise RuntimeError("CoreMemoryMigrationMissing")
+        if not version_file.is_file() or not env_file.is_file() or any(
+            not (migration_dir / "versions" / name).is_file()
+            for name in required_migrations
+        ):
+            raise RuntimeError("AndroidCoreMigrationMissing")
 
         config = Config()
         config.set_main_option("script_location", str(migration_dir))
         config.set_main_option("sqlalchemy.url", self.database_url.replace("%", "%%"))
-        command.upgrade(config, "0002_memory_quality")
+        command.upgrade(config, "0005_conversation_project_scope")
 
         engine = create_engine(
             self.database_url,
@@ -259,6 +275,129 @@ class AndroidCoreStore:
     def delete_memory(self, memory_id) -> bool:
         with self.session() as db:
             return core_delete_memory(db, memory_id)
+
+
+    @staticmethod
+    def _conversation_dict(item: Conversation) -> dict:
+        return {
+            "id": str(item.id),
+            "title": item.title,
+            "project_name": item.project_name,
+            "project_scope_initialized": item.project_scope_initialized,
+            "created_at": item.created_at.isoformat(),
+            "updated_at": item.updated_at.isoformat(),
+        }
+
+    @staticmethod
+    def _message_dict(item: ConversationMessage) -> dict:
+        return {
+            "id": str(item.id),
+            "conversation_id": str(item.conversation_id),
+            "role": item.role,
+            "content": item.content,
+            "provider": item.provider,
+            "model": item.model,
+            "created_at": item.created_at.isoformat(),
+        }
+
+    def _conversation_lock(self, conversation_id: uuid.UUID) -> threading.RLock:
+        with self._conversation_locks_guard:
+            lock = self._conversation_locks.get(conversation_id)
+            if lock is None:
+                lock = threading.RLock()
+                self._conversation_locks[conversation_id] = lock
+            return lock
+
+    def create_conversation(self, title: str = "New conversation") -> dict:
+        with self.session() as db:
+            item = Conversation(title=title.strip() or "New conversation")
+            db.add(item)
+            db.commit()
+            db.refresh(item)
+            return self._conversation_dict(item)
+
+    def list_conversations(self, limit: int = 50) -> list[dict]:
+        with self.session() as db:
+            items = db.scalars(
+                select(Conversation).order_by(
+                    desc(Conversation.updated_at), desc(Conversation.id)
+                ).limit(limit)
+            ).all()
+            return [self._conversation_dict(item) for item in items]
+
+    def rename_conversation(self, conversation_id: uuid.UUID, title: str) -> dict | None:
+        with self.session() as db:
+            item = db.get(Conversation, conversation_id)
+            if item is None:
+                return None
+            item.title = title.strip()
+            db.commit()
+            db.refresh(item)
+            return self._conversation_dict(item)
+
+    def delete_conversation(self, conversation_id: uuid.UUID) -> bool:
+        with self.session() as db:
+            item = db.get(Conversation, conversation_id)
+            if item is None:
+                return False
+            db.delete(item)
+            db.commit()
+            return True
+
+    @staticmethod
+    def _encode_message_cursor(item: ConversationMessage) -> str:
+        raw = f"{item.created_at.isoformat()}|{item.id}"
+        return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
+
+    @staticmethod
+    def _decode_message_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+        try:
+            padded = cursor + ("=" * (-len(cursor) % 4))
+            raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+            timestamp, message_id = raw.rsplit("|", 1)
+            return datetime.fromisoformat(timestamp), uuid.UUID(message_id)
+        except (ValueError, UnicodeError):
+            raise ValueError("Invalid conversation message cursor") from None
+
+    def list_conversation_messages(
+        self,
+        conversation_id: uuid.UUID,
+        *,
+        limit: int = 50,
+        before: str | None = None,
+    ) -> dict | None:
+        with self.session() as db:
+            if db.get(Conversation, conversation_id) is None:
+                return None
+            statement = select(ConversationMessage).where(
+                ConversationMessage.conversation_id == conversation_id
+            )
+            if before:
+                cursor_time, cursor_id = self._decode_message_cursor(before)
+                statement = statement.where(
+                    or_(
+                        ConversationMessage.created_at < cursor_time,
+                        and_(
+                            ConversationMessage.created_at == cursor_time,
+                            ConversationMessage.id < cursor_id,
+                        ),
+                    )
+                )
+            rows = list(db.scalars(
+                statement.order_by(
+                    desc(ConversationMessage.created_at),
+                    desc(ConversationMessage.id),
+                ).limit(limit + 1)
+            ))
+            has_more = len(rows) > limit
+            page = rows[:limit]
+            next_before = self._encode_message_cursor(page[-1]) if has_more and page else None
+            page.reverse()
+            return {
+                "items": [self._message_dict(item) for item in page],
+                "has_more": has_more,
+                "next_before": next_before,
+            }
 
     def storage_health(self) -> bool:
         if self.engine is None:
