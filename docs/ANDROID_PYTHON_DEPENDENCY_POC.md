@@ -56,3 +56,9 @@ References:
 - [Chaquopy guidance for building and using Android wheels](https://github.com/chaquo/chaquopy/blob/master/server/pypi/README.md)
 - [cibuildwheel Android cross-compilation requirements](https://cibuildwheel.pypa.io/en/v4.3.1/platforms/)
 - [pydantic-core 2.50.2 source distribution metadata](https://pypi.org/project/pydantic_core/2.50.2/)
+
+## CI correction — cibuildwheel Android architecture selection (2026-12-16)
+
+The first two CI attempts after introducing the native wheel build failed before compiling the source. The cibuildwheel log showed that its automatically detected Android architecture set was `x86_64`, while the build selector requested `cp313-android_arm64_v8a`; consequently, zero build identifiers were selected. This was a target-architecture selection mismatch, not a Rust compiler, source integrity, or package build failure.
+
+The build script now sets `CIBW_ARCHS_ANDROID=arm64_v8a` explicitly alongside `CIBW_BUILD=cp313-android_arm64_v8a`. The next CI run must confirm that one ARM64 target is selected and that the wheel compiles. The wheel, Chaquopy installation, APK build, and physical-device probe remain unverified until their respective stages pass.
