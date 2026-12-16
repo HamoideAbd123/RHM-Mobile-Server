@@ -56,6 +56,32 @@ void main() {
     expect(result.containsKey('token'), isFalse);
   });
 
+
+  test('hands cloud credentials through the private bridge without echoing them', () async {
+    const key = 'test-provider-key-123';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'configureProviders');
+      expect(call.arguments, {'openai': key});
+      return <String, Object?>{
+        'gemini': false,
+        'deepseek': false,
+        'openai': true,
+      };
+    });
+
+    final configured = await RhmEmbeddedPythonProbe.configureCloudProviders(
+      {'openai': key},
+    );
+
+    expect(configured, {
+      'gemini': false,
+      'deepseek': false,
+      'openai': true,
+    });
+    expect(configured.toString(), isNot(contains(key)));
+  });
+
   test('stops embedded FastAPI through the dedicated method channel', () async {
     var called = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
