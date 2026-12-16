@@ -1,6 +1,7 @@
 package com.rhm.rhm_mobile
 
 import android.content.Context
+import java.io.File
 import android.util.Base64
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -39,9 +40,10 @@ object RhmEmbeddedPythonRuntime {
     fun startServer(context: Context): Map<String, Any> {
         val token = serverToken ?: createToken()
         val databasePath = context.getDatabasePath(DATABASE_NAME).absolutePath
+        val migrationsPath = prepareMigrationFiles(context)
         val raw = python(context)
             .getModule("rhm_android_server")
-            .callAttr("start_server", databasePath, token)
+            .callAttr("start_server", databasePath, token, migrationsPath)
             .toString()
         val status = statusMap(raw)
 
@@ -94,6 +96,25 @@ object RhmEmbeddedPythonRuntime {
         }
         serverToken = null
         return getServerStatus(context)
+    }
+
+    private fun prepareMigrationFiles(context: Context): String {
+        val target = File(context.filesDir, "rhm_migrations")
+        val versions = File(target, "versions")
+        versions.mkdirs()
+
+        val assetFiles = listOf(
+            "env.py",
+            "versions/0001_initial.py"
+        )
+        assetFiles.forEach { relative ->
+            val destination = File(target, relative)
+            destination.parentFile?.mkdirs()
+            context.assets.open("rhm_migrations/$relative").use { input ->
+                destination.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        return target.absolutePath
     }
 
     private fun createToken(): String {
