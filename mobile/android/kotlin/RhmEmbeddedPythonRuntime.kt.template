@@ -1,22 +1,118 @@
 package com.rhm.rhm_mobile
 
 import android.content.Context
+import android.util.Base64
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import org.json.JSONObject
+import java.security.SecureRandom
 
 /**
- * Isolated embedded-Python proof of concept.
- * This does not import or start the production RHM backend yet.
+ * Embedded Python host for the Android-local FastAPI experiment.
+ *
+ * The bearer token exists only in process memory. The server binds to loopback,
+ * uses an app-private SQLite file, and is not registered as a boot service.
  */
 object RhmEmbeddedPythonRuntime {
+    private const val DATABASE_NAME = "rhm_mobile_core.sqlite"
+    private const val SERVER_HOST = "127.0.0.1"
+
+    @Volatile
+    private var serverToken: String? = null
+
     @Synchronized
-    fun probe(context: Context): String {
+    private fun python(context: Context): Python {
         if (!Python.isStarted()) {
             Python.start(AndroidPlatform(context.applicationContext))
         }
         return Python.getInstance()
+    }
+
+    fun probe(context: Context): String {
+        return python(context)
             .getModule("rhm_android_probe")
             .callAttr("health_json")
             .toString()
+    }
+
+    @Synchronized
+    fun startServer(context: Context): Map<String, Any> {
+        val token = serverToken ?: createToken()
+        val databasePath = context.getDatabasePath(DATABASE_NAME).absolutePath
+        val raw = python(context)
+            .getModule("rhm_android_server")
+            .callAttr("start_server", databasePath, token)
+            .toString()
+        val status = statusMap(raw)
+
+        if (status["status"] != "running") {
+            throw IllegalStateException("Embedded server did not enter running state")
+        }
+
+        serverToken = token
+        return status + mapOf(
+            "baseUrl" to ("http://" + SERVER_HOST + ":" + status["port"].toString()),
+            "token" to token
+        )
+    }
+
+    @Synchronized
+    fun getServerStatus(context: Context): Map<String, Any> {
+        if (!Python.isStarted()) {
+            return mapOf(
+                "status" to "stopped",
+                "host" to SERVER_HOST,
+                "port" to 8765,
+                "storage" to "sqlite",
+                "coreSchemaRevision" to "unavailable"
+            )
+        }
+
+        val raw = Python.getInstance()
+            .getModule("rhm_android_server")
+            .callAttr("server_status_json")
+            .toString()
+        val status = statusMap(raw)
+        val runningToken = serverToken
+
+        return if (status["status"] == "running" && runningToken != null) {
+            status + mapOf(
+                "baseUrl" to ("http://" + SERVER_HOST + ":" + status["port"].toString()),
+                "token" to runningToken
+            )
+        } else {
+            status
+        }
+    }
+
+    @Synchronized
+    fun stopServer(context: Context): Map<String, Any> {
+        if (Python.isStarted()) {
+            Python.getInstance()
+                .getModule("rhm_android_server")
+                .callAttr("stop_server")
+        }
+        serverToken = null
+        return getServerStatus(context)
+    }
+
+    private fun createToken(): String {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        return Base64.encodeToString(
+            bytes,
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+    }
+
+    private fun statusMap(raw: String): Map<String, Any> {
+        val json = JSONObject(raw)
+        return mapOf(
+            "status" to json.optString("status", "unknown"),
+            "host" to json.optString("host", SERVER_HOST),
+            "port" to json.optInt("port", 8765),
+            "storage" to json.optString("storage", "sqlite"),
+            "coreSchemaRevision" to json.optString("core_schema_revision", "unknown")
+        )
     }
 }
