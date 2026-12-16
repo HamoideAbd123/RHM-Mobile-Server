@@ -6,7 +6,7 @@
 
 ## Purpose
 
-This milestone replaces the earlier dependency-only probe with a user-started FastAPI/Uvicorn server embedded through Chaquopy. The server is bound only to `127.0.0.1`, uses a SQLite file under the Android app's private database directory, and exposes authenticated Core project, task Memory services, and the first Conversations persistence/history endpoints.
+This milestone replaces the earlier dependency-only probe with a user-started FastAPI/Uvicorn server embedded through Chaquopy. The server is bound only to `127.0.0.1`, uses a SQLite file under the Android app's private database directory, and exposes authenticated Core project, task and Memory services, Conversation persistence/history, and Core ChatService message generation with streaming responses.
 
 The normal Core `rhm/api/main.py` and `rhm/db/session.py` are deliberately not imported. The pinned Core `rhm/config.py` is used only for in-memory cloud-provider settings; no global Core database engine is created.
 
@@ -85,7 +85,7 @@ Host CI proves the Python service and HTTP boundary on Linux. It does not prove 
 
 ## Explicit exclusions and remaining work
 
-- Live cloud-provider calls require a key to be entered and stored through the Android secure-storage UI; the in-memory credential handoff exists, but the Flutter settings surface and end-to-end Android chat connection are still being completed. No live provider key is required by CI.
+- The Flutter settings surface now stores Gemini, DeepSeek and OpenAI keys through Android secure storage and passes them to the embedded Python runtime over a private MethodChannel. The app-level chat UI is connected to Core ChatService and SSE. CI uses mocked provider adapters; live provider authentication, billing/quota behavior and real network responses still require device testing with a user-supplied key.
 - MCP, device pairing, notifications and background startup are not integrated into the embedded server.
 - The generated APK no longer packages the legacy Termux controller, boot receiver, or foreground monitor service. Reference source files remain in the repository but are excluded from the build.
 - No PostgreSQL code or production Core database is changed.
@@ -95,7 +95,8 @@ Host CI proves the Python service and HTTP boundary on Linux. It does not prove 
 
 ## Acceptance checklist
 
-- [ ] Python integration tests pass in CI.
+- [ ] Python integration tests pass in CI, including ChatService idempotency and SSE tests.
+- [ ] Flutter tests cover authenticated SSE turn completion and safe error handling.
 - [ ] ARM64 APK build and Flutter/Kotlin validation pass with the Core slice.
 - [ ] Chaquopy FastAPI actually starts on the target phone.
 - [ ] Local bearer-authenticated project/task round-trip succeeds on the phone.
