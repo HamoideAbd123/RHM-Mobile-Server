@@ -22,6 +22,7 @@ class AndroidServerTests(unittest.TestCase):
 
     def tearDown(self):
         self.client.close()
+        self.app.state.core_store.close()
         self.temp_dir.cleanup()
 
     def test_health_is_loopback_only_and_minimal(self):
