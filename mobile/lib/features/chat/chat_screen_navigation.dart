@@ -24,6 +24,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
             onOpenAudioLibrary: () => _openWorkspace('audio-library'),
             onCheckAppUpdates: () => _checkForUpdates(),
             onRefreshProviders: _connectionReady ? _loadProviders : null,
+            onConfigureCloudProviders: _showCloudProviderCredentials,
             onProviderChanged: (value) {
               _setState(() {
                 _preferredProvider = value;

@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-/// Debug-only bridge for the embedded Python dependency and local API proof.
-/// This is not the production RHM backend client.
+import 'api_client.dart';
+
+/// Private bridge to the Android-hosted FastAPI runtime.
+/// The bearer token remains in this process and is never returned to the UI.
 class RhmEmbeddedPythonProbe {
   RhmEmbeddedPythonProbe._();
 
@@ -48,6 +50,45 @@ class RhmEmbeddedPythonProbe {
     }
     _cacheConnection(result);
     return _publicStatus(result);
+  }
+
+
+  static Future<RhmApiClient> createApiClient() async {
+    if (_baseUrl == null || _accessToken == null) {
+      final status = await serverStatus();
+      if (status['status'] != 'running' || _baseUrl == null || _accessToken == null) {
+        await startServer();
+      }
+    }
+    final baseUrl = _baseUrl;
+    final token = _accessToken;
+    if (baseUrl == null || token == null) {
+      throw PlatformException(
+        code: 'embedded_server_credentials_unavailable',
+        message: 'The local RHM API could not establish an authenticated session.',
+      );
+    }
+    return RhmApiClient(serverUrl: baseUrl, token: token);
+  }
+
+  static Future<Map<String, bool>> configureCloudProviders(
+    Map<String, String> credentials,
+  ) async {
+    final result = await _channel.invokeMapMethod<String, dynamic>(
+      'configureProviders',
+      credentials,
+    );
+    if (result == null) {
+      throw PlatformException(
+        code: 'provider_configuration_failed',
+        message: 'Unable to configure cloud providers in the local runtime.',
+      );
+    }
+    return {
+      'gemini': result['gemini'] == true,
+      'deepseek': result['deepseek'] == true,
+      'openai': result['openai'] == true,
+    };
   }
 
   static Future<Map<String, dynamic>> checkRuntimeEndpoint() async {

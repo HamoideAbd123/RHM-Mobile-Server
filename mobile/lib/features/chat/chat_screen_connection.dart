@@ -2,47 +2,203 @@ part of 'chat_screen.dart';
 
 extension _ChatScreenConnection on _ChatScreenState {
   Future<void> _bootstrap() async {
-    String? runtimeStartError;
-    // Opening RHM is the user's explicit request to bring up its local backend.
-    // The Termux wrapper is idempotent, so an already-running supervisor is not duplicated.
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      try {
-        await RhmAndroidRuntimeBridge().startBackend();
-        if (mounted) {
-          _setState(() {
-            _status = 'تم إرسال طلب تشغيل Backend عبر Termux؛ جارٍ التحقق من جاهزيته…';
-            _error = null;
-          });
-        }
-      } on RhmAndroidRuntimeException catch (error) {
-        runtimeStartError = error.message;
-        if (mounted) {
-          _setState(() {
-            _status = 'تعذر بدء Backend تلقائياً. تحقق من إعداد Termux ثم أعد المحاولة من مضيف Android المحلي.';
-            _error = error.message;
-          });
-        }
-      }
-    }
-
-    // These independent local restores should not serialize their secure-storage reads.
+    // The embedded Android server is started by _restoreConnection below.
+    // This target path deliberately has no Termux/PRoot prerequisite.
     await Future.wait<void>([
       _restoreAppPreferences(),
       _restoreComposerDraft(),
     ]);
     if (!mounted) return;
     await _restoreConnection();
-    // Preserve the actionable Termux setup error when connection restoration
-    // exits early because no saved credentials exist or the backend is offline.
-    if (mounted && runtimeStartError != null && !_connectionReady) {
+  }
+
+  Future<void> _restoreEmbeddedConnection() async {
+    RhmApiClient? candidate;
+    try {
+      final status = await RhmEmbeddedPythonProbe.startServer();
+      await _applyStoredCloudCredentials();
+      candidate = await RhmEmbeddedPythonProbe.createApiClient();
+      await candidate.checkConnection(timeout: const Duration(seconds: 8));
+      if (!mounted) {
+        candidate.close();
+        return;
+      }
+
+      final previous = _api;
+      _api = candidate;
+      candidate = null;
+      previous?.close();
+      final url = status['baseUrl']?.toString() ?? 'http://127.0.0.1:8765';
+      _activeServerUrl = url;
+      _serverUrl.text = url;
       _setState(() {
-        _status = 'تعذر بدء Backend تلقائياً. أصلح إعداد Termux ثم أعد فتح RHM.';
-        _error = runtimeStartError;
+        _connectionReady = true;
+        _status = 'خادم RHM المضمّن يعمل محلياً على هذا الهاتف.';
+        _error = null;
+      });
+
+      await Future.wait<void>([
+        _loadProviders(),
+        _loadProjects().then((_) => _restoreConversation()),
+      ]);
+      if (mounted) {
+        _setState(() {
+          _connectionReady = true;
+          _status = 'الاتصال المحلي وطبقة SQLite جاهزان.';
+          _error = null;
+        });
+      }
+    } catch (_) {
+      candidate?.close();
+      if (!mounted) return;
+      _setState(() {
+        _connectionReady = false;
+        _status = 'تعذر تشغيل خادم RHM المحلي. تحقق من إعداد Android ثم أعد المحاولة.';
+        _error = 'لم يتمكن التطبيق من تشغيل FastAPI أو إنشاء اتصال محلي موثّق.';
       });
     }
   }
 
+  Future<void> _applyStoredCloudCredentials() async {
+    final values = await Future.wait<String?>([
+      _ChatScreenState._storage.read(key: _ChatScreenState._geminiApiKeyStorageKey),
+      _ChatScreenState._storage.read(key: _ChatScreenState._deepseekApiKeyStorageKey),
+      _ChatScreenState._storage.read(key: _ChatScreenState._openaiApiKeyStorageKey),
+    ]);
+    await RhmEmbeddedPythonProbe.configureCloudProviders({
+      'gemini': values[0] ?? '',
+      'deepseek': values[1] ?? '',
+      'openai': values[2] ?? '',
+    });
+  }
+
+  Future<void> _showCloudProviderCredentials() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final controllers = <String, TextEditingController>{
+      'gemini': TextEditingController(
+        text: await _ChatScreenState._storage.read(
+          key: _ChatScreenState._geminiApiKeyStorageKey,
+        ) ?? '',
+      ),
+      'deepseek': TextEditingController(
+        text: await _ChatScreenState._storage.read(
+          key: _ChatScreenState._deepseekApiKeyStorageKey,
+        ) ?? '',
+      ),
+      'openai': TextEditingController(
+        text: await _ChatScreenState._storage.read(
+          key: _ChatScreenState._openaiApiKeyStorageKey,
+        ) ?? '',
+      ),
+    };
+    if (!mounted) {
+      for (final controller in controllers.values) {
+        controller.dispose();
+      }
+      return;
+    }
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('مفاتيح مزوّدي الذكاء الاصطناعي'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controllers['gemini'],
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  labelText: 'Google Gemini API key',
+                  helperText: 'يُحفظ مشفّراً على الهاتف. اتركه فارغاً لإزالته.',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controllers['deepseek'],
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(labelText: 'DeepSeek API key'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controllers['openai'],
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(labelText: 'OpenAI API key'),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'لا تُرسل المفاتيح إلى خادم خارجي من التطبيق. تمرّر إلى خدمة Python المحلية عند تشغيلها، ولا تُخزّن في SQLite أو السجلات.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حفظ المفاتيح'),
+          ),
+        ],
+      ),
+    );
+
+    if (saved == true) {
+      final values = <String, String>{
+        'gemini': controllers['gemini']!.text.trim(),
+        'deepseek': controllers['deepseek']!.text.trim(),
+        'openai': controllers['openai']!.text.trim(),
+      };
+      final keys = <String, String>{
+        'gemini': _ChatScreenState._geminiApiKeyStorageKey,
+        'deepseek': _ChatScreenState._deepseekApiKeyStorageKey,
+        'openai': _ChatScreenState._openaiApiKeyStorageKey,
+      };
+      try {
+        for (final provider in values.keys) {
+          final value = values[provider]!;
+          final key = keys[provider]!;
+          if (value.isEmpty) {
+            await _ChatScreenState._storage.delete(key: key);
+          } else {
+            await _ChatScreenState._storage.write(key: key, value: value);
+          }
+        }
+        await RhmEmbeddedPythonProbe.startServer();
+        await _applyStoredCloudCredentials();
+        await _loadProviders();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تم حفظ إعدادات المزوّدين في التخزين الآمن.')),
+          );
+        }
+      } catch (_) {
+        if (mounted) {
+          _setState(() {
+            _error = 'تعذر تحديث مفاتيح المزوّدين في الخادم المحلي. لم تُعرض المفاتيح في رسالة الخطأ.';
+          });
+        }
+      }
+    }
+    for (final controller in controllers.values) {
+      controller.dispose();
+    }
+  }
+
   Future<void> _restoreConnection() async {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await _restoreEmbeddedConnection();
+      return;
+    }
     String? savedUrl;
     String? token;
     String? deviceAccessToken;
@@ -218,7 +374,7 @@ extension _ChatScreenConnection on _ChatScreenState {
       _setState(() {
         _connectionReady = false;
         _status = 'تعذر اختبار الاتصال. إعداداتك المحفوظة لم تُحذف.';
-        _error = 'تحقق من تشغيل FastAPI على 127.0.0.1:8000.';
+        _error = 'تحقق من تشغيل خادم RHM على ${_activeServerUrl ?? 'العنوان المحلي المحفوظ'}.';
       });
     } finally {
       if (mounted) _setState(() => _checkingConnection = false);
@@ -226,6 +382,31 @@ extension _ChatScreenConnection on _ChatScreenState {
   }
 
   Future<void> _showConnectionSettings() async {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('الخادم المحلي المضمّن'),
+          content: const Text(
+            'يعمل خادم RHM داخل تطبيق Android على 127.0.0.1:8765 ويستخدم SQLite في مساحة التطبيق الخاصة. لا يحتاج هذا الاتصال إلى Termux أو عنوان خادم خارجي.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إغلاق'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _restoreConnection();
+              },
+              child: const Text('إعادة الاتصال'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     _token.clear();
     _error = null;
     final connected = await showDialog<bool>(
