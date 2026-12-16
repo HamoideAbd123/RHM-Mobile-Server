@@ -188,9 +188,12 @@ extension _ChatScreenConnection on _ChatScreenState {
             await _ChatScreenState._storage.write(key: key, value: value);
           }
         }
-        await RhmEmbeddedPythonProbe.startServer();
-        await _applyStoredCloudCredentials();
-        await _loadProviders();
+        await _restoreEmbeddedConnection();
+        if (!_connectionReady) {
+          throw const RhmApiException(
+            'تعذر إعادة الاتصال بالخادم المحلي بعد تحديث مفاتيح المزوّدين.',
+          );
+        }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('تم حفظ إعدادات المزوّدين في التخزين الآمن.')),
