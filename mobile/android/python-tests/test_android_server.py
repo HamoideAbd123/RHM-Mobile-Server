@@ -115,19 +115,19 @@ class AndroidServerTests(unittest.TestCase):
             import httpx
 
             base_url = f"http://127.0.0.1:{status['port']}"
-            health = httpx.get(f"{base_url}/health", timeout=5)
-            self.assertEqual(health.status_code, 200)
+            with httpx.Client(trust_env=False, timeout=5) as client:
+                health = client.get(f"{base_url}/health")
+                self.assertEqual(health.status_code, 200)
 
-            denied = httpx.get(f"{base_url}/api/v1/runtime", timeout=5)
-            self.assertEqual(denied.status_code, 401)
+                denied = client.get(f"{base_url}/api/v1/runtime")
+                self.assertEqual(denied.status_code, 401)
 
-            accepted = httpx.get(
-                f"{base_url}/api/v1/runtime",
-                headers={"Authorization": f"Bearer {TOKEN}"},
-                timeout=5,
-            )
-            self.assertEqual(accepted.status_code, 200)
-            self.assertEqual(accepted.json()["core_schema_revision"], "0001_initial")
+                accepted = client.get(
+                    f"{base_url}/api/v1/runtime",
+                    headers={"Authorization": f"Bearer {TOKEN}"},
+                )
+                self.assertEqual(accepted.status_code, 200)
+                self.assertEqual(accepted.json()["core_schema_revision"], "0001_initial")
         finally:
             server.stop()
 
