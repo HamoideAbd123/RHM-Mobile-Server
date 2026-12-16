@@ -301,6 +301,7 @@ class AndroidServerTests(unittest.TestCase):
 
     def test_conversation_message_history_paginates_newest_first_with_stable_cursor(self):
         from datetime import UTC, datetime, timedelta
+        from uuid import UUID
         from rhm.models.conversation import ConversationMessage
 
         headers = {"Authorization": f"Bearer {TOKEN}"}
@@ -316,7 +317,7 @@ class AndroidServerTests(unittest.TestCase):
             for index in range(5):
                 db.add(
                     ConversationMessage(
-                        conversation_id=conversation_id,
+                        conversation_id=UUID(conversation_id),
                         role="user",
                         content=f"message-{index}",
                         created_at=base_time + timedelta(seconds=index),
