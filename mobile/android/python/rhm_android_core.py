@@ -25,10 +25,11 @@ from rhm.core.tasks import create_task, list_tasks
 class AndroidCoreStore:
     """Owns the local SQLite database used by the embedded RHM Core slice."""
 
-    def __init__(self, database_path: str) -> None:
+    def __init__(self, database_path: str, migrations_path: str) -> None:
         path = Path(database_path).expanduser().resolve()
         path.parent.mkdir(parents=True, exist_ok=True)
         self.database_path = path
+        self.migrations_path = Path(migrations_path).expanduser().resolve()
         # SQLAlchemy's four-slash form represents an absolute POSIX path.
         self.database_url = "sqlite:///" + quote(path.as_posix(), safe="/:")
         self.engine: Engine | None = None
@@ -39,9 +40,10 @@ class AndroidCoreStore:
         if self._initialized:
             return
 
-        migration_dir = Path(__file__).resolve().parent / "rhm_android_migrations"
+        migration_dir = self.migrations_path
         version_file = migration_dir / "versions" / "0001_initial.py"
-        if not version_file.is_file():
+        env_file = migration_dir / "env.py"
+        if not version_file.is_file() or not env_file.is_file():
             raise RuntimeError("CoreInitialMigrationMissing")
 
         config = Config()
