@@ -8,7 +8,7 @@
 
 This milestone replaces the earlier dependency-only probe with a user-started FastAPI/Uvicorn server embedded through Chaquopy. The server is bound only to `127.0.0.1`, uses a SQLite file under the Android app's private database directory, and exposes authenticated Core project, task Memory services, and the first Conversations persistence/history endpoints.
 
-The normal Core `rhm/api/main.py`, `rhm/config.py`, and `rhm/db/session.py` are deliberately not imported. Their global settings and PostgreSQL-default engine creation remain untouched.
+The normal Core `rhm/api/main.py` and `rhm/db/session.py` are deliberately not imported. The pinned Core `rhm/config.py` is used only for in-memory cloud-provider settings; no global Core database engine is created.
 
 ## Included Core slice
 
@@ -18,6 +18,12 @@ The Android source tree contains a small, explicit subset of the Core repository
 - `rhm/core/projects.py`
 - `rhm/core/tasks.py`
 - `rhm/core/memory.py`
+- `rhm/core/chat.py`
+- `rhm/core/context.py`
+- `rhm/core/providers.py`
+- `rhm/core/provider_registry.py` (Android cloud-only adaptation)
+- `rhm/core/router.py` (Android cloud-only default routing adaptation)
+- `rhm/config.py`
 - `rhm/models/conversation.py`
 - `rhm/db/base.py`
 - `rhm/models/audit.py`
@@ -56,8 +62,11 @@ The Android database upgrades through the Android-only revision `0005_conversati
 | GET/POST | `/conversations` and `/api/v1/conversations` | Bearer | List and create conversations |
 | PATCH/DELETE | `/conversations/{id}` and versioned alias | Bearer; DELETE requires explicit confirmation | Rename and delete conversations |
 | GET | `/conversations/{id}/messages` and versioned alias | Bearer | Read chronological message pages using an opaque cursor |
+| POST | `/conversations/{id}/messages` and versioned alias | Bearer | Execute Core ChatService with request idempotency and project scope |
+| POST | `/conversations/{id}/messages/stream` and versioned alias | Bearer | Stream Core ChatService deltas and persisted completion over SSE |
+| GET | `/providers` and versioned alias | Bearer | Discover configured Gemini, DeepSeek and OpenAI cloud providers only |
 
-Requests have bounded field lengths, strict Pydantic models (`extra=forbid`), and bounded result limits. The middleware rejects a non-loopback peer or a non-loopback Host. API routes other than `/health` require a constant-time bearer-token comparison.
+Requests have bounded field lengths, strict Pydantic models (`extra=forbid`), and bounded result limits. The middleware rejects a non-loopback peer or a non-loopback Host. API routes other than `/health` require a constant-time bearer-token comparison. Android provider discovery excludes Ollama. Core ChatService, its history/context and memory injection, idempotency rules and project-scope validation are reused. Per-conversation in-process locks compensate for SQLite not implementing PostgreSQL row-level `SELECT FOR UPDATE`; separate conversations remain independently runnable. Provider keys are accepted only through the private Kotlin/Python bridge and kept in process memory by Python; they are not written to SQLite.
 
 ## CI validation added
 
@@ -67,14 +76,17 @@ The mobile CI pipeline now:
 - Installs host test dependencies and runs Python integration tests against temporary SQLite files.
 - Starts a real Uvicorn server on an ephemeral loopback port, checks the public health route, confirms unauthenticated Core access is rejected, and verifies an authenticated runtime request.
 - Exercises Core project creation, repeat-create idempotency, task creation/listing, and rejection of unknown project names.
-- Exercises Memory creation, project scoping, deduplication, search, retrieval, update, confirmed deletion and invalid input against the actual pinned Core Memory service.\n- Exercises authenticated Conversations create/list/rename/delete, explicit delete confirmation, history pagination, invalid cursors, and conversation isolation against temporary SQLite databases.
+- Exercises Memory creation, project scoping, deduplication, search, retrieval, update, confirmed deletion and invalid input against the actual pinned Core Memory service.
+- Exercises authenticated Conversations create/list/rename/delete, explicit delete confirmation, history pagination, invalid cursors, and conversation isolation against temporary SQLite databases.
+- Exercises Core ChatService success with mocked provider adapters, durable user/assistant turns, request replay, idempotency conflicts, project-scope conflicts, streaming deltas/completion, and cloud-only provider discovery.
 - Continues to build the Chaquopy ARM64 APK and run Flutter/Kotlin checks.
 
 Host CI proves the Python service and HTTP boundary on Linux. It does not prove that Chaquopy can execute the server thread or load the compiled extension on a physical Android device.
 
 ## Explicit exclusions and remaining work
 
-- Chat execution through Core ChatService, streaming, cloud AI provider calls, MCP, device pairing, notifications and background startup are not integrated yet. Conversations CRUD and paginated history are now present; sending messages and generating assistant replies are the next milestone.
+- Live cloud-provider calls require a key to be entered and stored through the Android secure-storage UI; the in-memory credential handoff exists, but the Flutter settings surface and end-to-end Android chat connection are still being completed. No live provider key is required by CI.
+- MCP, device pairing, notifications and background startup are not integrated into the embedded server.
 - No PostgreSQL code or production Core database is changed.
 - No persistent user database is migrated or touched by CI. Every Python test uses a disposable temporary SQLite database.
 - The old Termux runtime code remains in the broader mobile application as legacy code; the new FastAPI button does not invoke it. Removing the legacy controls and monitoring path is a separate lifecycle cleanup step.
