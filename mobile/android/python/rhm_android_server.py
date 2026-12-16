@@ -688,14 +688,29 @@ class _EmbeddedServer:
             raise TimeoutError("AndroidServerStopTimedOut")
 
         with self.lock:
+            store = self.store
             self.server = None
             self.thread = None
             self.store = None
             self.failure_code = None
+        if store is not None:
+            store.close()
         return self.status()
 
 
 _RUNTIME = _EmbeddedServer()
+
+
+
+def configure_cloud_providers_json(credentials_json: str) -> str:
+    if _RUNTIME.store is None:
+        raise RuntimeError("AndroidServerNotRunning")
+    try:
+        credentials = json.loads(credentials_json)
+    except (TypeError, ValueError):
+        raise ValueError("InvalidProviderConfiguration") from None
+    configured = _RUNTIME.store.configure_cloud_providers(credentials)
+    return json.dumps(configured, separators=(",", ":"))
 
 
 def start_server(database_path: str, auth_token: str, migrations_path: str) -> str:
