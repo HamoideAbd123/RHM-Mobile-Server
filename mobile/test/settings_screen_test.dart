@@ -12,7 +12,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: RhmSettingsScreen(
-          serverUrl: 'http://127.0.0.1:8000',
+          serverUrl: 'http://127.0.0.1:8765',
           connectionReady: false,
           providers: const [],
           preferredProvider: null,
@@ -21,6 +21,7 @@ void main() {
           offlineRecognition: false,
           themeMode: ThemeMode.dark,
           onOpenConnectionSettings: () => connectionOpened = true,
+          onConfigureCloudProviders: () {},
           onOpenAndroidRuntime: () {},
           onOpenVoiceDiagnostics: () => voiceDiagnosticsOpened = true,
           onOpenAudioLibrary: () => audioLibraryOpened = true,
