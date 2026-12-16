@@ -676,17 +676,21 @@ class _EmbeddedServer:
         with self.lock:
             server = self.server
             thread = self.thread
-            if server is None or thread is None or not thread.is_alive():
-                return self.status()
-            server.should_exit = True
+            should_join = bool(
+                server is not None and thread is not None and thread.is_alive()
+            )
+            if should_join:
+                server.should_exit = True
 
-        thread.join(timeout=STOP_TIMEOUT_SECONDS)
-        if thread.is_alive():
-            server.force_exit = True
-            thread.join(timeout=2)
-        if thread.is_alive():
-            raise TimeoutError("AndroidServerStopTimedOut")
+        if should_join and thread is not None and server is not None:
+            thread.join(timeout=STOP_TIMEOUT_SECONDS)
+            if thread.is_alive():
+                server.force_exit = True
+                thread.join(timeout=2)
+            if thread.is_alive():
+                raise TimeoutError("AndroidServerStopTimedOut")
 
+        # Also dispose the store if startup failed and the worker exited early.
         with self.lock:
             store = self.store
             self.server = None

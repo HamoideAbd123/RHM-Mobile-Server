@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from rhm_android_server import _EmbeddedServer, create_app
+from rhm_android_server import _EmbeddedServer, _RUNTIME, configure_cloud_providers_json, create_app
 
 TOKEN = "rhm-test-token-" + ("x" * 48)
 
@@ -589,6 +589,46 @@ class AndroidServerTests(unittest.TestCase):
         self.assertEqual(configured, {"openai": True})
         cleared = store.configure_cloud_providers({"openai": ""})
         self.assertEqual(cleared, {"openai": False})
+
+
+    def test_cloud_credential_bridge_requires_running_server_and_never_returns_keys(self):
+        original = _RUNTIME.store
+        _RUNTIME.store = self.app.state.core_store
+        secret = "test-openai-key-123"
+        try:
+            result = configure_cloud_providers_json(
+                __import__("json").dumps({"openai": secret})
+            )
+            self.assertEqual(__import__("json").loads(result), {"openai": True})
+            self.assertNotIn(secret, result)
+            with self.assertRaises(ValueError):
+                configure_cloud_providers_json('{"ollama":"no"}')
+            with self.assertRaises(ValueError):
+                configure_cloud_providers_json("not-json")
+        finally:
+            self.app.state.core_store.configure_cloud_providers({
+                "gemini": "",
+                "deepseek": "",
+                "openai": "",
+            })
+            _RUNTIME.store = original
+
+    def test_embedded_server_stop_closes_store_even_after_worker_exited(self):
+        class FakeStore:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        server = _EmbeddedServer()
+        fake_store = FakeStore()
+        server.store = fake_store
+        server.server = None
+        server.thread = None
+        status = server.stop()
+        self.assertEqual(status["status"], "stopped")
+        self.assertTrue(fake_store.closed)
+        self.assertIsNone(server.store)
 
     def test_non_loopback_peer_is_denied(self):
         remote_client = TestClient(
