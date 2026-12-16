@@ -4,8 +4,6 @@ The listener is hard-bound to 127.0.0.1. The public health route reveals only
 liveness; all Core routes require a per-process bearer token.
 """
 
-from __future__ import annotations
-
 import hmac
 import ipaddress
 import json
