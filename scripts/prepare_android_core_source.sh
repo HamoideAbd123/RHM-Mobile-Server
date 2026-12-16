@@ -17,6 +17,7 @@ required_files=(
   "rhm/core/projects.py"
   "rhm/core/tasks.py"
   "rhm/core/memory.py"
+  "rhm/models/conversation.py"
   "rhm/db/base.py"
   "rhm/models/audit.py"
   "rhm/models/memory.py"
@@ -25,6 +26,10 @@ required_files=(
   "rhm_android_migrations/env.py"
   "rhm_android_migrations/versions/0001_initial.py"
   "rhm_android_migrations/versions/0002_memory_quality.py"
+  "rhm_android_migrations/versions/0002_conversations_preferences.py"
+  "rhm_android_migrations/versions/0003_android_conversation_merge.py"
+  "rhm_android_migrations/versions/0004_conversation_idempotency.py"
+  "rhm_android_migrations/versions/0005_conversation_project_scope.py"
   "rhm_android_server.py"
   "rhm_android_core.py"
 )
