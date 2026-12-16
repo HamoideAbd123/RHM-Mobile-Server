@@ -368,7 +368,9 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
                 preferred_model=payload.preferred_model,
                 allow_cloud_fallback=payload.allow_cloud_fallback,
             )
-        except (ValueError, RuntimeError) as exc:
+        except Exception as exc:
+            # Provider/network/database errors must not escape with credentials,
+            # prompts, URLs or internal exception text in the HTTP response.
             raise _chat_http_error(exc) from None
 
     @app.post(
