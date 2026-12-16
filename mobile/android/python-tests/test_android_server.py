@@ -127,7 +127,7 @@ class AndroidServerTests(unittest.TestCase):
                     headers={"Authorization": f"Bearer {TOKEN}"},
                 )
                 self.assertEqual(accepted.status_code, 200)
-                self.assertEqual(accepted.json()["core_schema_revision"], "0002_memory_quality")
+                self.assertEqual(accepted.json()["core_schema_revision"], "0005_conversation_project_scope")
         finally:
             server.stop()
 
@@ -247,6 +247,125 @@ class AndroidServerTests(unittest.TestCase):
             headers=headers,
         )
         self.assertEqual(still_there.status_code, 200)
+
+
+    def test_conversation_crud_requires_auth_and_delete_confirmation(self):
+        denied = self.client.get("/conversations")
+        self.assertEqual(denied.status_code, 401)
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+
+        created_response = self.client.post(
+            "/conversations", headers=headers, json={"title": "RHM planning"}
+        )
+        self.assertEqual(created_response.status_code, 201)
+        created = created_response.json()
+        self.assertEqual(created["title"], "RHM planning")
+        self.assertFalse(created["project_scope_initialized"])
+
+        listed = self.client.get("/conversations?limit=10", headers=headers)
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual([item["id"] for item in listed.json()], [created["id"]])
+
+        renamed = self.client.patch(
+            f"/conversations/{created['id']}",
+            headers=headers,
+            json={"title": "RHM roadmap"},
+        )
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual(renamed.json()["title"], "RHM roadmap")
+
+        refused = self.client.request(
+            "DELETE",
+            f"/conversations/{created['id']}",
+            headers=headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(refused.status_code, 400)
+        still_present = self.client.get("/conversations", headers=headers)
+        self.assertEqual(len(still_present.json()), 1)
+
+        deleted = self.client.request(
+            "DELETE",
+            f"/conversations/{created['id']}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(deleted.json(), {"deleted": True, "id": created["id"]})
+        missing = self.client.patch(
+            f"/conversations/{created['id']}",
+            headers=headers,
+            json={"title": "Missing"},
+        )
+        self.assertEqual(missing.status_code, 404)
+
+    def test_conversation_message_history_paginates_newest_first_with_stable_cursor(self):
+        from datetime import UTC, datetime, timedelta
+        from rhm.models.conversation import ConversationMessage
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        conversation = self.client.post(
+            "/api/v1/conversations",
+            headers=headers,
+            json={"title": "Pagination"},
+        ).json()
+        conversation_id = conversation["id"]
+        base_time = datetime.now(UTC)
+        store = self.app.state.core_store
+        with store.session() as db:
+            for index in range(5):
+                db.add(
+                    ConversationMessage(
+                        conversation_id=conversation_id,
+                        role="user",
+                        content=f"message-{index}",
+                        created_at=base_time + timedelta(seconds=index),
+                    )
+                )
+            db.commit()
+
+        first = self.client.get(
+            f"/conversations/{conversation_id}/messages?limit=2",
+            headers=headers,
+        )
+        self.assertEqual(first.status_code, 200)
+        first_data = first.json()
+        self.assertEqual(
+            [item["content"] for item in first_data["items"]],
+            ["message-3", "message-4"],
+        )
+        self.assertTrue(first_data["has_more"])
+        self.assertIsInstance(first_data["next_before"], str)
+
+        second = self.client.get(
+            f"/conversations/{conversation_id}/messages",
+            params={"limit": 2, "before": first_data["next_before"]},
+            headers=headers,
+        )
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(
+            [item["content"] for item in second.json()["items"]],
+            ["message-1", "message-2"],
+        )
+        self.assertTrue(second.json()["has_more"])
+
+        invalid_cursor = self.client.get(
+            f"/conversations/{conversation_id}/messages?before=not-a-cursor",
+            headers=headers,
+        )
+        self.assertEqual(invalid_cursor.status_code, 422)
+
+    def test_conversation_history_does_not_leak_across_conversations(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        first = self.client.post("/conversations", headers=headers, json={}).json()
+        second = self.client.post("/conversations", headers=headers, json={}).json()
+        missing = self.client.get(
+            f"/conversations/{first['id']}/messages",
+            headers=headers,
+        )
+        self.assertEqual(missing.status_code, 200)
+        self.assertEqual(missing.json()["items"], [])
+        self.assertNotEqual(first["id"], second["id"])
 
     def test_non_loopback_peer_is_denied(self):
         remote_client = TestClient(
