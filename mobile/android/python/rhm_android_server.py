@@ -10,7 +10,9 @@ import json
 import threading
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 import fastapi
 import uvicorn
@@ -127,6 +129,31 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         created_at: str
         updated_at: str
 
+    class MemoryIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        content: str = Field(min_length=1, max_length=20_000)
+        kind: Literal["semantic", "episodic", "procedural", "preference", "fact"] = "semantic"
+        importance: float = Field(default=0.5, ge=0, le=1)
+        confidence: float = Field(default=0.5, ge=0, le=1)
+        project_name: str | None = Field(default=None, max_length=200)
+        source: str = Field(default="user", min_length=1, max_length=64)
+        metadata: dict[str, object] = Field(default_factory=dict)
+        expires_at: datetime | None = None
+
+    class MemoryPatch(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        content: str | None = Field(default=None, min_length=1, max_length=20_000)
+        kind: Literal["semantic", "episodic", "procedural", "preference", "fact"] | None = None
+        importance: float | None = Field(default=None, ge=0, le=1)
+        confidence: float | None = Field(default=None, ge=0, le=1)
+        source: str | None = Field(default=None, min_length=1, max_length=64)
+        expires_at: datetime | None = None
+
+    class ConfirmIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        confirm: bool
+
+
     @app.get("/health")
     def health():
         return {
@@ -193,6 +220,116 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
             )
         except ValueError:
             raise HTTPException(status_code=404, detail="Project not found") from None
+
+    @app.get(
+        "/api/v1/memories",
+        dependencies=[Depends(require_local_token)],
+    )
+    def memories(
+        project_name: str | None = Query(default=None, max_length=200),
+        include_expired: bool = Query(default=False),
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=10_000),
+    ):
+        try:
+            return store.list_memories(
+                project_name=project_name,
+                include_expired=include_expired,
+                limit=limit,
+                offset=offset,
+            )
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Project not found") from None
+
+    @app.get(
+        "/api/v1/memories/search",
+        dependencies=[Depends(require_local_token)],
+    )
+    def search_memories(
+        q: str = Query(min_length=1, max_length=400),
+        limit: int = Query(default=10, ge=1, le=100),
+    ):
+        return store.search_memories(q, limit=limit)
+
+    @app.post(
+        "/api/v1/memories",
+        dependencies=[Depends(require_local_token)],
+    )
+    def create_memory(payload: MemoryIn):
+        import json as json_module
+
+        if len(payload.metadata) > 50 or len(
+            json_module.dumps(payload.metadata, ensure_ascii=False)
+        ) > 8_192:
+            raise HTTPException(status_code=422, detail="Memory metadata is too large")
+        try:
+            return store.create_memory(
+                content=payload.content.strip(),
+                kind=payload.kind,
+                importance=payload.importance,
+                confidence=payload.confidence,
+                project_name=payload.project_name,
+                source=payload.source.strip(),
+                metadata=payload.metadata,
+                expires_at=payload.expires_at,
+            )
+        except ValueError as exc:
+            status_code = 404 if str(exc).startswith("Project not found") else 422
+            raise HTTPException(
+                status_code=status_code,
+                detail="Project not found" if status_code == 404 else "Invalid memory input",
+            ) from None
+
+    @app.get(
+        "/api/v1/memories/{memory_id}",
+        dependencies=[Depends(require_local_token)],
+    )
+    def get_memory(memory_id: UUID):
+        item = store.get_memory(memory_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Memory not found")
+        return item
+
+    @app.patch(
+        "/api/v1/memories/{memory_id}",
+        dependencies=[Depends(require_local_token)],
+    )
+    def update_memory(memory_id: UUID, payload: MemoryPatch):
+        changes = payload.model_dump(exclude_unset=True)
+        if not changes:
+            raise HTTPException(status_code=422, detail="No memory fields supplied")
+        for field, value in changes.items():
+            if value is None and field != "expires_at":
+                raise HTTPException(status_code=422, detail="Memory fields cannot be null")
+        if "content" in changes:
+            changes["content"] = changes["content"].strip()
+        if "source" in changes and changes["source"] is not None:
+            changes["source"] = changes["source"].strip()
+        try:
+            item = store.update_memory(memory_id, changes)
+        except ValueError:
+            raise HTTPException(
+                status_code=409,
+                detail="Memory conflicts with an existing item or is invalid",
+            ) from None
+        if item is None:
+            raise HTTPException(status_code=404, detail="Memory not found")
+        return item
+
+    @app.delete(
+        "/api/v1/memories/{memory_id}",
+        dependencies=[Depends(require_local_token)],
+    )
+    def remove_memory(
+        memory_id: UUID,
+        payload: ConfirmIn,
+        confirm: bool = Query(default=False),
+    ):
+        if not confirm or not payload.confirm:
+            raise HTTPException(status_code=400, detail="Explicit confirmation required")
+        if not store.delete_memory(memory_id):
+            raise HTTPException(status_code=404, detail="Memory not found")
+        return {"deleted": True, "id": str(memory_id)}
 
     return app
 
