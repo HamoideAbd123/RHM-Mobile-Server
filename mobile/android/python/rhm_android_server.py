@@ -162,6 +162,10 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         confirm: bool
 
 
+    @app.get("/mobile/health", dependencies=[Depends(require_local_token)])
+    def mobile_health():
+        return {"status": "ok", "service": "rhm-android-fastapi"}
+
     @app.get("/health")
     def health():
         return {
@@ -186,6 +190,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     def storage_health():
         return {"status": "ok" if store.storage_health() else "unavailable"}
 
+    @app.get("/projects", dependencies=[Depends(require_local_token)])
     @app.get(
         "/api/v1/projects",
         response_model=list[ProjectOut],
@@ -194,6 +199,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     def projects(limit: int = Query(default=50, ge=1, le=100)):
         return store.list_projects(limit=limit)
 
+    @app.post("/projects", dependencies=[Depends(require_local_token)])
     @app.post(
         "/api/v1/projects",
         response_model=ProjectOut,
@@ -202,6 +208,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     def create_project(payload: ProjectIn):
         return store.create_project(payload.name.strip(), payload.description)
 
+    @app.get("/tasks", dependencies=[Depends(require_local_token)])
     @app.get(
         "/api/v1/tasks",
         response_model=list[TaskOut],
@@ -213,6 +220,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     ):
         return store.list_tasks(project_name=project_name, limit=limit)
 
+    @app.post("/tasks", dependencies=[Depends(require_local_token)])
     @app.post(
         "/api/v1/tasks",
         response_model=TaskOut,
@@ -306,6 +314,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
             raise HTTPException(status_code=404, detail="Conversation not found")
         return page
 
+    @app.get("/memories", dependencies=[Depends(require_local_token)])
     @app.get(
         "/api/v1/memories",
         dependencies=[Depends(require_local_token)],
@@ -326,6 +335,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         except ValueError:
             raise HTTPException(status_code=404, detail="Project not found") from None
 
+    @app.get("/memories/search", dependencies=[Depends(require_local_token)])
     @app.get(
         "/api/v1/memories/search",
         dependencies=[Depends(require_local_token)],
@@ -336,6 +346,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     ):
         return store.search_memories(q, limit=limit)
 
+    @app.post("/memories", dependencies=[Depends(require_local_token)])
     @app.post(
         "/api/v1/memories",
         dependencies=[Depends(require_local_token)],
@@ -365,6 +376,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
                 detail="Project not found" if status_code == 404 else "Invalid memory input",
             ) from None
 
+    @app.get("/memories/{memory_id}", dependencies=[Depends(require_local_token)])
     @app.get(
         "/api/v1/memories/{memory_id}",
         dependencies=[Depends(require_local_token)],
@@ -375,6 +387,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
             raise HTTPException(status_code=404, detail="Memory not found")
         return item
 
+    @app.patch("/memories/{memory_id}", dependencies=[Depends(require_local_token)])
     @app.patch(
         "/api/v1/memories/{memory_id}",
         dependencies=[Depends(require_local_token)],
@@ -401,6 +414,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
             raise HTTPException(status_code=404, detail="Memory not found")
         return item
 
+    @app.delete("/memories/{memory_id}", dependencies=[Depends(require_local_token)])
     @app.delete(
         "/api/v1/memories/{memory_id}",
         dependencies=[Depends(require_local_token)],
