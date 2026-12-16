@@ -103,11 +103,12 @@ object RhmEmbeddedPythonRuntime {
         val versions = File(target, "versions")
         versions.mkdirs()
 
-        val assetFiles = listOf(
-            "env.py",
-            "versions/0001_initial.py",
-            "versions/0002_memory_quality.py"
-        )
+        val migrationVersions = context.assets
+            .list("rhm_migrations/versions")
+            .orEmpty()
+            .filter { it.endsWith(".py") }
+            .map { "versions/$it" }
+        val assetFiles = listOf("env.py") + migrationVersions
         assetFiles.forEach { relative ->
             val destination = File(target, relative)
             destination.parentFile?.mkdirs()
