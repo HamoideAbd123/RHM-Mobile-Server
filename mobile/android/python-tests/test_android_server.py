@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from rhm_android_server import create_app
+from rhm_android_server import _EmbeddedServer, create_app
 
 TOKEN = "rhm-test-token-" + ("x" * 48)
 
@@ -13,7 +13,12 @@ class AndroidServerTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         db_path = str(Path(self.temp_dir.name) / "rhm-test.sqlite")
-        self.app = create_app(db_path, TOKEN)
+        self.migrations_path = str(
+            Path(__file__).resolve().parents[1]
+            / "python"
+            / "rhm_android_migrations"
+        )
+        self.app = create_app(db_path, TOKEN, self.migrations_path)
         self.client = TestClient(
             self.app,
             base_url="http://127.0.0.1",
@@ -96,6 +101,35 @@ class AndroidServerTests(unittest.TestCase):
             json={"title": "Orphan", "project_name": "missing"},
         )
         self.assertEqual(response.status_code, 404)
+
+    def test_real_uvicorn_server_binds_loopback_and_authenticates_core_routes(self):
+        db_path = str(Path(self.temp_dir.name) / "rhm-live.sqlite")
+        server = _EmbeddedServer()
+        status = server.start(
+            db_path,
+            TOKEN,
+            self.migrations_path,
+            port=0,
+        )
+        try:
+            import httpx
+
+            base_url = f"http://127.0.0.1:{status['port']}"
+            health = httpx.get(f"{base_url}/health", timeout=5)
+            self.assertEqual(health.status_code, 200)
+
+            denied = httpx.get(f"{base_url}/api/v1/runtime", timeout=5)
+            self.assertEqual(denied.status_code, 401)
+
+            accepted = httpx.get(
+                f"{base_url}/api/v1/runtime",
+                headers={"Authorization": f"Bearer {TOKEN}"},
+                timeout=5,
+            )
+            self.assertEqual(accepted.status_code, 200)
+            self.assertEqual(accepted.json()["core_schema_revision"], "0001_initial")
+        finally:
+            server.stop()
 
     def test_non_loopback_peer_is_denied(self):
         remote_client = TestClient(
