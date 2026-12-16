@@ -466,7 +466,7 @@ class AndroidCoreStore:
         with self._serialize_conversation(conversation_id):
             with self.session() as db:
                 service = ChatService(db)
-                for event in service.stream_conversation_chat(
+                stream = service.stream_conversation_chat(
                     conversation_id,
                     prompt,
                     request_id,
@@ -474,18 +474,22 @@ class AndroidCoreStore:
                     preferred_provider=preferred_provider,
                     preferred_model=preferred_model,
                     allow_cloud_fallback=allow_cloud_fallback,
-                ):
-                    if isinstance(event, ConversationStreamDelta):
-                        yield {
-                            "event": "delta",
-                            "data": {
-                                "delta": event.content,
-                                "provider": event.provider,
-                                "model": event.model,
-                            },
-                        }
-                    elif isinstance(event, ConversationTurn):
-                        yield {"event": "done", "data": self._turn_dict(event)}
+                )
+                try:
+                    for event in stream:
+                        if isinstance(event, ConversationStreamDelta):
+                            yield {
+                                "event": "delta",
+                                "data": {
+                                    "delta": event.content,
+                                    "provider": event.provider,
+                                    "model": event.model,
+                                },
+                            }
+                        elif isinstance(event, ConversationTurn):
+                            yield {"event": "done", "data": self._turn_dict(event)}
+                finally:
+                    stream.close()
 
     @staticmethod
     def configure_cloud_providers(credentials: dict) -> dict:
