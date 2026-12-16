@@ -17,10 +17,11 @@ from uuid import UUID
 import fastapi
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from rhm_android_core import AndroidCoreStore
+from rhm.core.chat import ConversationScopeConflict, IdempotencyConflict
 
 SERVER_HOST = "127.0.0.1"
 SERVER_PORT = 8765
@@ -152,6 +153,15 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     class ConversationIn(BaseModel):
         model_config = ConfigDict(extra="forbid")
         title: str = Field(default="محادثة جديدة", min_length=1, max_length=120)
+
+    class ConversationMessageIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        prompt: str = Field(min_length=1, max_length=20_000)
+        request_id: UUID
+        project_name: str | None = Field(default=None, max_length=200)
+        preferred_provider: Literal["gemini", "deepseek", "openai"] | None = None
+        preferred_model: str | None = Field(default=None, min_length=1, max_length=128)
+        allow_cloud_fallback: bool = False
 
     class ConversationPatch(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -313,6 +323,91 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         if page is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
         return page
+
+
+    @app.get("/providers", dependencies=[Depends(require_local_token)])
+    @app.get("/api/v1/providers", dependencies=[Depends(require_local_token)])
+    def providers():
+        return {"providers": store.list_providers()}
+
+    def _chat_http_error(exc: Exception) -> HTTPException:
+        if isinstance(exc, (ConversationScopeConflict, IdempotencyConflict)):
+            return HTTPException(status_code=409, detail="Conversation request conflicts with its existing state")
+        if isinstance(exc, ValueError):
+            message = str(exc)
+            if message == "Conversation not found":
+                return HTTPException(status_code=404, detail="Conversation not found")
+            if message.startswith("Project not found"):
+                return HTTPException(status_code=404, detail="Project not found")
+            if "No configured cloud AI provider" in message or "credentials" in message:
+                return HTTPException(status_code=503, detail="No configured cloud AI provider is available")
+            return HTTPException(status_code=422, detail="Invalid conversation message request")
+        return HTTPException(status_code=502, detail="Cloud AI provider request failed")
+
+    @app.post(
+        "/conversations/{conversation_id}/messages",
+        dependencies=[Depends(require_local_token)],
+    )
+    @app.post(
+        "/api/v1/conversations/{conversation_id}/messages",
+        dependencies=[Depends(require_local_token)],
+    )
+    def send_conversation_message(
+        conversation_id: UUID,
+        payload: ConversationMessageIn,
+    ):
+        try:
+            return store.conversation_chat(
+                conversation_id,
+                payload.prompt,
+                payload.request_id,
+                project_name=payload.project_name,
+                preferred_provider=payload.preferred_provider,
+                preferred_model=payload.preferred_model,
+                allow_cloud_fallback=payload.allow_cloud_fallback,
+            )
+        except (ValueError, RuntimeError) as exc:
+            raise _chat_http_error(exc) from None
+
+    @app.post(
+        "/conversations/{conversation_id}/messages/stream",
+        dependencies=[Depends(require_local_token)],
+    )
+    @app.post(
+        "/api/v1/conversations/{conversation_id}/messages/stream",
+        dependencies=[Depends(require_local_token)],
+    )
+    def stream_conversation_message(
+        conversation_id: UUID,
+        payload: ConversationMessageIn,
+    ):
+        def events():
+            try:
+                for item in store.stream_conversation_chat(
+                    conversation_id,
+                    payload.prompt,
+                    payload.request_id,
+                    project_name=payload.project_name,
+                    preferred_provider=payload.preferred_provider,
+                    preferred_model=payload.preferred_model,
+                    allow_cloud_fallback=payload.allow_cloud_fallback,
+                ):
+                    data = json.dumps(item["data"], ensure_ascii=False, separators=(",", ":"))
+                    yield f"event: {item['event']}\\ndata: {data}\\n\\n"
+            except (ValueError, RuntimeError) as exc:
+                error = _chat_http_error(exc)
+                data = json.dumps({"detail": error.detail}, ensure_ascii=False)
+                yield f"event: error\\ndata: {data}\\n\\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+            },
+        )
 
     @app.get("/memories", dependencies=[Depends(require_local_token)])
     @app.get(
