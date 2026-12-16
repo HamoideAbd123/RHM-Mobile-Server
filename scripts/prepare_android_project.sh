@@ -50,6 +50,15 @@ PYTHON_SOURCE="${MOBILE_DIR}/android/python"
 mkdir -p "${ANDROID_APP}/src/main/python"
 cp -a "${PYTHON_SOURCE}/." "${ANDROID_APP}/src/main/python/"
 
+# Alembic ScriptDirectory needs real filesystem paths. Chaquopy packages Python
+# modules from the APK, so stage the exact Core migration scripts as Android
+# assets; the Kotlin host copies them into app-private filesDir before startup.
+MIGRATION_ASSET_DIR="${ANDROID_APP}/src/main/assets/rhm_migrations"
+mkdir -p "${MIGRATION_ASSET_DIR}/versions"
+cp "${PYTHON_SOURCE}/rhm_android_migrations/env.py" "${MIGRATION_ASSET_DIR}/env.py"
+cp "${PYTHON_SOURCE}/rhm_android_migrations/versions/0001_initial.py" \
+  "${MIGRATION_ASSET_DIR}/versions/0001_initial.py"
+
 PYTHON_WHEEL_SOURCE="${MOBILE_DIR}/android/python-wheels"
 PYTHON_WHEEL_DEST="${ANDROID_APP}/python-wheels"
 PYTHON_WHEEL="${PYTHON_WHEEL_SOURCE}/pydantic_core-2.50.2-cp313-cp313-android_24_arm64_v8a.whl"
