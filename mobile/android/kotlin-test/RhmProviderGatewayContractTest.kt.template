@@ -1,0 +1,212 @@
+package com.rhm.rhm_mobile
+
+import java.util.UUID
+import java.util.concurrent.CancellationException
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RhmProviderGatewayContractTest {
+    private class FakeAdapter(
+        override val provider: RhmProviderId,
+        private val supported: Set<RhmProviderCapability> =
+            setOf(RhmProviderCapability.CHAT, RhmProviderCapability.STREAMING),
+        private val responseProvider: RhmProviderId = provider,
+        private val responseModel: String = "test-model",
+        private val responseContent: String = "ok"
+    ) : RhmProviderAdapter {
+        var completeCalls = 0
+        var streamCalls = 0
+
+        override fun capabilities(model: String): Set<RhmProviderCapability> = supported
+
+        override suspend fun complete(request: RhmProviderRequest): RhmProviderResponse {
+            completeCalls++
+            return RhmProviderResponse(responseProvider, responseModel, responseContent)
+        }
+
+        override suspend fun stream(
+            request: RhmProviderRequest,
+            onDelta: suspend (String) -> Unit
+        ): RhmProviderResponse {
+            streamCalls++
+            onDelta("hello ")
+            onDelta("world")
+            return RhmProviderResponse(responseProvider, responseModel, responseContent)
+        }
+    }
+
+    private fun request(
+        provider: RhmProviderId = RhmProviderId.GEMINI,
+        stream: Boolean = false
+    ) = RhmProviderRequest(
+        requestId = UUID.fromString("00000000-0000-0000-0000-000000000001"),
+        provider = provider,
+        model = "test-model",
+        messages = listOf(RhmProviderMessage(RhmMessageRole.USER, "hello")),
+        stream = stream
+    )
+
+    private fun <T> runSuspend(block: suspend () -> T): T {
+        var result: Result<T>? = null
+        block.startCoroutine(object : Continuation<T> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(value: Result<T>) {
+                result = value
+            }
+        })
+        return checkNotNull(result) { "Fake suspend operation unexpectedly suspended" }.getOrThrow()
+    }
+
+    @Test
+    fun completeUsesOnlyExplicitlySelectedProvider() {
+        val gemini = FakeAdapter(RhmProviderId.GEMINI)
+        val openAi = FakeAdapter(RhmProviderId.OPENAI)
+        val gateway = DefaultRhmProviderGateway(listOf(gemini, openAi))
+
+        val response = runSuspend { gateway.complete(request(RhmProviderId.GEMINI)) }
+
+        assertEquals(RhmProviderId.GEMINI, response.provider)
+        assertEquals(1, gemini.completeCalls)
+        assertEquals(0, openAi.completeCalls)
+    }
+
+    @Test
+    fun missingProviderFailsWithoutAutomaticFallback() {
+        val openAi = FakeAdapter(RhmProviderId.OPENAI)
+        val gateway = DefaultRhmProviderGateway(listOf(openAi))
+
+        val error = assertThrows(RhmProviderException::class.java) {
+            runSuspend { gateway.complete(request(RhmProviderId.GEMINI)) }
+        }
+
+        assertEquals(RhmProviderErrorCode.NOT_CONFIGURED, error.code)
+        assertEquals(0, openAi.completeCalls)
+    }
+
+    @Test
+    fun unsupportedStreamingCapabilityIsRejected() {
+        val adapter = FakeAdapter(
+            RhmProviderId.GEMINI,
+            supported = setOf(RhmProviderCapability.CHAT)
+        )
+        val gateway = DefaultRhmProviderGateway(listOf(adapter))
+
+        val error = assertThrows(RhmProviderException::class.java) {
+            runSuspend { gateway.stream(request(stream = true)) { } }
+        }
+
+        assertEquals(RhmProviderErrorCode.UNSUPPORTED_CAPABILITY, error.code)
+        assertEquals(0, adapter.streamCalls)
+    }
+
+    @Test
+    fun streamingForwardsDeltasInOrder() {
+        val adapter = FakeAdapter(RhmProviderId.GEMINI)
+        val gateway = DefaultRhmProviderGateway(listOf(adapter))
+        val deltas = mutableListOf<String>()
+
+        val response = runSuspend {
+            gateway.stream(request(stream = true)) { deltas += it }
+        }
+
+        assertEquals(listOf("hello ", "world"), deltas)
+        assertEquals("ok", response.content)
+        assertEquals(1, adapter.streamCalls)
+    }
+
+    @Test
+    fun mismatchedOrEmptyResponseIsRejected() {
+        val adapter = FakeAdapter(
+            RhmProviderId.GEMINI,
+            responseModel = "different-model"
+        )
+        val gateway = DefaultRhmProviderGateway(listOf(adapter))
+
+        val error = assertThrows(RhmProviderException::class.java) {
+            runSuspend { gateway.complete(request()) }
+        }
+
+        assertEquals(RhmProviderErrorCode.INVALID_RESPONSE, error.code)
+    }
+
+    @Test
+    fun requestStreamingFlagMustMatchGatewayOperation() {
+        val adapter = FakeAdapter(RhmProviderId.GEMINI)
+        val gateway = DefaultRhmProviderGateway(listOf(adapter))
+
+        val completeError = assertThrows(RhmProviderException::class.java) {
+            runSuspend { gateway.complete(request(stream = true)) }
+        }
+        val streamError = assertThrows(RhmProviderException::class.java) {
+            runSuspend { gateway.stream(request(stream = false)) { } }
+        }
+
+        assertEquals(RhmProviderErrorCode.INVALID_REQUEST, completeError.code)
+        assertEquals(RhmProviderErrorCode.INVALID_REQUEST, streamError.code)
+        assertEquals(0, adapter.completeCalls)
+        assertEquals(0, adapter.streamCalls)
+    }
+
+    @Test
+    fun duplicateAdaptersAreRejected() {
+        assertThrows(IllegalArgumentException::class.java) {
+            DefaultRhmProviderGateway(
+                listOf(
+                    FakeAdapter(RhmProviderId.GEMINI),
+                    FakeAdapter(RhmProviderId.GEMINI)
+                )
+            )
+        }
+    }
+
+    @Test
+    fun requestAndUsageValidationRejectInvalidValues() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RhmProviderMessage(RhmMessageRole.USER, " ")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            request().copy(maxOutputTokens = 0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RhmProviderUsage(inputTokens = -1)
+        }
+    }
+
+    @Test
+    fun coroutineCancellationIsPropagatedWithoutNormalization() {
+        val adapter = object : RhmProviderAdapter {
+            override val provider = RhmProviderId.GEMINI
+            override fun capabilities(model: String) =
+                setOf(RhmProviderCapability.CHAT)
+            override suspend fun complete(request: RhmProviderRequest): RhmProviderResponse {
+                throw CancellationException("cancelled")
+            }
+            override suspend fun stream(
+                request: RhmProviderRequest,
+                onDelta: suspend (String) -> Unit
+            ): RhmProviderResponse = throw CancellationException("cancelled")
+        }
+        val gateway = DefaultRhmProviderGateway(listOf(adapter))
+
+        assertThrows(CancellationException::class.java) {
+            runSuspend { gateway.complete(request()) }
+        }
+    }
+
+    @Test
+    fun normalizedExceptionDoesNotIncludeProviderPayload() {
+        val error = RhmProviderException(
+            RhmProviderId.GEMINI,
+            RhmProviderErrorCode.AUTHENTICATION,
+            401
+        )
+        assertTrue(error.message!!.contains("authentication"))
+        assertEquals(401, error.httpStatusCode)
+        assertEquals(RhmProviderErrorCode.AUTHENTICATION, error.code)
+    }
+}

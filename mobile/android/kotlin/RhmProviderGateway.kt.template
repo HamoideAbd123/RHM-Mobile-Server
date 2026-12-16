@@ -1,0 +1,200 @@
+package com.rhm.rhm_mobile
+
+import java.util.UUID
+
+/** Stable provider identifiers shared by Android-native provider adapters. */
+enum class RhmProviderId {
+    GEMINI,
+    OPENAI,
+    DEEPSEEK,
+    OLLAMA
+}
+
+/** Capabilities are model-specific; a provider name alone does not imply support. */
+enum class RhmProviderCapability {
+    CHAT,
+    STREAMING,
+    TOOL_CALLING,
+    STRUCTURED_OUTPUT,
+    VISION,
+    EMBEDDINGS,
+    AUDIO_INPUT,
+    AUDIO_OUTPUT
+}
+
+enum class RhmMessageRole {
+    SYSTEM,
+    USER,
+    ASSISTANT
+}
+
+data class RhmProviderMessage(
+    val role: RhmMessageRole,
+    val content: String
+) {
+    init {
+        require(content.isNotBlank()) { "Message content must not be blank" }
+    }
+}
+
+data class RhmProviderRequest(
+    val requestId: UUID,
+    val provider: RhmProviderId,
+    val model: String,
+    val messages: List<RhmProviderMessage>,
+    val stream: Boolean = false,
+    val maxOutputTokens: Int? = null
+) {
+    init {
+        require(model.isNotBlank()) { "Model id must not be blank" }
+        require(messages.isNotEmpty()) { "At least one message is required" }
+        require(maxOutputTokens == null || maxOutputTokens > 0) {
+            "maxOutputTokens must be positive"
+        }
+    }
+}
+
+data class RhmProviderUsage(
+    val inputTokens: Int? = null,
+    val outputTokens: Int? = null
+) {
+    init {
+        require(inputTokens == null || inputTokens >= 0)
+        require(outputTokens == null || outputTokens >= 0)
+    }
+}
+
+data class RhmProviderResponse(
+    val provider: RhmProviderId,
+    val model: String,
+    val content: String,
+    val usage: RhmProviderUsage? = null,
+    val finishReason: String? = null
+)
+
+/** Stable, non-sensitive error categories. Never put provider response bodies or secrets here. */
+enum class RhmProviderErrorCode {
+    NOT_CONFIGURED,
+    UNSUPPORTED_CAPABILITY,
+    INVALID_REQUEST,
+    TIMEOUT,
+    NETWORK,
+    RATE_LIMITED,
+    AUTHENTICATION,
+    SERVER_ERROR,
+    INVALID_RESPONSE,
+    CANCELLED,
+    UNKNOWN
+}
+
+class RhmProviderException(
+    val provider: RhmProviderId,
+    val code: RhmProviderErrorCode,
+    val httpStatusCode: Int? = null
+) : Exception("Provider request failed: ${provider.name.lowercase()} / ${code.name.lowercase()}") {
+    init {
+        require(httpStatusCode == null || httpStatusCode in 400..599)
+    }
+}
+
+/**
+ * Adapter contract. Implementations own transport and provider-specific serialization.
+ * Implementations must propagate CancellationException and normalize transport failures
+ * to RhmProviderException without exposing raw response bodies or credential values.
+ */
+interface RhmProviderAdapter {
+    val provider: RhmProviderId
+
+    fun capabilities(model: String): Set<RhmProviderCapability>
+
+    suspend fun complete(request: RhmProviderRequest): RhmProviderResponse
+
+    suspend fun stream(
+        request: RhmProviderRequest,
+        onDelta: suspend (String) -> Unit
+    ): RhmProviderResponse
+}
+
+/**
+ * Explicit-provider gateway. It deliberately does not select a provider or silently
+ * fall back: routing and cost/privacy policy remain a separate, explicit layer.
+ */
+interface RhmProviderGateway {
+    suspend fun complete(request: RhmProviderRequest): RhmProviderResponse
+
+    suspend fun stream(
+        request: RhmProviderRequest,
+        onDelta: suspend (String) -> Unit
+    ): RhmProviderResponse
+}
+
+class DefaultRhmProviderGateway(
+    adapters: Collection<RhmProviderAdapter>
+) : RhmProviderGateway {
+    private val adaptersByProvider: Map<RhmProviderId, RhmProviderAdapter>
+
+    init {
+        val indexed = LinkedHashMap<RhmProviderId, RhmProviderAdapter>()
+        adapters.forEach { adapter ->
+            require(indexed.putIfAbsent(adapter.provider, adapter) == null) {
+                "Duplicate provider adapter"
+            }
+        }
+        adaptersByProvider = indexed.toMap()
+    }
+
+    override suspend fun complete(request: RhmProviderRequest): RhmProviderResponse {
+        if (request.stream) {
+            throw RhmProviderException(request.provider, RhmProviderErrorCode.INVALID_REQUEST)
+        }
+        val adapter = adapterFor(request, RhmProviderCapability.CHAT)
+        val response = adapter.complete(request)
+        return validateResponse(request, response)
+    }
+
+    override suspend fun stream(
+        request: RhmProviderRequest,
+        onDelta: suspend (String) -> Unit
+    ): RhmProviderResponse {
+        if (!request.stream) {
+            throw RhmProviderException(request.provider, RhmProviderErrorCode.INVALID_REQUEST)
+        }
+        val adapter = adapterFor(request, RhmProviderCapability.STREAMING)
+        val response = adapter.stream(request, onDelta)
+        return validateResponse(request, response)
+    }
+
+    private fun adapterFor(
+        request: RhmProviderRequest,
+        requiredCapability: RhmProviderCapability
+    ): RhmProviderAdapter {
+        val adapter = adaptersByProvider[request.provider]
+            ?: throw RhmProviderException(
+                request.provider,
+                RhmProviderErrorCode.NOT_CONFIGURED
+            )
+        if (requiredCapability !in adapter.capabilities(request.model)) {
+            throw RhmProviderException(
+                request.provider,
+                RhmProviderErrorCode.UNSUPPORTED_CAPABILITY
+            )
+        }
+        return adapter
+    }
+
+    private fun validateResponse(
+        request: RhmProviderRequest,
+        response: RhmProviderResponse
+    ): RhmProviderResponse {
+        if (response.provider != request.provider ||
+            response.model != request.model ||
+            response.content.isBlank()
+        ) {
+            throw RhmProviderException(
+                request.provider,
+                RhmProviderErrorCode.INVALID_RESPONSE
+            )
+        }
+        return response
+    }
+}
