@@ -52,7 +52,12 @@ extension _ChatScreenNavigation on _ChatScreenState {
 
     if (section == 'android-runtime') {
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const RhmAndroidRuntimeScreen()),
+        MaterialPageRoute(
+          builder: (_) => RhmAndroidRuntimeScreen(
+            onServerStarted: _restoreEmbeddedConnection,
+            onServerStopped: _handleEmbeddedServerStopped,
+          ),
+        ),
       );
       return;
     }

@@ -59,6 +59,21 @@ extension _ChatScreenConnection on _ChatScreenState {
     }
   }
 
+
+  Future<void> _handleEmbeddedServerStopped() async {
+    final previous = _api;
+    _api = null;
+    _activeServerUrl = null;
+    if (mounted) {
+      _setState(() {
+        _connectionReady = false;
+        _status = 'تم إيقاف خادم RHM المحلي.';
+        _error = null;
+      });
+    }
+    previous?.close();
+  }
+
   Future<void> _applyStoredCloudCredentials() async {
     final values = await Future.wait<String?>([
       _ChatScreenState._storage.read(key: _ChatScreenState._geminiApiKeyStorageKey),

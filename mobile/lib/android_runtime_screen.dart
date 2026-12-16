@@ -4,7 +4,14 @@ import 'embedded_python_probe.dart';
 import 'rhm_theme.dart';
 
 class RhmAndroidRuntimeScreen extends StatefulWidget {
-  const RhmAndroidRuntimeScreen({super.key});
+  const RhmAndroidRuntimeScreen({
+    super.key,
+    this.onServerStarted,
+    this.onServerStopped,
+  });
+
+  final Future<void> Function()? onServerStarted;
+  final Future<void> Function()? onServerStopped;
 
   @override
   State<RhmAndroidRuntimeScreen> createState() =>
@@ -68,6 +75,9 @@ class _RhmAndroidRuntimeScreenState extends State<RhmAndroidRuntimeScreen>
     });
     try {
       final status = await RhmEmbeddedPythonProbe.startServer();
+      // The bearer token is regenerated after a stop. Ask the parent chat
+      // screen to replace its API client before reporting the server ready.
+      await widget.onServerStarted?.call();
       final health = await RhmEmbeddedPythonProbe.checkRuntimeEndpoint();
       if (!mounted) return;
       setState(() {
@@ -95,6 +105,7 @@ class _RhmAndroidRuntimeScreenState extends State<RhmAndroidRuntimeScreen>
     });
     try {
       await RhmEmbeddedPythonProbe.stopServer();
+      await widget.onServerStopped?.call();
       if (!mounted) return;
       setState(() {
         _state = 'stopped';
