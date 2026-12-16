@@ -1,0 +1,113 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from rhm_android_server import create_app
+
+TOKEN = "rhm-test-token-" + ("x" * 48)
+
+
+class AndroidServerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        db_path = str(Path(self.temp_dir.name) / "rhm-test.sqlite")
+        self.app = create_app(db_path, TOKEN)
+        self.client = TestClient(
+            self.app,
+            base_url="http://127.0.0.1",
+            client=("127.0.0.1", 43121),
+        )
+
+    def tearDown(self):
+        self.client.close()
+        self.temp_dir.cleanup()
+
+    def test_health_is_loopback_only_and_minimal(self):
+        response = self.client.get("/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "status": "ok",
+                "service": "rhm-android-fastapi",
+                "storage": "sqlite",
+            },
+        )
+
+    def test_core_routes_require_bearer_token(self):
+        response = self.client.get("/api/v1/projects")
+        self.assertEqual(response.status_code, 401)
+
+        response = self.client.get(
+            "/api/v1/projects",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+
+    def test_core_project_and_task_services_use_migrated_sqlite(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project_response = self.client.post(
+            "/api/v1/projects",
+            headers=headers,
+            json={"name": "Android local project", "description": "Core SQLite slice"},
+        )
+        self.assertEqual(project_response.status_code, 200)
+        project = project_response.json()
+        self.assertEqual(project["name"], "Android local project")
+
+        repeated = self.client.post(
+            "/api/v1/projects",
+            headers=headers,
+            json={"name": "Android local project"},
+        )
+        self.assertEqual(repeated.status_code, 200)
+        self.assertEqual(repeated.json()["id"], project["id"])
+
+        task_response = self.client.post(
+            "/api/v1/tasks",
+            headers=headers,
+            json={
+                "title": "Verify local Core",
+                "project_name": "Android local project",
+                "priority": "high",
+            },
+        )
+        self.assertEqual(task_response.status_code, 200)
+        task = task_response.json()
+        self.assertEqual(task["project_id"], project["id"])
+        self.assertEqual(task["priority"], "high")
+
+        listed = self.client.get(
+            "/api/v1/tasks?project_name=Android%20local%20project",
+            headers=headers,
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(len(listed.json()), 1)
+
+    def test_unknown_project_is_not_created_implicitly(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        response = self.client.post(
+            "/api/v1/tasks",
+            headers=headers,
+            json={"title": "Orphan", "project_name": "missing"},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_non_loopback_peer_is_denied(self):
+        remote_client = TestClient(
+            self.app,
+            base_url="http://127.0.0.1",
+            client=("10.0.0.9", 43122),
+        )
+        try:
+            response = remote_client.get("/health")
+            self.assertEqual(response.status_code, 403)
+        finally:
+            remote_client.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
