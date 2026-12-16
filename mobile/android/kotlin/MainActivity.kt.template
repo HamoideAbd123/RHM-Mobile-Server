@@ -28,6 +28,39 @@ class MainActivity : FlutterActivity() {
             "com.rhm.rhm_mobile/embedded_python"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+
+                "configureProviders" -> {
+                    val raw = call.arguments as? Map<*, *>
+                    if (raw == null || raw.keys.any { it !is String } ||
+                        raw.keys.any { it !in setOf("gemini", "deepseek", "openai") } ||
+                        raw.values.any { it != null && it !is String }) {
+                        result.error(
+                            "invalid_provider_configuration",
+                            "Cloud provider configuration is invalid.",
+                            null
+                        )
+                    } else {
+                        val credentials = raw.entries.associate {
+                            (it.key as String) to (it.value as? String)
+                        }
+                        val appContext = applicationContext
+                        embeddedPythonExecutor.execute {
+                            try {
+                                val configured = RhmEmbeddedPythonRuntime
+                                    .configureCloudProviders(appContext, credentials)
+                                mainHandler.post { result.success(configured) }
+                            } catch (_: Exception) {
+                                mainHandler.post {
+                                    result.error(
+                                        "provider_configuration_failed",
+                                        "Unable to configure cloud providers.",
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 "probe", "startServer", "stopServer", "getServerStatus" -> {
                     val appContext = applicationContext
                     val method = call.method
