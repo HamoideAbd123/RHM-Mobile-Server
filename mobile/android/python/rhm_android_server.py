@@ -4,10 +4,12 @@ The listener is hard-bound to 127.0.0.1. The public health route reveals only
 liveness; all Core routes require a per-process bearer token.
 """
 
+import asyncio
 import hmac
 import ipaddress
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -380,24 +382,58 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     def stream_conversation_message(
         conversation_id: UUID,
         payload: ConversationMessageIn,
+        request: Request,
     ):
-        def events():
+        async def events():
+            # Keep SQLAlchemy Session and Core's synchronous stream generator on
+            # one worker. Starlette may otherwise call next() on different threads.
+            executor = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="rhm-chat-stream"
+            )
+            stream = iter(store.stream_conversation_chat(
+                conversation_id,
+                payload.prompt,
+                payload.request_id,
+                project_name=payload.project_name,
+                preferred_provider=payload.preferred_provider,
+                preferred_model=payload.preferred_model,
+                allow_cloud_fallback=payload.allow_cloud_fallback,
+            ))
+            finished = object()
+
+            def next_item():
+                try:
+                    return next(stream)
+                except StopIteration:
+                    return finished
+
+            loop = asyncio.get_running_loop()
             try:
-                for item in store.stream_conversation_chat(
-                    conversation_id,
-                    payload.prompt,
-                    payload.request_id,
-                    project_name=payload.project_name,
-                    preferred_provider=payload.preferred_provider,
-                    preferred_model=payload.preferred_model,
-                    allow_cloud_fallback=payload.allow_cloud_fallback,
-                ):
-                    data = json.dumps(item["data"], ensure_ascii=False, separators=(",", ":"))
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    item = await loop.run_in_executor(executor, next_item)
+                    if item is finished:
+                        break
+                    data = json.dumps(
+                        item["data"], ensure_ascii=False, separators=(",", ":")
+                    )
                     yield f"event: {item['event']}\ndata: {data}\n\n"
             except (ValueError, RuntimeError) as exc:
                 error = _chat_http_error(exc)
                 data = json.dumps({"detail": error.detail}, ensure_ascii=False)
                 yield f"event: error\ndata: {data}\n\n"
+            except Exception:
+                data = json.dumps(
+                    {"detail": "Unable to complete the streaming chat request."},
+                    ensure_ascii=False,
+                )
+                yield f"event: error\ndata: {data}\n\n"
+            finally:
+                try:
+                    await loop.run_in_executor(executor, stream.close)
+                finally:
+                    executor.shutdown(wait=False, cancel_futures=True)
 
         return StreamingResponse(
             events(),

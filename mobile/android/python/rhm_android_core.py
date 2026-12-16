@@ -322,23 +322,26 @@ class AndroidCoreStore:
             return [self._conversation_dict(item) for item in items]
 
     def rename_conversation(self, conversation_id: uuid.UUID, title: str) -> dict | None:
-        with self.session() as db:
-            item = db.get(Conversation, conversation_id)
-            if item is None:
-                return None
-            item.title = title.strip()
-            db.commit()
-            db.refresh(item)
-            return self._conversation_dict(item)
+        with self._serialize_conversation(conversation_id):
+            with self.session() as db:
+                item = db.get(Conversation, conversation_id)
+                if item is None:
+                    return None
+                item.title = title.strip()
+                db.commit()
+                db.refresh(item)
+                return self._conversation_dict(item)
 
     def delete_conversation(self, conversation_id: uuid.UUID) -> bool:
-        with self.session() as db:
-            item = db.get(Conversation, conversation_id)
-            if item is None:
-                return False
-            db.delete(item)
-            db.commit()
-            return True
+        # Wait for an in-flight turn so deletion cannot race with ChatService.
+        with self._serialize_conversation(conversation_id):
+            with self.session() as db:
+                item = db.get(Conversation, conversation_id)
+                if item is None:
+                    return False
+                db.delete(item)
+                db.commit()
+                return True
 
     @staticmethod
     def _encode_message_cursor(item: ConversationMessage) -> str:
@@ -525,6 +528,13 @@ class AndroidCoreStore:
             return connection.execute(text("SELECT 1")).scalar_one() == 1
 
     def close(self) -> None:
+        # Keys are reloaded from Android secure storage on reconnect. Clear the
+        # in-memory settings when the embedded server stops.
+        self.configure_cloud_providers({
+            "gemini": "",
+            "deepseek": "",
+            "openai": "",
+        })
         if self.engine is not None:
             self.engine.dispose()
         self.engine = None

@@ -66,7 +66,7 @@ The Android database upgrades through the Android-only revision `0005_conversati
 | POST | `/conversations/{id}/messages/stream` and versioned alias | Bearer | Stream Core ChatService deltas and persisted completion over SSE |
 | GET | `/providers` and versioned alias | Bearer | Discover configured Gemini, DeepSeek and OpenAI cloud providers only |
 
-Requests have bounded field lengths, strict Pydantic models (`extra=forbid`), and bounded result limits. The middleware rejects a non-loopback peer or a non-loopback Host. API routes other than `/health` require a constant-time bearer-token comparison. Android provider discovery excludes Ollama. Core ChatService, its history/context and memory injection, idempotency rules and project-scope validation are reused. Per-conversation in-process locks compensate for SQLite not implementing PostgreSQL row-level `SELECT FOR UPDATE`; separate conversations remain independently runnable. Provider keys are accepted only through the private Kotlin/Python bridge and kept in process memory by Python; they are not written to SQLite.
+Requests have bounded field lengths, strict Pydantic models (`extra=forbid`), and bounded result limits. The middleware rejects a non-loopback peer or a non-loopback Host. API routes other than `/health` require a constant-time bearer-token comparison. Android provider discovery excludes Ollama. Core ChatService, its history/context and memory injection, idempotency rules and project-scope validation are reused. Per-conversation in-process locks compensate for SQLite not implementing PostgreSQL row-level `SELECT FOR UPDATE`; separate conversations remain independently runnable. Provider keys are stored through Flutter's Android secure-storage boundary and passed through the private Kotlin/Python bridge when the embedded server is running. Python keeps them in memory and clears them when its store closes; they are not written to SQLite.
 
 ## CI validation added
 
@@ -89,7 +89,7 @@ Host CI proves the Python service and HTTP boundary on Linux. It does not prove 
 - MCP, device pairing, notifications and background startup are not integrated into the embedded server.
 - No PostgreSQL code or production Core database is changed.
 - No persistent user database is migrated or touched by CI. Every Python test uses a disposable temporary SQLite database.
-- The old Termux runtime code remains in the broader mobile application as legacy code; the new FastAPI button does not invoke it. Removing the legacy controls and monitoring path is a separate lifecycle cleanup step.
+- Legacy Termux implementation files remain in the repository for reference, but the Android runtime screen and chat bootstrap now use the embedded server and do not invoke those controls.
 - Physical-device verification is still required: cold start, start/stop, API authentication, SQLite write/read persistence across process restart, and safe behavior when Android kills the application.
 
 ## Acceptance checklist
