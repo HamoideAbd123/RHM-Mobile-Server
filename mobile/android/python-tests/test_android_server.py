@@ -45,6 +45,7 @@ class AndroidServerTests(unittest.TestCase):
     def test_core_routes_require_bearer_token(self):
         response = self.client.get("/api/v1/projects")
         self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.client.get("/mobile/health").status_code, 401)
 
         response = self.client.get(
             "/api/v1/projects",
@@ -52,6 +53,16 @@ class AndroidServerTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), [])
+        local_health = self.client.get(
+            "/mobile/health",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        )
+        self.assertEqual(local_health.status_code, 200)
+        self.assertEqual(local_health.json()["status"], "ok")
+        self.assertEqual(
+            self.client.get("/projects", headers={"Authorization": f"Bearer {TOKEN}"}).json(),
+            [],
+        )
 
     def test_core_project_and_task_services_use_migrated_sqlite(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
@@ -248,6 +259,45 @@ class AndroidServerTests(unittest.TestCase):
         )
         self.assertEqual(still_there.status_code, 200)
 
+
+
+    def test_existing_memory_database_upgrades_to_android_conversations_without_device_branch(self):
+        from alembic import command
+        from alembic.config import Config
+        from rhm_android_core import AndroidCoreStore
+
+        db_path = str(Path(self.temp_dir.name) / "upgrade.sqlite")
+        config = Config()
+        config.set_main_option("script_location", self.migrations_path)
+        config.set_main_option("sqlalchemy.url", "sqlite:///" + db_path)
+        command.upgrade(config, "0002_memory_quality")
+
+        store = AndroidCoreStore(db_path, self.migrations_path)
+        try:
+            store.initialize()
+            self.assertEqual(store.schema_revision, "0005_conversation_project_scope")
+            store.initialize()
+            with store.engine.connect() as connection:
+                self.assertEqual(
+                    connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one(),
+                    1,
+                )
+                self.assertEqual(
+                    connection.exec_driver_sql("PRAGMA journal_mode").scalar_one().lower(),
+                    "wal",
+                )
+                tables = {
+                    row[0]
+                    for row in connection.exec_driver_sql(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).all()
+                }
+            self.assertIn("conversations", tables)
+            self.assertIn("conversation_messages", tables)
+            self.assertNotIn("devices", tables)
+            self.assertNotIn("device_nonces", tables)
+        finally:
+            store.close()
 
     def test_conversation_crud_requires_auth_and_delete_confirmation(self):
         denied = self.client.get("/conversations")
