@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -417,6 +419,176 @@ class AndroidServerTests(unittest.TestCase):
         self.assertEqual(missing.status_code, 200)
         self.assertEqual(missing.json()["items"], [])
         self.assertNotEqual(first["id"], second["id"])
+
+
+    def test_chat_service_persists_idempotent_turn_and_rejects_scope_changes(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        first_project = self.client.post(
+            "/projects", headers=headers, json={"name": "Chat project A"}
+        ).json()
+        self.client.post(
+            "/projects", headers=headers, json={"name": "Chat project B"}
+        )
+        conversation = self.client.post(
+            "/conversations", headers=headers, json={"title": "Core Chat"}
+        ).json()
+        request_id = "f6ec2f62-5423-4e95-b5f5-2cae9932c0e5"
+
+        class FakeProvider:
+            calls = 0
+
+            def chat(self, messages, model):
+                self.calls += 1
+                self.messages = messages
+                return SimpleNamespace(
+                    provider="gemini",
+                    model=model,
+                    content="Mocked Core Chat response",
+                )
+
+        provider = FakeProvider()
+
+        class FakeRouter:
+            def fallback_routes(self, request):
+                return [SimpleNamespace(
+                    provider="gemini",
+                    model="mock-gemini",
+                    reason="test provider",
+                )]
+
+        payload = {
+            "prompt": "Summarize my project",
+            "request_id": request_id,
+            "project_name": "Chat project A",
+            "preferred_provider": "gemini",
+            "preferred_model": "mock-gemini",
+            "allow_cloud_fallback": False,
+        }
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=provider
+        ):
+            response = self.client.post(
+                f"/conversations/{conversation['id']}/messages",
+                headers=headers,
+                json=payload,
+            )
+            self.assertEqual(response.status_code, 200)
+            turn = response.json()
+            self.assertEqual(turn["user_message"]["content"], payload["prompt"])
+            self.assertEqual(
+                turn["assistant_message"]["content"],
+                "Mocked Core Chat response",
+            )
+            self.assertEqual(turn["assistant_message"]["provider"], "gemini")
+            self.assertFalse(turn["replayed"])
+            self.assertEqual(provider.calls, 1)
+
+            replay = self.client.post(
+                f"/api/v1/conversations/{conversation['id']}/messages",
+                headers=headers,
+                json=payload,
+            )
+            self.assertEqual(replay.status_code, 200)
+            self.assertTrue(replay.json()["replayed"])
+            self.assertEqual(provider.calls, 1)
+
+            conflict_payload = dict(payload, prompt="Different prompt")
+            conflict = self.client.post(
+                f"/conversations/{conversation['id']}/messages",
+                headers=headers,
+                json=conflict_payload,
+            )
+            self.assertEqual(conflict.status_code, 409)
+
+            changed_scope = dict(
+                payload,
+                request_id="ff953e43-21a0-405a-8c5e-a810d34a6e0d",
+                project_name="Chat project B",
+                prompt="Try another project",
+            )
+            scope_conflict = self.client.post(
+                f"/conversations/{conversation['id']}/messages",
+                headers=headers,
+                json=changed_scope,
+            )
+            self.assertEqual(scope_conflict.status_code, 409)
+
+        page = self.client.get(
+            f"/conversations/{conversation['id']}/messages",
+            headers=headers,
+        )
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(
+            [item["role"] for item in page.json()["items"]],
+            ["user", "assistant"],
+        )
+
+    def test_chat_stream_emits_deltas_then_persisted_turn_and_requires_auth(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        conversation = self.client.post(
+            "/conversations", headers=headers, json={"title": "Streaming"}
+        ).json()
+        url = f"/conversations/{conversation['id']}/messages/stream"
+        payload = {
+            "prompt": "Stream this response",
+            "request_id": "a36b0082-dcb2-4bf4-9760-8ba8c7c9e08d",
+            "preferred_provider": "gemini",
+            "preferred_model": "mock-gemini",
+        }
+
+        denied = self.client.post(url, json=payload)
+        self.assertEqual(denied.status_code, 401)
+
+        class FakeProvider:
+            def stream_chat(self, messages, model):
+                yield "Hello "
+                yield "from "
+                yield "RHM"
+
+        class FakeRouter:
+            def fallback_routes(self, request):
+                return [SimpleNamespace(
+                    provider="gemini",
+                    model="mock-gemini",
+                    reason="test provider",
+                )]
+
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=FakeProvider()
+        ):
+            response = self.client.post(url, headers=headers, json=payload)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+        self.assertEqual(response.text.count("event: delta"), 3)
+        self.assertIn("event: done", response.text)
+        self.assertIn('"content":"Hello from RHM"', response.text)
+        self.assertIn('"replayed":false', response.text)
+
+        history = self.client.get(
+            f"/conversations/{conversation['id']}/messages",
+            headers=headers,
+        )
+        self.assertEqual(
+            [item["role"] for item in history.json()["items"]],
+            ["user", "assistant"],
+        )
+
+    def test_embedded_provider_catalog_is_cloud_only_and_credentials_are_not_returned(self):
+        providers = self.app.state.core_store.list_providers()
+        self.assertEqual(
+            {item["provider"] for item in providers},
+            {"gemini", "deepseek", "openai"},
+        )
+        store = self.app.state.core_store
+        with self.assertRaises(ValueError):
+            store.configure_cloud_providers({"ollama": "not-allowed"})
+        with self.assertRaises(ValueError):
+            store.configure_cloud_providers({"openai": "short"})
+        configured = store.configure_cloud_providers({"openai": "test-key-value-123"})
+        self.assertEqual(configured, {"openai": True})
+        cleared = store.configure_cloud_providers({"openai": ""})
+        self.assertEqual(cleared, {"openai": False})
 
     def test_non_loopback_peer_is_denied(self):
         remote_client = TestClient(
