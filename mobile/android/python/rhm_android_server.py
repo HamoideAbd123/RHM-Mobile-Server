@@ -393,11 +393,11 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
                     allow_cloud_fallback=payload.allow_cloud_fallback,
                 ):
                     data = json.dumps(item["data"], ensure_ascii=False, separators=(",", ":"))
-                    yield f"event: {item['event']}\\ndata: {data}\\n\\n"
+                    yield f"event: {item['event']}\ndata: {data}\n\n"
             except (ValueError, RuntimeError) as exc:
                 error = _chat_http_error(exc)
                 data = json.dumps({"detail": error.detail}, ensure_ascii=False)
-                yield f"event: error\\ndata: {data}\\n\\n"
+                yield f"event: error\ndata: {data}\n\n"
 
         return StreamingResponse(
             events(),
