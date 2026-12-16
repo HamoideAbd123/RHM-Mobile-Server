@@ -1,3 +1,8 @@
+> **LEGACY / HISTORICAL DOCUMENT — NOT THE ACTIVE ANDROID RUNTIME.**  
+> The current Android implementation embeds Python through Chaquopy, runs FastAPI on `127.0.0.1:8765`, and stores data in app-private SQLite. It does not invoke Termux, PRoot, a PostgreSQL service, a boot receiver or a Termux foreground supervisor. The generated APK excludes the old Termux controller/runtime classes. Do not follow this guide to configure the current app. It is retained only to explain the earlier integration and preserve historical operational notes.
+
+---
+
 # Termux-managed RHM server supervisor
 
 **Purpose:** one-time Termux integration, then the Android foreground service starts and supervises the existing RHM runtime after boot.
