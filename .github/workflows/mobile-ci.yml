@@ -26,7 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: rhm-mobile-ci-${{ github.ref }}
+  # Push and pull_request for the same feature branch share one expensive ARM64 wheel build.
+  group: rhm-mobile-ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
