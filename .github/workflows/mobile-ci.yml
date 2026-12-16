@@ -53,6 +53,35 @@ jobs:
           python --version
           python3.13 --version
 
+      - name: Fetch pinned RHM Core source
+        env:
+          RHM_CORE_SHA: fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f
+        run: |
+          mkdir -p vendor/rhm-personal-ai-core
+          git -C vendor/rhm-personal-ai-core init
+          git -C vendor/rhm-personal-ai-core remote add origin https://github.com/HamoideAbd123/rhm-personal-ai-core.git
+          git -C vendor/rhm-personal-ai-core fetch --depth 1 origin "${RHM_CORE_SHA}"
+          git -C vendor/rhm-personal-ai-core checkout --detach FETCH_HEAD
+          test "$(git -C vendor/rhm-personal-ai-core rev-parse HEAD)" = "${RHM_CORE_SHA}"
+
+      - name: Prepare pinned Core Android source slice
+        run: bash ./scripts/prepare_android_core_source.sh
+
+      - name: Install host Python integration-test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check \
+            "fastapi==0.162.0" \
+            "uvicorn==0.54.0" \
+            "sqlalchemy==2.1.8" \
+            "alembic==1.20.1" \
+            "pydantic==2.14.2" \
+            "httpx==0.28.1"
+
+      - name: Test local FastAPI and Core SQLite slice
+        env:
+          PYTHONPATH: ${{ github.workspace }}/mobile/android/python
+        run: python -m unittest discover -s mobile/android/python-tests -v
+
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
