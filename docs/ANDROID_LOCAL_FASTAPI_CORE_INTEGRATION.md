@@ -87,6 +87,7 @@ Host CI proves the Python service and HTTP boundary on Linux. It does not prove 
 
 - Live cloud-provider calls require a key to be entered and stored through the Android secure-storage UI; the in-memory credential handoff exists, but the Flutter settings surface and end-to-end Android chat connection are still being completed. No live provider key is required by CI.
 - MCP, device pairing, notifications and background startup are not integrated into the embedded server.
+- The generated APK no longer packages the legacy Termux controller, boot receiver, or foreground monitor service. Reference source files remain in the repository but are excluded from the build.
 - No PostgreSQL code or production Core database is changed.
 - No persistent user database is migrated or touched by CI. Every Python test uses a disposable temporary SQLite database.
 - Legacy Termux implementation files remain in the repository for reference, but the Android runtime screen and chat bootstrap now use the embedded server and do not invoke those controls.
