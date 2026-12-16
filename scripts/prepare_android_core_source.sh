@@ -16,6 +16,7 @@ required_files=(
   "rhm/core/audit.py"
   "rhm/core/projects.py"
   "rhm/core/tasks.py"
+  "rhm/core/memory.py"
   "rhm/db/base.py"
   "rhm/models/audit.py"
   "rhm/models/memory.py"
@@ -23,6 +24,7 @@ required_files=(
   "rhm/models/task.py"
   "rhm_android_migrations/env.py"
   "rhm_android_migrations/versions/0001_initial.py"
+  "rhm_android_migrations/versions/0002_memory_quality.py"
   "rhm_android_server.py"
   "rhm_android_core.py"
 )
