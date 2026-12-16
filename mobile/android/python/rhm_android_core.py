@@ -12,6 +12,7 @@ import base64
 import binascii
 from datetime import datetime
 import uuid
+from threading import Lock
 from pathlib import Path
 from typing import Iterator
 from urllib.parse import quote
@@ -22,6 +23,9 @@ from sqlalchemy import and_, create_engine, desc, event, or_, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from rhm.config import settings
+from rhm.core.chat import ChatService, ConversationStreamDelta, ConversationTurn
+from rhm.core.provider_registry import discover_providers
 from rhm.core.projects import create_project, list_projects
 from rhm.core.tasks import create_task, list_tasks
 from rhm.models.conversation import Conversation, ConversationMessage
@@ -48,6 +52,8 @@ class AndroidCoreStore:
         self.engine: Engine | None = None
         self._session_factory: sessionmaker[Session] | None = None
         self._initialized = False
+        self._conversation_locks: dict[uuid.UUID, tuple[Lock, int]] = {}
+        self._conversation_locks_guard = Lock()
 
     def initialize(self) -> None:
         if self._initialized:
@@ -388,6 +394,125 @@ class AndroidCoreStore:
                 "has_more": has_more,
                 "next_before": next_before,
             }
+
+
+    @contextmanager
+    def _serialize_conversation(self, conversation_id: uuid.UUID):
+        # Core uses SELECT FOR UPDATE, which SQLite treats as a no-op. Use an
+        # in-process keyed lock to preserve one active turn per conversation
+        # without serializing unrelated conversations.
+        with self._conversation_locks_guard:
+            entry = self._conversation_locks.get(conversation_id)
+            if entry is None:
+                lock, users = Lock(), 0
+            else:
+                lock, users = entry
+            self._conversation_locks[conversation_id] = (lock, users + 1)
+        lock.acquire()
+        try:
+            yield
+        finally:
+            lock.release()
+            with self._conversation_locks_guard:
+                current_lock, users = self._conversation_locks[conversation_id]
+                if users <= 1:
+                    self._conversation_locks.pop(conversation_id, None)
+                else:
+                    self._conversation_locks[conversation_id] = (current_lock, users - 1)
+
+    @staticmethod
+    def _turn_dict(turn: ConversationTurn) -> dict:
+        return {
+            "user_message": AndroidCoreStore._message_dict(turn.user_message),
+            "assistant_message": AndroidCoreStore._message_dict(turn.assistant_message),
+            "replayed": bool(turn.replayed),
+        }
+
+    def conversation_chat(
+        self,
+        conversation_id: uuid.UUID,
+        prompt: str,
+        request_id: uuid.UUID,
+        *,
+        project_name: str | None = None,
+        preferred_provider: str | None = None,
+        preferred_model: str | None = None,
+        allow_cloud_fallback: bool = False,
+    ) -> dict:
+        with self._serialize_conversation(conversation_id):
+            with self.session() as db:
+                turn = ChatService(db).conversation_chat(
+                    conversation_id,
+                    prompt,
+                    request_id,
+                    project_name=project_name,
+                    preferred_provider=preferred_provider,
+                    preferred_model=preferred_model,
+                    allow_cloud_fallback=allow_cloud_fallback,
+                )
+                return self._turn_dict(turn)
+
+    def stream_conversation_chat(
+        self,
+        conversation_id: uuid.UUID,
+        prompt: str,
+        request_id: uuid.UUID,
+        *,
+        project_name: str | None = None,
+        preferred_provider: str | None = None,
+        preferred_model: str | None = None,
+        allow_cloud_fallback: bool = False,
+    ):
+        with self._serialize_conversation(conversation_id):
+            with self.session() as db:
+                service = ChatService(db)
+                for event in service.stream_conversation_chat(
+                    conversation_id,
+                    prompt,
+                    request_id,
+                    project_name=project_name,
+                    preferred_provider=preferred_provider,
+                    preferred_model=preferred_model,
+                    allow_cloud_fallback=allow_cloud_fallback,
+                ):
+                    if isinstance(event, ConversationStreamDelta):
+                        yield {
+                            "event": "delta",
+                            "data": {
+                                "delta": event.content,
+                                "provider": event.provider,
+                                "model": event.model,
+                            },
+                        }
+                    elif isinstance(event, ConversationTurn):
+                        yield {"event": "done", "data": self._turn_dict(event)}
+
+    @staticmethod
+    def configure_cloud_providers(credentials: dict) -> dict:
+        allowed = {
+            "gemini": "gemini_api_key",
+            "deepseek": "deepseek_api_key",
+            "openai": "openai_api_key",
+        }
+        if not isinstance(credentials, dict) or set(credentials) - set(allowed):
+            raise ValueError("Unsupported cloud provider configuration")
+        configured = {}
+        for provider, setting_name in allowed.items():
+            if provider not in credentials:
+                continue
+            value = credentials[provider]
+            if value is not None and not isinstance(value, str):
+                raise ValueError("Provider credential must be a string")
+            normalized = value.strip() if isinstance(value, str) else ""
+            if normalized and (len(normalized) < 8 or len(normalized) > 4096):
+                raise ValueError("Provider credential length is invalid")
+            setattr(settings, setting_name, normalized or None)
+            configured[provider] = bool(normalized)
+        return configured
+
+    @staticmethod
+    def list_providers() -> list[dict]:
+        return [status.as_dict() for status in discover_providers()]
 
     def storage_health(self) -> bool:
         if self.engine is None:
