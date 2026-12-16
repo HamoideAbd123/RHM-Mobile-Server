@@ -252,7 +252,8 @@ if missing_gradle:
 
 gradle_path.write_text(gradle_text, encoding="utf-8")
 
-# Kotlin owns Android lifecycle while Chaquopy hosts the embedded Python API.\n\n# Use Google's Maven Central mirror for plugin, buildscript, and project
+# Kotlin owns Android lifecycle while Chaquopy hosts embedded CPython and FastAPI.
+# Use Google's Maven Central mirror for plugin, buildscript, and project
 # dependency resolution. An init.d script also applies to Flutter's included
 # Gradle build, not only the generated Android host project.
 github_env = os.environ.get("GITHUB_ENV")
