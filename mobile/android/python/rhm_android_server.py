@@ -149,6 +149,14 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         source: str | None = Field(default=None, min_length=1, max_length=64)
         expires_at: datetime | None = None
 
+    class ConversationIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        title: str = Field(default="محادثة جديدة", min_length=1, max_length=120)
+
+    class ConversationPatch(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        title: str = Field(min_length=1, max_length=120)
+
     class ConfirmIn(BaseModel):
         model_config = ConfigDict(extra="forbid")
         confirm: bool
@@ -220,6 +228,83 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
             )
         except ValueError:
             raise HTTPException(status_code=404, detail="Project not found") from None
+
+
+    @app.get(
+        "/conversations",
+        dependencies=[Depends(require_local_token)],
+    )
+    @app.get(
+        "/api/v1/conversations",
+        dependencies=[Depends(require_local_token)],
+    )
+    def conversations(limit: int = Query(default=50, ge=1, le=100)):
+        return store.list_conversations(limit=limit)
+
+    @app.post(
+        "/conversations",
+        status_code=201,
+        dependencies=[Depends(require_local_token)],
+    )
+    @app.post(
+        "/api/v1/conversations",
+        status_code=201,
+        dependencies=[Depends(require_local_token)],
+    )
+    def create_conversation(payload: ConversationIn):
+        return store.create_conversation(payload.title.strip())
+
+    @app.patch(
+        "/conversations/{conversation_id}",
+        dependencies=[Depends(require_local_token)],
+    )
+    @app.patch(
+        "/api/v1/conversations/{conversation_id}",
+        dependencies=[Depends(require_local_token)],
+    )
+    def rename_conversation(conversation_id: UUID, payload: ConversationPatch):
+        item = store.rename_conversation(conversation_id, payload.title.strip())
+        if item is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        return item
+
+    @app.delete(
+        "/conversations/{conversation_id}",
+        dependencies=[Depends(require_local_token)],
+    )
+    @app.delete(
+        "/api/v1/conversations/{conversation_id}",
+        dependencies=[Depends(require_local_token)],
+    )
+    def delete_conversation(conversation_id: UUID, payload: ConfirmIn):
+        if not payload.confirm:
+            raise HTTPException(status_code=400, detail="Explicit confirmation required")
+        if not store.delete_conversation(conversation_id):
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        return {"deleted": True, "id": str(conversation_id)}
+
+    @app.get(
+        "/conversations/{conversation_id}/messages",
+        dependencies=[Depends(require_local_token)],
+    )
+    @app.get(
+        "/api/v1/conversations/{conversation_id}/messages",
+        dependencies=[Depends(require_local_token)],
+    )
+    def conversation_messages(
+        conversation_id: UUID,
+        limit: int = Query(default=50, ge=1, le=100),
+        before: str | None = Query(default=None, min_length=1, max_length=256),
+    ):
+        try:
+            page = store.list_conversation_messages(
+                conversation_id, limit=limit, before=before
+            )
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid message cursor") from None
+        if page is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        return page
 
     @app.get(
         "/api/v1/memories",
