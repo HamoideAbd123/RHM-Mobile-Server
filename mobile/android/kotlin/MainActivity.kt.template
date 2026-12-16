@@ -5,14 +5,19 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.rhm.rhm_mobile/aps_runtime"
+        private val embeddedPythonExecutor = Executors.newSingleThreadExecutor()
+        private val mainHandler = Handler(Looper.getMainLooper())
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -22,18 +27,31 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "com.rhm.rhm_mobile/embedded_python"
         ).setMethodCallHandler { call, result ->
-            if (call.method != "probe") {
-                result.notImplemented()
-            } else {
-                try {
-                    result.success(RhmEmbeddedPythonRuntime.probe(applicationContext))
-                } catch (_: Exception) {
-                    result.error(
-                        "embedded_python_probe_failed",
-                        "Embedded Python dependency probe failed.",
-                        null
-                    )
+            when (call.method) {
+                "probe", "startServer", "stopServer", "getServerStatus" -> {
+                    val appContext = applicationContext
+                    val method = call.method
+                    embeddedPythonExecutor.execute {
+                        try {
+                            val value: Any = when (method) {
+                                "probe" -> RhmEmbeddedPythonRuntime.probe(appContext)
+                                "startServer" -> RhmEmbeddedPythonRuntime.startServer(appContext)
+                                "stopServer" -> RhmEmbeddedPythonRuntime.stopServer(appContext)
+                                else -> RhmEmbeddedPythonRuntime.getServerStatus(appContext)
+                            }
+                            mainHandler.post { result.success(value) }
+                        } catch (_: Exception) {
+                            mainHandler.post {
+                                result.error(
+                                    "embedded_python_operation_failed",
+                                    "Embedded Python operation failed.",
+                                    null
+                                )
+                            }
+                        }
+                    }
                 }
+                else -> result.notImplemented()
             }
         }
 
