@@ -56,10 +56,8 @@ cp -a "${PYTHON_SOURCE}/." "${ANDROID_APP}/src/main/python/"
 MIGRATION_ASSET_DIR="${ANDROID_APP}/src/main/assets/rhm_migrations"
 mkdir -p "${MIGRATION_ASSET_DIR}/versions"
 cp "${PYTHON_SOURCE}/rhm_android_migrations/env.py" "${MIGRATION_ASSET_DIR}/env.py"
-cp "${PYTHON_SOURCE}/rhm_android_migrations/versions/0001_initial.py" \
-  "${MIGRATION_ASSET_DIR}/versions/0001_initial.py"
-cp "${PYTHON_SOURCE}/rhm_android_migrations/versions/0002_memory_quality.py" \
-  "${MIGRATION_ASSET_DIR}/versions/0002_memory_quality.py"
+cp -a "${PYTHON_SOURCE}/rhm_android_migrations/versions/." \
+  "${MIGRATION_ASSET_DIR}/versions/"
 
 PYTHON_WHEEL_SOURCE="${MOBILE_DIR}/android/python-wheels"
 PYTHON_WHEEL_DEST="${ANDROID_APP}/python-wheels"
