@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'android_runtime_bridge.dart';
+import 'embedded_python_probe.dart';
 import 'rhm_theme.dart';
 
 class RhmAndroidRuntimeScreen extends StatefulWidget {
@@ -20,12 +21,18 @@ class _RhmAndroidRuntimeScreenState extends State<RhmAndroidRuntimeScreen>
   bool _loading = true;
   bool _busy = false;
   String? _error;
+  String _embeddedServerState = 'stopped';
+  String? _embeddedServerBaseUrl;
+  String? _embeddedServerError;
+  Map<String, dynamic>? _embeddedServerHealth;
+  bool _embeddedServerBusy = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _refresh();
+    _refreshEmbeddedServer();
   }
 
   @override
@@ -38,6 +45,7 @@ class _RhmAndroidRuntimeScreenState extends State<RhmAndroidRuntimeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _refresh();
+      _refreshEmbeddedServer();
     }
   }
 
@@ -132,6 +140,95 @@ class _RhmAndroidRuntimeScreenState extends State<RhmAndroidRuntimeScreen>
     }
   }
 
+  Future<void> _refreshEmbeddedServer() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final status = await RhmEmbeddedPythonProbe.serverStatus();
+      if (!mounted) return;
+      setState(() {
+        _embeddedServerState = status['status']?.toString() ?? 'unknown';
+        _embeddedServerBaseUrl = status['baseUrl']?.toString();
+        _embeddedServerError = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _embeddedServerState = 'unavailable');
+      }
+    }
+  }
+
+  Future<void> _startEmbeddedServer() async {
+    if (_embeddedServerBusy) return;
+    setState(() {
+      _embeddedServerBusy = true;
+      _embeddedServerError = null;
+    });
+    try {
+      final status = await RhmEmbeddedPythonProbe.startServer();
+      final health = await RhmEmbeddedPythonProbe.checkRuntimeEndpoint();
+      if (!mounted) return;
+      setState(() {
+        _embeddedServerState = status['status']?.toString() ?? 'running';
+        _embeddedServerBaseUrl = status['baseUrl']?.toString();
+        _embeddedServerHealth = health;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _embeddedServerError = 'تعذر بدء FastAPI المحلي أو اختبار اتصاله.';
+          _embeddedServerState = 'failed';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _embeddedServerBusy = false);
+    }
+  }
+
+  Future<void> _stopEmbeddedServer() async {
+    if (_embeddedServerBusy) return;
+    setState(() {
+      _embeddedServerBusy = true;
+      _embeddedServerError = null;
+    });
+    try {
+      await RhmEmbeddedPythonProbe.stopServer();
+      if (!mounted) return;
+      setState(() {
+        _embeddedServerState = 'stopped';
+        _embeddedServerBaseUrl = null;
+        _embeddedServerHealth = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _embeddedServerError = 'تعذر إيقاف FastAPI المحلي بأمان.');
+      }
+    } finally {
+      if (mounted) setState(() => _embeddedServerBusy = false);
+    }
+  }
+
+  Future<void> _checkEmbeddedServer() async {
+    if (_embeddedServerBusy) return;
+    setState(() {
+      _embeddedServerBusy = true;
+      _embeddedServerError = null;
+    });
+    try {
+      final health = await RhmEmbeddedPythonProbe.checkRuntimeEndpoint();
+      if (!mounted) return;
+      setState(() {
+        _embeddedServerState = 'running';
+        _embeddedServerHealth = health;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _embeddedServerError = 'فشل طلب HTTP المحلي أو رفض الخادم المصادقة.');
+      }
+    } finally {
+      if (mounted) setState(() => _embeddedServerBusy = false);
+    }
+  }
+
   String get _healthLabel => switch (_status.apiHealthState) {
         'healthy' => 'FastAPI سليم والمصادقة ناجحة',
         'unauthorized' => 'FastAPI رفض رمز الوصول المحفوظ',
@@ -187,6 +284,88 @@ class _RhmAndroidRuntimeScreenState extends State<RhmAndroidRuntimeScreen>
                       title: Text(running ? 'مراقبة Android تعمل' : 'مراقبة Android متوقفة'),
                       subtitle: Text(
                         '$_healthLabel\\nمحاولات استعادة الخادم: ${_status.recoveryAttempts}',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'FastAPI المضمّن — خادم RHM المحلي',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _embeddedServerState == 'running'
+                                ? 'الخادم يعمل داخل تطبيق RHM على loopback.'
+                                : 'الخادم متوقف. لا يحتاج هذا المسار إلى Termux.',
+                          ),
+                          if (_embeddedServerBaseUrl != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              _embeddedServerBaseUrl!,
+                              textDirection: TextDirection.ltr,
+                            ),
+                          ],
+                          if (_embeddedServerHealth != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'SQLite/Core migration: ${_embeddedServerHealth!['core_schema_revision'] ?? 'unknown'}',
+                            ),
+                          ],
+                          if (_embeddedServerError != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              _embeddedServerError!,
+                              style: TextStyle(color: Theme.of(context).colorScheme.error),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  onPressed: _embeddedServerBusy || _embeddedServerState == 'running'
+                                      ? null
+                                      : _startEmbeddedServer,
+                                  icon: const Icon(Icons.play_arrow),
+                                  label: const Text('تشغيل FastAPI'),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _embeddedServerBusy || _embeddedServerState != 'running'
+                                      ? null
+                                      : _stopEmbeddedServer,
+                                  icon: const Icon(Icons.stop),
+                                  label: const Text('إيقاف'),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          OutlinedButton.icon(
+                            onPressed: _embeddedServerBusy || _embeddedServerState != 'running'
+                                ? null
+                                : _checkEmbeddedServer,
+                            icon: const Icon(Icons.wifi_tethering),
+                            label: const Text('اختبار HTTP المحلي والمصادقة'),
+                          ),
+                          if (_embeddedServerBusy) ...[
+                            const SizedBox(height: 8),
+                            const LinearProgressIndicator(),
+                          ],
+                          const SizedBox(height: 6),
+                          const Text(
+                            'المرحلة الحالية تستخدم قاعدة SQLite داخل مساحة التطبيق وتربط خدمات Core للمشاريع والمهام فقط. الخادم لا يستمع إلى شبكة Wi-Fi ولا يبدأ تلقائياً بعد إقلاع الهاتف.',
+                            style: TextStyle(fontSize: 12, height: 1.5),
+                          ),
+                        ],
                       ),
                     ),
                   ),
