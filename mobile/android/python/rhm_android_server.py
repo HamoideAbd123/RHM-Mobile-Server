@@ -40,11 +40,11 @@ def _is_loopback(host: str | None) -> bool:
         return False
 
 
-def create_app(database_path: str, auth_token: str) -> FastAPI:
+def create_app(database_path: str, auth_token: str, migrations_path: str) -> FastAPI:
     if not isinstance(auth_token, str) or len(auth_token) < 32:
         raise ValueError("AndroidLocalTokenInvalid")
 
-    store = AndroidCoreStore(database_path)
+    store = AndroidCoreStore(database_path, migrations_path)
     store.initialize()
 
     @asynccontextmanager
@@ -222,6 +222,7 @@ class _EmbeddedServer:
         self,
         database_path: str,
         auth_token: str,
+        migrations_path: str,
         host: str = SERVER_HOST,
         port: int = SERVER_PORT,
     ) -> dict:
@@ -237,7 +238,7 @@ class _EmbeddedServer:
                 raise RuntimeError(self.failure_code or "AndroidServerStarting")
 
             self.failure_code = None
-            app = create_app(database_path, auth_token)
+            app = create_app(database_path, auth_token, migrations_path)
             self.store = app.state.core_store
             config = uvicorn.Config(
                 app,
@@ -332,9 +333,9 @@ class _EmbeddedServer:
 _RUNTIME = _EmbeddedServer()
 
 
-def start_server(database_path: str, auth_token: str) -> str:
+def start_server(database_path: str, auth_token: str, migrations_path: str) -> str:
     return json.dumps(
-        _RUNTIME.start(database_path, auth_token),
+        _RUNTIME.start(database_path, auth_token, migrations_path),
         separators=(",", ":"),
     )
 
