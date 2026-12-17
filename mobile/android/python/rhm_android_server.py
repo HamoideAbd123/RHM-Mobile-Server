@@ -39,11 +39,7 @@ SERVER_PORT = 8765
 STARTUP_TIMEOUT_SECONDS = 20.0
 STOP_TIMEOUT_SECONDS = 8.0
 MAX_DATABASE_SNAPSHOT_BYTES = 128 * 1024 * 1024
-SUPPORTED_DATABASE_REVISIONS = {
-    "0005_conversation_project_scope",
-    "0006_android_agent_foundation",
-    "0007_android_local_files",
-}
+SUPPORTED_DATABASE_REVISIONS = {"0007_android_local_files"}
 
 
 def _is_loopback(host: str | None) -> bool:
@@ -88,6 +84,13 @@ def _inspect_database_snapshot(path: str | os.PathLike[str]) -> dict:
                 "conversations",
                 "conversation_messages",
                 "events",
+                "agent_profiles",
+                "agent_project_grants",
+                "agent_runs",
+                "agent_approvals",
+                "agent_plans",
+                "agent_plan_tasks",
+                "local_files",
                 "alembic_version",
             }
             existing_tables = {
