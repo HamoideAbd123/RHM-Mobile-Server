@@ -1,5 +1,4 @@
-"""Vendored from rhm-personal-ai-core at source pin fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f."""
-
+# Vendored from rhm-personal-ai-core at source pin fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f.
 """Database-independent contracts for agent profiles and execution lifecycle.
 
 These domain objects deliberately do not persist state or execute tools. Persistence,
