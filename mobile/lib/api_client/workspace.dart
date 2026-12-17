@@ -360,7 +360,7 @@ extension RhmWorkspaceApi on RhmApiClient {
     }
     final request = http.Request('POST', _endpoint('files'))
       ..headers['content-type'] = mediaType
-      ..headers['x-rhm-file-name'] = name
+      ..headers['x-rhm-file-name'] = Uri.encodeComponent(name)
       ..bodyBytes = bytes;
     if (projectId != null && projectId.isNotEmpty) {
       request.headers['x-rhm-project-id'] = projectId;
