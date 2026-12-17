@@ -41,12 +41,12 @@ Status terminology:
 | Conversations/history/chat/SSE | Core ChatService, cursor history, idempotency keys, project scope, SSE stream | Merged baseline | Physical network interruption, cancellation, retry and real provider behavior |
 | Built-in and custom cloud providers | Secure-storage boundary, dynamic registry, OpenAI-compatible custom providers | PR #17 merged to main | Test live credentials and quotas on a real phone; complete DNS pinning before custom URL production use |
 | App automatic APK update | Stable GitHub Release discovery, checksum, Android installer, Settings diagnostics | PR #18 and PR #19 merged to main | A stable tagged release and signed APK must exist; verify update-in-place and data preservation on device |
-| Encrypted local database backup/restore | SQLite online backup, integrity/revision checks, AES-256-GCM, PBKDF2, MediaStore Download, private rollback snapshot | Proposed in this branch | CI and device acceptance for restore, wrong password, tampered data, process death, low-memory and large databases |
+| Full encrypted app backup/restore | Consistent SQLite snapshot + every local file blob + manifest, AES-256-GCM/PBKDF2, SHA-256/ZIP/schema checks, MediaStore Download, rollback of DB and file tree | Proposed in this branch | CI and device acceptance on two Android installations, wrong password, tampering, process death, low-memory and 256 MiB boundary |
 | Voice / speech | TTS, speech-to-text plugin, voice diagnostics and local audio library | Partial | Full audio streaming, cancellation, VAD, reconnect/recovery and Arabic/Sudanese quality evaluation |
-| Activity / audit feed | Core audit events are written for selected mutations; no complete embedded audit API/UI | Partial | Implement filtered, paginated local activity API and UI before exposing Activity as a complete module |
-| Agent profiles, durable runs, approvals | Core repository has agent contracts, registry, run/approval stores; embedded Android slice does not mount them | Not implemented | Port an SQLite-compatible durable run/approval adapter, bounded concurrency, recovery, owner scope and safe lifecycle transitions; do not execute write tools until approval enforcement works |
-| MCP tools/resources/prompts | Full Core has MCP client/gateway; embedded Android API has no MCP routes or persistence | Not implemented | Port only through Core Tool Gateway with allowlists, read-only defaults, approvals, OAuth/credential isolation and audited invocation |
-| Local files/artifacts | No complete embedded file repository, metadata table, secure upload/download and preview flow | Not implemented | Add app-private storage, strict file size/MIME/signature checks, hashed metadata, path isolation, upload/download/preview/delete and tests |
+| Activity / audit feed | Authenticated filtered/paginated local API, payload redaction, Arabic activity UI and tests | Proposed in this branch | Verify event coverage, pagination, filters and safe redaction on phone |
+| Agent control plane and multi-agent plans | Pinned Core contracts + SQLite agent profiles, explicit project grants, planned runs, approval records, bounded DAG validation, UI and tests; execution is disabled | Partial / proposed in this branch | Add crash recovery and concurrency admission, revalidate grants at execution time, integrate AgentLoop only after approval enforcement; no tools execute yet |
+| MCP tools/resources/prompts | Core has gateway contracts, but no embedded Android MCP transport, registry, tool invocation or persistence | Not implemented | Port only through Core Tool Gateway with allowlists, read-only defaults, approvals, OAuth/credential isolation and audited invocation |
+| Local files/artifacts | SQLite metadata + app-private opaque blob store, 10 MiB allowlisted uploads, MIME/signature checks, hash-verified download, explicit delete, text/image/PDF previews and tests | Proposed in this branch | Device acceptance for document picker, Arabic filenames, PDF viewer, storage exhaustion and restore with full backup |
 | Notifications/device admin/server-side updates | Full-server UI/API methods exist but embedded server schema/routes are intentionally excluded | Deferred/Not implemented | Port with native Android permission/lifecycle rules only if the standalone product scope explicitly requires them |
 | Multi-device sync / laptop continuity | Older docs propose this; Dec 15 standalone decision says optional/future | Deferred by decision | Do not add sync, Postgres or Tailscale to the Android standalone MVP |
 
@@ -66,7 +66,7 @@ All controls added in this branch must:
 - Project rename updates existing conversation project scopes in the same transaction so older chats do not point to a non-existent project name.
 - The local API remains loopback-only and authenticated; no LAN listener is introduced.
 - Provider credentials remain in Android secure storage and Python process memory only.
-- Encrypted backups exclude provider credentials and process bearer tokens. The backup passphrase is not persisted by the app.
+- Full encrypted backups include SQLite and app-private file blobs, but exclude provider credentials and process bearer tokens. The backup passphrase is not persisted by the app.
 - A restore is accepted only after GCM authentication, SQLite integrity check, required-table verification and the supported Alembic revision check.
 - The previous local database is retained as an app-private recovery copy after a successful restore.
 - No changes are made to the separate Core source repository.
@@ -81,11 +81,9 @@ All controls added in this branch must:
 
 ## Next implementation wave after this branch
 
-1. Complete CI and repair any failures from project/task lifecycle and encrypted backup.
-2. Verify database backup/restore on the target phone and add a release-safe migration compatibility policy.
-3. Implement local file repository with bounded uploads and safe preview.
-4. Implement durable SQLite Agent Run/Approval persistence using pinned Core contracts; keep tool execution disabled until policy enforcement and approval tests pass.
-5. Add Activity view backed by audited local events.
-6. Implement an embedded MCP integration only after a local, secure Core Tool Gateway adapter is available.
-7. Complete voice cancellation/reconnect and Arabic/Sudanese evaluation.
-8. Reassess optional cross-device synchronization only as a separate product decision.
+1. Complete CI for the full branch, including Python, Flutter analyze/tests, Kotlin crypto and ARM64 packaging.
+2. Validate full backup/restore (SQLite + local files) on the target phone and a clean second installation.
+3. Complete Agent concurrency admission and crash recovery; keep tool execution disabled until runtime authorization is rechecked for each operation.
+4. Add MCP only through the pinned Core Tool Gateway after approval and credential-isolation tests pass.
+5. Complete voice cancellation/reconnect and Arabic/Sudanese evaluation.
+6. Reassess optional cross-device synchronization only as a separate product decision.
