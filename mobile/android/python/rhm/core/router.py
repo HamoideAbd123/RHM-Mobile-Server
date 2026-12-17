@@ -94,7 +94,7 @@ class ModelRouter:
         # priority; additional providers are eligible only when the request and
         # app policy both explicitly enable fallback.
         routes: list[ModelRoute] = []
-        for provider_name in self._priority():
+        for provider_name in self._priority(statuses):
             if provider_name == "ollama":
                 continue
             candidates = self._resolve_cloud_candidates(
