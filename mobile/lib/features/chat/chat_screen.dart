@@ -136,6 +136,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String? _selectedProjectName;
   bool _projectScopeInitialized = false;
   bool _loadingProviders = false;
+  bool _testingProvider = false;
   bool _checkingUpdate = false;
   bool _checkingConnection = false;
   bool _connectionReady = false;
