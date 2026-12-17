@@ -1194,10 +1194,17 @@ class AndroidServerTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         events = response.json()
-        self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["action"], "project.updated")
+        # Creating and renaming a project are separate valid activity events.
         self.assertEqual(
-            events[0]["payload"]["changed_fields"],
+            {event["action"] for event in events},
+            {"project.created", "project.updated"},
+        )
+        updated_events = [
+            event for event in events if event["action"] == "project.updated"
+        ]
+        self.assertEqual(len(updated_events), 1)
+        self.assertEqual(
+            updated_events[0]["payload"]["changed_fields"],
             ["name"],
         )
         self.assertNotIn("Private task title", str(events))
