@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api_client.dart';
-import '../rhm_theme.dart';
 import '../workspace_shared.dart';
 
 class RhmActivityScreen extends StatefulWidget {
@@ -241,16 +240,12 @@ class _RhmActivityScreenState extends State<RhmActivityScreen> {
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(15),
                                     side: BorderSide(
-                                      color: Theme.of(context)
-                                          .extension<RhmUiTokens>()!
-                                          .border,
+                                      color: Theme.of(context).colorScheme.outlineVariant,
                                     ),
                                   ),
                                   child: ListTile(
                                     leading: CircleAvatar(
-                                      backgroundColor: Theme.of(context)
-                                          .extension<RhmUiTokens>()!
-                                          .accentSoft,
+                                      backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
                                       child: Icon(
                                         Icons.history,
                                         color: Theme.of(context).colorScheme.primary,
