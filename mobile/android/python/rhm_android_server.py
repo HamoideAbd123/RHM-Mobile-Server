@@ -40,6 +40,7 @@ MAX_DATABASE_SNAPSHOT_BYTES = 128 * 1024 * 1024
 SUPPORTED_DATABASE_REVISIONS = {
     "0005_conversation_project_scope",
     "0006_android_agent_foundation",
+    "0007_android_local_files",
 }
 
 
