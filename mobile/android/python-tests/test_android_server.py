@@ -630,6 +630,59 @@ class AndroidServerTests(unittest.TestCase):
         self.assertTrue(fake_store.closed)
         self.assertIsNone(server.store)
 
+
+    def test_embedded_server_restart_closes_store_left_by_dead_worker(self):
+        class FakeStore:
+            schema_revision = "0005_conversation_project_scope"
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        class FakeServer:
+            started = True
+            servers = []
+
+        class FakeThread:
+            def __init__(self, *args, **kwargs):
+                self.started = False
+
+            def start(self):
+                self.started = True
+
+            def is_alive(self):
+                return self.started
+
+        previous_store = FakeStore()
+        replacement_store = FakeStore()
+        replacement_store.closed = False
+        server = _EmbeddedServer()
+        server.store = previous_store
+        server.thread = None
+        server.server = None
+
+        fake_app = SimpleNamespace(
+            state=SimpleNamespace(core_store=replacement_store)
+        )
+        with patch("rhm_android_server.create_app", return_value=fake_app), patch(
+            "rhm_android_server.uvicorn.Config"
+        ), patch(
+            "rhm_android_server.uvicorn.Server", return_value=FakeServer()
+        ), patch(
+            "rhm_android_server.threading.Thread", FakeThread
+        ):
+            status = server.start(
+                "unused.sqlite",
+                TOKEN,
+                self.migrations_path,
+                port=8765,
+            )
+
+        self.assertTrue(previous_store.closed)
+        self.assertIs(server.store, replacement_store)
+        self.assertEqual(status["status"], "running")
+        self.assertFalse(replacement_store.closed)
+
     def test_non_loopback_peer_is_denied(self):
         remote_client = TestClient(
             self.app,

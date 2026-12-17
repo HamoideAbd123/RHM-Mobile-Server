@@ -604,6 +604,13 @@ class _EmbeddedServer:
                     return self.status()
                 raise RuntimeError(self.failure_code or "AndroidServerStarting")
 
+            # A previous worker may have exited unexpectedly. Dispose its
+            # engine and clear Python-side credentials before replacing the app.
+            stale_store = self.store
+            self.store = None
+            if stale_store is not None:
+                stale_store.close()
+
             self.failure_code = None
             app = create_app(database_path, auth_token, migrations_path)
             self.store = app.state.core_store

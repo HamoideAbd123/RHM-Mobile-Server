@@ -35,6 +35,14 @@ ANDROID_APP="${ANDROID_PROJECT}/android/app"
 mkdir -p "${ANDROID_APP}/src/main/res/xml"
 cp "${MOBILE_DIR}/android/AndroidManifest.xml.template" "${ANDROID_APP}/src/main/AndroidManifest.xml"
 cp "${MOBILE_DIR}/android/network_security_config.xml.template" "${ANDROID_APP}/src/main/res/xml/network_security_config.xml"
+
+# This target is an app-hosted, foreground-use runtime. Reject accidental
+# reintroduction of Termux integration, boot receivers, or a second server service.
+if grep -Eq 'com\\.termux|RhmRuntimeService|RhmBootReceiver|RECEIVE_BOOT_COMPLETED|FOREGROUND_SERVICE' \
+  "${ANDROID_APP}/src/main/AndroidManifest.xml"; then
+  echo "Legacy Termux/boot-service declarations are forbidden in the embedded-server APK." >&2
+  exit 1
+fi
 KOTLIN_SOURCE="${MOBILE_DIR}/android/kotlin"
 KOTLIN_PACKAGE_DIR="${ANDROID_APP}/src/main/kotlin/com/rhm/rhm_mobile"
 mkdir -p "${KOTLIN_PACKAGE_DIR}"
@@ -42,6 +50,13 @@ cp "${KOTLIN_SOURCE}/MainActivity.kt.template" "${KOTLIN_PACKAGE_DIR}/MainActivi
 cp "${KOTLIN_SOURCE}/RhmRuntimeServiceRegistry.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmRuntimeServiceRegistry.kt"
 cp "${KOTLIN_SOURCE}/RhmNativeRuntimeBridge.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmNativeRuntimeBridge.kt"
 cp "${KOTLIN_SOURCE}/RhmEmbeddedPythonRuntime.kt.template" "${KOTLIN_PACKAGE_DIR}/RhmEmbeddedPythonRuntime.kt"
+
+for legacy_source in RhmRuntimeService.kt RhmBootReceiver.kt RhmTermuxRuntimeController.kt RhmHealthTokenStore.kt; do
+  if [[ -e "${KOTLIN_PACKAGE_DIR}/${legacy_source}" ]]; then
+    echo "Legacy Android runtime source was copied into the embedded APK: ${legacy_source}" >&2
+    exit 1
+  fi
+done
 PYTHON_SOURCE="${MOBILE_DIR}/android/python"
 mkdir -p "${ANDROID_APP}/src/main/python"
 cp -a "${PYTHON_SOURCE}/." "${ANDROID_APP}/src/main/python/"
