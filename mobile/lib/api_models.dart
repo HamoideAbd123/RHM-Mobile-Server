@@ -34,13 +34,36 @@ class RhmChatReply {
 }
 
 class RhmProviderInfo {
-  const RhmProviderInfo(this.provider, this.status, this.configured, this.models);
-  final String provider, status;
+  const RhmProviderInfo(
+    this.provider,
+    this.status,
+    this.configured,
+    this.models, {
+    this.displayName,
+    this.error,
+  });
+
+  final String provider;
+  final String status;
   final bool configured;
   final List<String> models;
+  final String? displayName;
+  final String? error;
+
   factory RhmProviderInfo.fromJson(Object? value) {
-    if (value is! Map<String, dynamic>) throw const RhmApiException('Invalid provider information.');
-    return RhmProviderInfo(value['provider'] as String? ?? '', value['status'] as String? ?? 'unknown', value['configured'] == true, (value['models'] as List<dynamic>? ?? const []).whereType<String>().toList());
+    if (value is! Map<String, dynamic>) {
+      throw const RhmApiException('Invalid provider information.');
+    }
+    return RhmProviderInfo(
+      value['provider'] as String? ?? '',
+      value['status'] as String? ?? 'unknown',
+      value['configured'] == true,
+      (value['models'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toList(),
+      displayName: value['display_name'] as String?,
+      error: value['error'] as String?,
+    );
   }
 }
 

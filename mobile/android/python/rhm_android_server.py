@@ -161,7 +161,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         prompt: str = Field(min_length=1, max_length=20_000)
         request_id: UUID
         project_name: str | None = Field(default=None, max_length=200)
-        preferred_provider: Literal["gemini", "deepseek", "openai"] | None = None
+        preferred_provider: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
         preferred_model: str | None = Field(default=None, min_length=1, max_length=128)
         allow_cloud_fallback: bool = False
 
@@ -742,6 +742,20 @@ def configure_cloud_providers_json(credentials_json: str) -> str:
         raise ValueError("InvalidProviderConfiguration") from None
     configured = _RUNTIME.store.configure_cloud_providers(credentials)
     return json.dumps(configured, separators=(",", ":"))
+
+
+def configure_dynamic_providers_json(profiles_json: str) -> str:
+    if _RUNTIME.store is None:
+        raise RuntimeError("AndroidServerNotRunning")
+    try:
+        payload = json.loads(profiles_json)
+        profiles = payload.get("providers") if isinstance(payload, dict) else None
+    except (TypeError, ValueError):
+        raise ValueError("InvalidDynamicProviderConfiguration") from None
+    if not isinstance(profiles, list):
+        raise ValueError("InvalidDynamicProviderConfiguration")
+    configured = _RUNTIME.store.configure_dynamic_providers(profiles)
+    return json.dumps({"configured": len(configured), "providers": configured}, separators=(",", ":"))
 
 
 def start_server(database_path: str, auth_token: str, migrations_path: str) -> str:

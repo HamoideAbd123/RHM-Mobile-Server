@@ -74,6 +74,46 @@ extension _ChatScreenConnection on _ChatScreenState {
     previous?.close();
   }
 
+  Future<List<Map<String, String>>> _readDynamicProviderMetadata() async {
+    final raw = await _ChatScreenState._storage.read(
+      key: _ChatScreenState._dynamicProviderProfilesStorageKey,
+    );
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map>()
+          .map((entry) => Map<String, String>.from(entry))
+          .where((entry) =>
+              entry['provider_id'] != null &&
+              entry['display_name'] != null &&
+              entry['base_url'] != null &&
+              entry['protocol'] == 'openai_compatible')
+          .toList(growable: false);
+    } catch (_) {
+      // Keep encrypted records untouched if a previous version wrote malformed
+      // metadata. A settings repair must never erase credentials implicitly.
+      return const [];
+    }
+  }
+
+  Future<List<Map<String, String>>> _runtimeDynamicProviderProfiles(
+    List<Map<String, String>> metadata,
+  ) async {
+    final profiles = <Map<String, String>>[];
+    for (final entry in metadata) {
+      final id = entry['provider_id'];
+      if (id == null) continue;
+      final secret = await _ChatScreenState._storage.read(
+        key: _ChatScreenState._dynamicProviderKeyPrefix + id,
+      );
+      if (secret == null || secret.isEmpty) continue;
+      profiles.add({...entry, 'api_key': secret});
+    }
+    return profiles;
+  }
+
   Future<void> _applyStoredCloudCredentials() async {
     final values = await Future.wait<String?>([
       _ChatScreenState._storage.read(key: _ChatScreenState._geminiApiKeyStorageKey),
@@ -85,74 +125,355 @@ extension _ChatScreenConnection on _ChatScreenState {
       'deepseek': values[1] ?? '',
       'openai': values[2] ?? '',
     });
+    final metadata = await _readDynamicProviderMetadata();
+    final profiles = await _runtimeDynamicProviderProfiles(metadata);
+    await RhmEmbeddedPythonProbe.configureDynamicProviders(profiles);
+  }
+
+  String _providerValidationMessage(RhmProviderInfo? provider) {
+    if (provider == null) return 'لم يتعرف RHM على المزوّد المحدد.';
+    switch (provider.status) {
+      case 'error':
+        switch (provider.error) {
+          case 'authentication_or_permission':
+            return 'المفتاح غير صالح أو لا يملك صلاحية الوصول إلى نماذج الدردشة.';
+          case 'rate_limited':
+            return 'وصل المزوّد إلى حد الطلبات. انتظر قليلاً ثم أعد المحاولة.';
+          case 'provider_server_error':
+            return 'خدمة المزوّد تواجه عطلاً مؤقتاً.';
+          case 'http_error':
+            return 'رفض المزوّد الطلب. تحقق من عنوان API وإعدادات الحساب.';
+          default:
+            return 'تعذر التحقق من المفتاح أو جلب قائمة النماذج.';
+        }
+      case 'timeout':
+        return 'انتهت مهلة الاتصال بالمزوّد. تحقق من الإنترنت ثم أعد المحاولة.';
+      case 'unavailable':
+        return 'المزوّد غير متاح حالياً. تحقق من اتصال الإنترنت.';
+      case 'no_models':
+        return 'المفتاح مقبول، لكن لم يتم العثور على نماذج دردشة متاحة.';
+      case 'not_configured':
+        return 'لم يتم إعداد مفتاح لهذا المزوّد.';
+      default:
+        return 'لم يتم تأكيد صلاحية المفتاح أو لم يعرض المزوّد نماذج دردشة.';
+    }
+  }
+
+  Future<RhmProviderInfo> _validateConfiguredProvider(String providerId) async {
+    final api = _api;
+    if (api == null || !_connectionReady) {
+      throw const RhmApiException('اتصل بخادم RHM المحلي أولاً.');
+    }
+    final providers = await api.getProviders();
+    for (final provider in providers) {
+      if (provider.provider == providerId) {
+        if (provider.status != 'available' || provider.models.isEmpty) {
+          throw RhmApiException(_providerValidationMessage(provider));
+        }
+        return provider;
+      }
+    }
+    throw const RhmApiException('لم يظهر المزوّد في سجل مزوّدي RHM.');
   }
 
   Future<void> _showCloudProviderCredentials() async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
-    final controllers = <String, TextEditingController>{
-      'gemini': TextEditingController(
-        text: await _ChatScreenState._storage.read(
-          key: _ChatScreenState._geminiApiKeyStorageKey,
-        ) ?? '',
+    if (!_connectionReady || _api == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('شغّل خادم RHM المحلي أولاً.')),
+      );
+      return;
+    }
+
+    final metadata = await _readDynamicProviderMetadata();
+    if (!mounted) return;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إدارة مزوّدي الذكاء الاصطناعي'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (metadata.isEmpty)
+                  const ListTile(
+                    leading: Icon(Icons.info_outline),
+                    title: Text('لا توجد مزوّدات مخصصة محفوظة.'),
+                    subtitle: Text('يمكنك إضافة مزوّد متوافق مع OpenAI.'),
+                  ),
+                ...metadata.map((profile) {
+                  final id = profile['provider_id'] ?? '';
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.hub_outlined),
+                    title: Text(profile['display_name'] ?? id),
+                    subtitle: Text(
+                      profile['base_url'] ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: TextDirection.ltr,
+                    ),
+                    trailing: PopupMenuButton<String>(
+                      tooltip: 'إجراءات المزوّد',
+                      onSelected: (value) {
+                        Navigator.pop(dialogContext, '$value:$id');
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'rename',
+                          child: Text('إعادة تسمية'),
+                        ),
+                        PopupMenuItem(
+                          value: 'rotate',
+                          child: Text('تغيير مفتاح API'),
+                        ),
+                        PopupMenuItem(
+                          value: 'remove',
+                          child: Text('حذف المزوّد'),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إغلاق'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, 'add'),
+            icon: const Icon(Icons.add),
+            label: const Text('إضافة مزوّد'),
+          ),
+        ],
       ),
-      'deepseek': TextEditingController(
-        text: await _ChatScreenState._storage.read(
-          key: _ChatScreenState._deepseekApiKeyStorageKey,
-        ) ?? '',
+    );
+
+    if (!mounted || action == null) return;
+    if (action == 'add') {
+      await _addCloudProviderCredentials();
+      return;
+    }
+
+    final separator = action.indexOf(':');
+    if (separator <= 0 || separator == action.length - 1) return;
+    final operation = action.substring(0, separator);
+    final providerId = action.substring(separator + 1);
+    try {
+      switch (operation) {
+        case 'rename':
+          await _renameDynamicProvider(providerId);
+          return;
+        case 'rotate':
+          await _rotateDynamicProviderKey(providerId);
+          return;
+        case 'remove':
+          await _removeDynamicProvider(providerId);
+          return;
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر إكمال عملية إدارة المزوّد. لم تُعرض بيانات الاعتماد.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _renameDynamicProvider(String providerId) async {
+    final metadata = await _readDynamicProviderMetadata();
+    final index = metadata.indexWhere(
+      (profile) => profile['provider_id'] == providerId,
+    );
+    if (index < 0) return;
+    final controller = TextEditingController(
+      text: metadata[index]['display_name'] ?? '',
+    );
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إعادة تسمية المزوّد'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 48,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'اسم المزوّد'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final name = controller.text.trim();
+              if (name.length < 2 || name.length > 48) return;
+              Navigator.pop(dialogContext, name);
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
       ),
-      'openai': TextEditingController(
-        text: await _ChatScreenState._storage.read(
-          key: _ChatScreenState._openaiApiKeyStorageKey,
-        ) ?? '',
-      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+
+    final previousRuntime = await _runtimeDynamicProviderProfiles(metadata);
+    final updatedMetadata = metadata
+        .map((profile) => Map<String, String>.from(profile))
+        .toList(growable: false);
+    updatedMetadata[index] = {
+      ...updatedMetadata[index],
+      'display_name': value,
     };
-    if (!mounted) {
-      for (final controller in controllers.values) {
-        controller.dispose();
+    try {
+      final nextRuntime = await _runtimeDynamicProviderProfiles(updatedMetadata);
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(nextRuntime);
+      try {
+        await _ChatScreenState._storage.write(
+          key: _ChatScreenState._dynamicProviderProfilesStorageKey,
+          value: jsonEncode(updatedMetadata),
+        );
+      } catch (_) {
+        await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+        rethrow;
+      }
+      await _loadProviders();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم تحديث اسم المزوّد.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر تحديث المزوّد. لم تُغيّر بيانات الاعتماد.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _rotateDynamicProviderKey(String providerId) async {
+    final metadata = await _readDynamicProviderMetadata();
+    if (!metadata.any((profile) => profile['provider_id'] == providerId)) {
+      return;
+    }
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تغيير مفتاح API'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: 'المفتاح الجديد',
+            helperText: 'لن يُستبدل المفتاح الحالي إلا بعد نجاح التحقق من النماذج.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final key = controller.text.trim();
+              if (key.length < 8 || key.length > 4096) return;
+              Navigator.pop(dialogContext, key);
+            },
+            child: const Text('تحقق واستبدل'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+
+    final storageKey = _ChatScreenState._dynamicProviderKeyPrefix + providerId;
+    final previousKey = await _ChatScreenState._storage.read(key: storageKey);
+    if (previousKey == null || previousKey.isEmpty) {
+      throw const RhmApiException('لم يتم العثور على مفتاح محفوظ لهذا المزوّد.');
+    }
+    final previousRuntime = await _runtimeDynamicProviderProfiles(metadata);
+    final nextRuntime = [
+      for (final profile in previousRuntime)
+        if (profile['provider_id'] == providerId)
+          {...profile, 'api_key': value}
+        else
+          profile,
+    ];
+    RhmProviderInfo discovered;
+    try {
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(nextRuntime);
+      discovered = await _validateConfiguredProvider(providerId);
+    } catch (error) {
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+      if (mounted) {
+        final message = error is RhmApiException
+            ? error.message
+            : 'فشل التحقق من المفتاح الجديد. احتُفظ بالمفتاح السابق.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
       }
       return;
     }
 
-    final saved = await showDialog<bool>(
+    try {
+      await _ChatScreenState._storage.write(key: storageKey, value: value);
+    } catch (_) {
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر حفظ المفتاح الجديد. احتُفظ بالمفتاح السابق.')),
+        );
+      }
+      return;
+    }
+
+    try {
+      await _loadProviders();
+      if (_preferredProvider == providerId &&
+          !discovered.models.contains(_preferredModel)) {
+        _setState(() => _preferredModel = discovered.models.first);
+        await _persistAppPreferences();
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم التحقق من المفتاح الجديد وحفظه.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('حُفظ المفتاح الجديد، لكن تعذر تحديث قائمة المزوّدين.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeDynamicProvider(String providerId) async {
+    final metadata = await _readDynamicProviderMetadata();
+    if (!metadata.any((profile) => profile['provider_id'] == providerId)) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('مفاتيح مزوّدي الذكاء الاصطناعي'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: controllers['gemini'],
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(
-                  labelText: 'Google Gemini API key',
-                  helperText: 'يُحفظ مشفّراً على الهاتف. اتركه فارغاً لإزالته.',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controllers['deepseek'],
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(labelText: 'DeepSeek API key'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controllers['openai'],
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(labelText: 'OpenAI API key'),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'لا تُرسل المفاتيح إلى خادم خارجي من التطبيق. تمرّر إلى خدمة Python المحلية عند تشغيلها، ولا تُخزّن في SQLite أو السجلات.',
-              ),
-            ],
-          ),
+        title: const Text('حذف المزوّد'),
+        content: const Text(
+          'سيُحذف إعداد المزوّد ومفتاحه المحفوظ من التخزين الآمن. لن تُحذف المحادثات السابقة.',
         ),
         actions: [
           TextButton(
@@ -161,54 +482,306 @@ extension _ChatScreenConnection on _ChatScreenState {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('حفظ المفاتيح'),
+            child: const Text('حذف'),
           ),
         ],
       ),
     );
+    if (confirmed != true || !mounted) return;
 
-    if (saved == true) {
-      final values = <String, String>{
-        'gemini': controllers['gemini']!.text.trim(),
-        'deepseek': controllers['deepseek']!.text.trim(),
-        'openai': controllers['openai']!.text.trim(),
-      };
-      final keys = <String, String>{
-        'gemini': _ChatScreenState._geminiApiKeyStorageKey,
-        'deepseek': _ChatScreenState._deepseekApiKeyStorageKey,
-        'openai': _ChatScreenState._openaiApiKeyStorageKey,
-      };
-      try {
-        for (final provider in values.keys) {
-          final value = values[provider]!;
-          final key = keys[provider]!;
-          if (value.isEmpty) {
-            await _ChatScreenState._storage.delete(key: key);
-          } else {
-            await _ChatScreenState._storage.write(key: key, value: value);
-          }
-        }
-        await _restoreEmbeddedConnection();
-        if (!_connectionReady) {
+    final storageKey = _ChatScreenState._dynamicProviderKeyPrefix + providerId;
+    final previousKey = await _ChatScreenState._storage.read(key: storageKey);
+    final previousRuntime = await _runtimeDynamicProviderProfiles(metadata);
+    final nextMetadata = metadata
+        .where((profile) => profile['provider_id'] != providerId)
+        .toList(growable: false);
+    final nextRuntime = await _runtimeDynamicProviderProfiles(nextMetadata);
+    await RhmEmbeddedPythonProbe.configureDynamicProviders(nextRuntime);
+    try {
+      await _ChatScreenState._storage.write(
+        key: _ChatScreenState._dynamicProviderProfilesStorageKey,
+        value: jsonEncode(nextMetadata),
+      );
+      await _ChatScreenState._storage.delete(key: storageKey);
+    } catch (_) {
+      await _ChatScreenState._storage.write(
+        key: _ChatScreenState._dynamicProviderProfilesStorageKey,
+        value: jsonEncode(metadata),
+      );
+      if (previousKey != null) {
+        await _ChatScreenState._storage.write(
+          key: storageKey,
+          value: previousKey,
+        );
+      }
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+      rethrow;
+    }
+
+    await _loadProviders();
+    if (_preferredProvider == providerId) {
+      _setState(() {
+        _preferredProvider = null;
+        _preferredModel = null;
+      });
+      await _persistAppPreferences();
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم حذف المزوّد ومفتاحه المحفوظ.')),
+      );
+    }
+  }
+
+  Future<void> _addCloudProviderCredentials() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    if (!_connectionReady || _api == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('شغّل خادم RHM المحلي أولاً.')),
+      );
+      return;
+    }
+
+    final keyController = TextEditingController();
+    final nameController = TextEditingController();
+    final urlController = TextEditingController();
+    var selectedType = 'auto';
+    var dialogError = '';
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('إضافة مزوّد ذكاء اصطناعي'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'أدخل مفتاح API. سيحاول RHM التعرف على المزوّد، ثم يتحقق من المفتاح ويكتشف نماذج الدردشة قبل حفظه.',
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: keyController,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'API Key',
+                    hintText: 'ألصق المفتاح هنا',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedType,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'المزوّد',
+                    helperText: 'يمكن التعرف على Gemini (AIza) وبعض مفاتيح OpenAI (sk-proj-). مفاتيح sk- العامة تحتاج اختياراً يدوياً.',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'auto', child: Text('تعرّف تلقائي')),
+                    DropdownMenuItem(value: 'gemini', child: Text('Google Gemini')),
+                    DropdownMenuItem(value: 'openai', child: Text('OpenAI')),
+                    DropdownMenuItem(value: 'deepseek', child: Text('DeepSeek')),
+                    DropdownMenuItem(value: 'custom', child: Text('مزوّد مخصص متوافق مع OpenAI')),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setDialogState(() {
+                      selectedType = value;
+                      dialogError = '';
+                    });
+                  },
+                ),
+                if (selectedType == 'custom') ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameController,
+                    decoration: const InputDecoration(labelText: 'اسم المزوّد'),
+                    textCapitalization: TextCapitalization.words,
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: urlController,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                      labelText: 'Base URL',
+                      hintText: 'https://api.example.com/v1',
+                    ),
+                  ),
+                ],
+                if (dialogError.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    dialogError,
+                    style: TextStyle(color: Theme.of(dialogContext).colorScheme.error),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                const Text(
+                  'المفتاح لا يُرسل إلى مزوّد غير الذي تختاره. لا تُخزّن المفاتيح في SQLite أو سجلات RHM.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final key = keyController.text.trim();
+                if (key.length < 8 || key.length > 4096) {
+                  setDialogState(() => dialogError = 'تحقق من طول مفتاح API.');
+                  return;
+                }
+                if (selectedType == 'auto' &&
+                    !key.startsWith('AIza') &&
+                    !key.startsWith('sk-proj-')) {
+                  setDialogState(() => dialogError =
+                      'لم يمكن تحديد المزوّد بثقة. اختر OpenAI أو DeepSeek أو المزوّد المناسب.');
+                  return;
+                }
+                if (selectedType == 'custom' &&
+                    (nameController.text.trim().length < 2 ||
+                        urlController.text.trim().isEmpty)) {
+                  setDialogState(() => dialogError = 'أدخل اسم المزوّد وBase URL صالحاً.');
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('تحقق وأضف'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    try {
+      if (saved != true) return;
+      final apiKey = keyController.text.trim();
+      final providerType = selectedType == 'auto'
+          ? (apiKey.startsWith('AIza') ? 'gemini' : 'openai')
+          : selectedType;
+
+      if (providerType == 'custom') {
+        final metadata = await _readDynamicProviderMetadata();
+        if (metadata.length >= 8) {
           throw const RhmApiException(
-            'تعذر إعادة الاتصال بالخادم المحلي بعد تحديث مفاتيح المزوّدين.',
+            'وصلت إلى الحد الأقصى للمزوّدين المخصصين (8).',
           );
         }
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تم حفظ إعدادات المزوّدين في التخزين الآمن.')),
+        final providerId = 'custom_${const Uuid().v4().replaceAll('-', '')}';
+        final newMetadata = <String, String>{
+          'provider_id': providerId,
+          'display_name': nameController.text.trim(),
+          'base_url': urlController.text.trim(),
+          'protocol': 'openai_compatible',
+        };
+        final nextMetadata = [...metadata, newMetadata];
+        final previousRuntime = await _runtimeDynamicProviderProfiles(metadata);
+        final nextRuntime = [
+          ...previousRuntime,
+          {...newMetadata, 'api_key': apiKey},
+        ];
+        await RhmEmbeddedPythonProbe.configureDynamicProviders(nextRuntime);
+        var credentialPersisted = false;
+        try {
+          final discovered = await _validateConfiguredProvider(providerId);
+          await _ChatScreenState._storage.write(
+            key: _ChatScreenState._dynamicProviderKeyPrefix + providerId,
+            value: apiKey,
           );
-        }
-      } catch (_) {
-        if (mounted) {
+          await _ChatScreenState._storage.write(
+            key: _ChatScreenState._dynamicProviderProfilesStorageKey,
+            value: jsonEncode(nextMetadata),
+          );
+          credentialPersisted = true;
+          await _loadProviders();
           _setState(() {
-            _error = 'تعذر تحديث مفاتيح المزوّدين في الخادم المحلي. لم تُعرض المفاتيح في رسالة الخطأ.';
+            _preferredProvider = providerId;
+            _preferredModel = discovered.models.first;
           });
+          await _persistAppPreferences();
+        } catch (_) {
+          if (!credentialPersisted) {
+            await _ChatScreenState._storage.delete(
+              key: _ChatScreenState._dynamicProviderKeyPrefix + providerId,
+            );
+            await _ChatScreenState._storage.write(
+              key: _ChatScreenState._dynamicProviderProfilesStorageKey,
+              value: jsonEncode(metadata),
+            );
+            await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+          }
+          rethrow;
+        }
+      } else {
+        final storageKeys = <String, String>{
+          'gemini': _ChatScreenState._geminiApiKeyStorageKey,
+          'deepseek': _ChatScreenState._deepseekApiKeyStorageKey,
+          'openai': _ChatScreenState._openaiApiKeyStorageKey,
+        };
+        final previousValues = await Future.wait<String?>([
+          _ChatScreenState._storage.read(key: storageKeys['gemini']!),
+          _ChatScreenState._storage.read(key: storageKeys['deepseek']!),
+          _ChatScreenState._storage.read(key: storageKeys['openai']!),
+        ]);
+        final updatedValues = <String, String>{
+          'gemini': previousValues[0] ?? '',
+          'deepseek': previousValues[1] ?? '',
+          'openai': previousValues[2] ?? '',
+        }..[providerType] = apiKey;
+        final oldValues = <String, String>{
+          'gemini': previousValues[0] ?? '',
+          'deepseek': previousValues[1] ?? '',
+          'openai': previousValues[2] ?? '',
+        };
+        await RhmEmbeddedPythonProbe.configureCloudProviders(updatedValues);
+        var credentialPersisted = false;
+        try {
+          final discovered = await _validateConfiguredProvider(providerType);
+          await _ChatScreenState._storage.write(
+            key: storageKeys[providerType]!,
+            value: apiKey,
+          );
+          credentialPersisted = true;
+          await _loadProviders();
+          _setState(() {
+            _preferredProvider = providerType;
+            _preferredModel = discovered.models.first;
+          });
+          await _persistAppPreferences();
+        } catch (_) {
+          if (!credentialPersisted) {
+            await RhmEmbeddedPythonProbe.configureCloudProviders(oldValues);
+          }
+          rethrow;
         }
       }
-    }
-    for (final controller in controllers.values) {
-      controller.dispose();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم التحقق من المزوّد وحفظه وإضافته إلى الدردشة.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        final message = error is RhmApiException
+            ? error.message
+            : 'تعذر إضافة المزوّد. لم يُحفظ المفتاح ولم يُعرض في رسالة الخطأ.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
+    } finally {
+      keyController.dispose();
+      nameController.dispose();
+      urlController.dispose();
     }
   }
 

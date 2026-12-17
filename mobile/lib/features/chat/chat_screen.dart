@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -75,6 +76,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   static const _geminiApiKeyStorageKey = 'rhm_cloud_gemini_api_key';
   static const _deepseekApiKeyStorageKey = 'rhm_cloud_deepseek_api_key';
   static const _openaiApiKeyStorageKey = 'rhm_cloud_openai_api_key';
+  static const _dynamicProviderProfilesStorageKey = 'rhm_dynamic_provider_profiles';
+  static const _dynamicProviderKeyPrefix = 'rhm_dynamic_provider_key_';
   static const _voiceLocalePreferenceKey = 'rhm_voice_locale';
   static const _offlineRecognitionPreferenceKey = 'rhm_offline_recognition';
   static const _conversationKey = 'rhm_active_conversation_id';

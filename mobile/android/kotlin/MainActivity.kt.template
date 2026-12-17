@@ -54,6 +54,54 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "configureDynamicProviders" -> {
+                    val raw = call.arguments as? List<*>
+                    val profiles = raw?.map { entry ->
+                        val profile = entry as? Map<*, *>
+                        val required = setOf("provider_id", "display_name", "base_url", "protocol", "api_key")
+                        if (profile == null ||
+                            profile.keys.any { it !is String || it !in required } ||
+                            profile.keys != required ||
+                            profile.values.any { it !is String }) {
+                            null
+                        } else {
+                            val values = profile.mapKeys { it.key as String }
+                                .mapValues { it.value as String }
+                            val apiKey = values["api_key"].orEmpty()
+                            val providerId = values["provider_id"].orEmpty()
+                            if (apiKey.length !in 8..4096 ||
+                                !providerId.matches(Regex("custom_[a-z0-9][a-z0-9_-]{2,47}")) ||
+                                values["display_name"].orEmpty().length !in 2..48 ||
+                                values["base_url"].orEmpty().length !in 8..512 ||
+                                values["protocol"] != "openai_compatible") null
+                            else values
+                        }
+                    }
+                    if (profiles == null || profiles.size > 8 || profiles.any { it == null }) {
+                        result.error(
+                            "invalid_dynamic_provider_configuration",
+                            "Custom provider configuration is invalid.",
+                            null
+                        )
+                    } else {
+                        val appContext = applicationContext
+                        embeddedPythonExecutor.execute {
+                            try {
+                                val configured = RhmEmbeddedPythonRuntime
+                                    .configureDynamicProviders(appContext, profiles.filterNotNull())
+                                mainHandler.post { result.success(configured) }
+                            } catch (_: Exception) {
+                                mainHandler.post {
+                                    result.error(
+                                        "dynamic_provider_configuration_failed",
+                                        "Unable to configure custom providers.",
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 "probe", "startServer", "stopServer", "getServerStatus" -> {
                     val appContext = applicationContext
                     val method = call.method

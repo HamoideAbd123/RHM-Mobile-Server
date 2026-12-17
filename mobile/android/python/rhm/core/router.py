@@ -65,22 +65,22 @@ class ModelRouter:
         )
 
         if provider:
-            if provider in {"gemini", "deepseek", "openai"} and model is None:
-                routes = self._resolve_cloud_candidates(
-                    provider, None, statuses, f"explicit {provider} selection"
-                )
-                if not routes:
-                    raise ValueError(
-                        f"{provider} credentials or a discoverable chat model are not configured."
-                    )
-            else:
+            if provider == "ollama":
                 routes = [self._resolve_explicit(provider, model, statuses)]
-            if provider == "ollama" and cloud_fallback:
-                routes.extend(self._enabled_cloud_fallbacks(statuses))
+                if cloud_fallback:
+                    routes.extend(self._enabled_cloud_fallbacks(statuses))
+                return routes
+            routes = self._resolve_cloud_candidates(
+                provider, model, statuses, f"explicit {provider} selection"
+            )
+            if not routes:
+                raise ValueError(
+                    f"{provider} credentials or a discoverable chat model are not configured."
+                )
             return routes
 
         if model:
-            for provider_name in self._priority():
+            for provider_name in self._priority(statuses):
                 status = statuses.get(provider_name)
                 if status and model in status.models:
                     route = self._resolve_explicit(provider_name, model, statuses)
@@ -94,8 +94,8 @@ class ModelRouter:
         # priority; additional providers are eligible only when the request and
         # app policy both explicitly enable fallback.
         routes: list[ModelRoute] = []
-        for provider_name in self._priority():
-            if provider_name not in {"gemini", "deepseek", "openai"}:
+        for provider_name in self._priority(statuses):
+            if provider_name == "ollama":
                 continue
             candidates = self._resolve_cloud_candidates(
                 provider_name,
@@ -112,25 +112,26 @@ class ModelRouter:
             return routes
 
         raise ValueError(
-            "No configured cloud AI provider is available. Configure Gemini, "
-            "DeepSeek, or OpenAI and retry."
+            "No configured cloud AI provider is available. Add a provider credential and retry."
         )
 
     @staticmethod
-    def _priority() -> list[str]:
+    def _priority(statuses: dict[str, ProviderStatus] | None = None) -> list[str]:
         configured = getattr(settings, "rhm_provider_priority", "ollama,gemini,deepseek,openai")
-        priority = [
+        preferred = [
             value.strip().lower()
             for value in configured.split(",")
             if value.strip()
         ]
-        supported = {"ollama", "gemini", "deepseek", "openai"}
-        return [provider for provider in priority if provider in supported] or [
-            "ollama",
-            "gemini",
-            "deepseek",
-            "openai",
-        ]
+        registered = set(statuses or {})
+        known = {"ollama", "gemini", "deepseek", "openai"} | registered
+        ordered = [provider for provider in preferred if provider in known]
+        ordered.extend(
+            status.provider
+            for status in (statuses or {}).values()
+            if status.provider != "ollama" and status.provider not in ordered
+        )
+        return ordered or ["ollama", "gemini", "deepseek", "openai"]
 
     @staticmethod
     def _local_model(status: ProviderStatus, preferred: str | None) -> str:
@@ -163,24 +164,22 @@ class ModelRouter:
             return ModelRoute(
                 "ollama", selected, "explicitly selected local Ollama provider and model"
             )
-        if provider in {"gemini", "deepseek", "openai"}:
-            routes = self._resolve_cloud_candidates(
-                provider, model, statuses, f"explicit {provider} selection"
+        routes = self._resolve_cloud_candidates(
+            provider, model, statuses, f"explicit {provider} selection"
+        )
+        if not routes:
+            raise ValueError(
+                f"{provider} credentials or a discoverable chat model are not configured."
             )
-            if not routes:
-                raise ValueError(
-                    f"{provider} credentials or a discoverable chat model are not configured."
-                )
-            return routes[0]
-        raise ValueError(f"Selected provider '{provider}' is not supported")
+        return routes[0]
 
     def _enabled_cloud_fallbacks(
         self,
         statuses: dict[str, ProviderStatus],
     ) -> list[ModelRoute]:
         routes: list[ModelRoute] = []
-        for provider in self._priority():
-            if provider not in {"gemini", "deepseek", "openai"}:
+        for provider in self._priority(statuses):
+            if provider == "ollama":
                 continue
             routes.extend(
                 self._resolve_cloud_candidates(
@@ -196,12 +195,12 @@ class ModelRouter:
         statuses: dict[str, ProviderStatus],
         reason: str,
     ) -> list[ModelRoute]:
-        if provider == "gemini":
-            route = ModelRouter._resolve_gemini(statuses, preferred_model, reason)
-            return [route] if route is not None else []
-
         status = statuses.get(provider)
-        if status is None or not status.configured or status.status != "available":
+        if (
+            status is None
+            or not status.configured
+            or status.status not in {"available", "configured_unverified"}
+        ):
             return []
         if not status.models:
             return []
