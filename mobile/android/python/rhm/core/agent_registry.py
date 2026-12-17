@@ -1,5 +1,4 @@
-"""Vendored from rhm-personal-ai-core at source pin fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f."""
-
+# Vendored from rhm-personal-ai-core at source pin fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f.
 """Database-independent agent registration and project authorization.
 
 An AgentProfile is a definition, not an authorization grant. This module adds
