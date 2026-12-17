@@ -325,6 +325,260 @@ extension RhmWorkspaceApi on RhmApiClient {
     return data.map(RhmAuditEvent.fromJson).toList();
   }
 
+  Future<List<Map<String, dynamic>>> listAgentProfiles() async {
+    final response = await _send(http.Request('GET', _endpoint('agents')));
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تحميل ملفات الوكلاء (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! List) throw const RhmApiException('استجابة الوكلاء غير صالحة.');
+    return data.map((item) {
+      if (item is! Map) throw const RhmApiException('ملف وكيل غير صالح.');
+      return Map<String, dynamic>.from(item);
+    }).toList();
+  }
+
+  Future<Map<String, dynamic>> createAgentProfile({
+    required String name,
+    required String role,
+    required String instructions,
+    String description = '',
+    String? provider,
+    String? model,
+    List<String> capabilities = const [],
+    List<String> allowedTools = const [],
+    int maxSteps = 12,
+    int timeoutSeconds = 300,
+    int maxDelegationDepth = 0,
+  }) async {
+    final request = http.Request('POST', _endpoint('agents'))
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({
+        'name': name,
+        'role': role,
+        'instructions': instructions,
+        'description': description,
+        'provider': provider,
+        'model': model,
+        'capabilities': capabilities,
+        'allowed_tools': allowedTools,
+        'max_steps': maxSteps,
+        'timeout_seconds': timeoutSeconds,
+        'max_delegation_depth': maxDelegationDepth,
+      });
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر إنشاء الوكيل (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic> || data['agent_id'] is! String) {
+      throw const RhmApiException('استجابة إنشاء الوكيل غير صالحة.');
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> setAgentEnabled(
+    String agentId, {
+    required bool enabled,
+  }) async {
+    final request = http.Request(
+      'PATCH',
+      _endpoint('agents/${Uri.encodeComponent(agentId)}/enabled'),
+    )
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({'enabled': enabled});
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تحديث الوكيل (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic>) {
+      throw const RhmApiException('استجابة تحديث الوكيل غير صالحة.');
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> grantAgentProject(
+    String agentId,
+    String projectId, {
+    required List<String> capabilities,
+    required List<String> allowedTools,
+  }) async {
+    final request = http.Request(
+      'POST',
+      _endpoint(
+        'agents/${Uri.encodeComponent(agentId)}/projects/${Uri.encodeComponent(projectId)}/grant',
+      ),
+    )
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({
+        'confirm': true,
+        'capabilities': capabilities,
+        'allowed_tools': allowedTools,
+      });
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر منح صلاحية المشروع (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic>) {
+      throw const RhmApiException('استجابة الصلاحيات غير صالحة.');
+    }
+    return data;
+  }
+
+  Future<List<Map<String, dynamic>>> listAgentRuns({
+    String? projectId,
+    String? agentId,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final query = <String, String>{
+      'limit': '$limit',
+      'offset': '$offset',
+      if (projectId != null && projectId.isNotEmpty) 'project_id': projectId,
+      if (agentId != null && agentId.isNotEmpty) 'agent_id': agentId,
+    };
+    final response = await _send(
+      http.Request('GET', _endpoint('agent-runs').replace(queryParameters: query)),
+    );
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تحميل تشغيلات الوكلاء (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! List) throw const RhmApiException('استجابة تشغيلات الوكلاء غير صالحة.');
+    return data.map((item) {
+      if (item is! Map) throw const RhmApiException('سجل تشغيل وكيل غير صالح.');
+      return Map<String, dynamic>.from(item);
+    }).toList();
+  }
+
+  Future<Map<String, dynamic>> createAgentRun({
+    required String agentId,
+    required String projectId,
+    required String title,
+    required String prompt,
+  }) async {
+    final request = http.Request('POST', _endpoint('agent-runs'))
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({
+        'agent_id': agentId,
+        'project_id': projectId,
+        'title': title,
+        'prompt': prompt,
+      });
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر إنشاء خطة الوكيل (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic> || data['run_id'] is! String) {
+      throw const RhmApiException('استجابة خطة الوكيل غير صالحة.');
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> cancelAgentRun(
+    String runId, {
+    required bool confirm,
+  }) async {
+    final request = http.Request(
+      'POST',
+      _endpoint('agent-runs/${Uri.encodeComponent(runId)}/cancel'),
+    )
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({'confirm': confirm});
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر إلغاء خطة الوكيل (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic>) {
+      throw const RhmApiException('استجابة إلغاء الخطة غير صالحة.');
+    }
+    return data;
+  }
+
+  Future<List<Map<String, dynamic>>> listAgentApprovals({
+    String? status,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final query = <String, String>{
+      'limit': '$limit',
+      'offset': '$offset',
+      if (status != null && status.isNotEmpty) 'status': status,
+    };
+    final response = await _send(
+      http.Request('GET', _endpoint('agent-approvals').replace(queryParameters: query)),
+    );
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تحميل الموافقات (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! List) throw const RhmApiException('استجابة الموافقات غير صالحة.');
+    return data.map((item) {
+      if (item is! Map) throw const RhmApiException('سجل موافقة غير صالح.');
+      return Map<String, dynamic>.from(item);
+    }).toList();
+  }
+
+  Future<Map<String, dynamic>> createAgentApproval({
+    required String runId,
+    required String summary,
+    required String operationName,
+    required Map<String, dynamic> operationArguments,
+    List<String> requestedCapabilities = const [],
+    List<String> requestedTools = const [],
+  }) async {
+    final request = http.Request('POST', _endpoint('agent-approvals'))
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({
+        'run_id': runId,
+        'summary': summary,
+        'operation_name': operationName,
+        'operation_arguments': operationArguments,
+        'requested_capabilities': requestedCapabilities,
+        'requested_tools': requestedTools,
+      });
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر إنشاء طلب الموافقة (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic> || data['approval_id'] is! String) {
+      throw const RhmApiException('استجابة طلب الموافقة غير صالحة.');
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> decideAgentApproval(
+    String approvalId, {
+    required String decision,
+    required bool confirm,
+    String? note,
+  }) async {
+    final request = http.Request(
+      'POST',
+      _endpoint('agent-approvals/${Uri.encodeComponent(approvalId)}/decision'),
+    )
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({
+        'decision': decision,
+        'note': note,
+        'confirm': confirm,
+      });
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تسجيل قرار الموافقة (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic>) {
+      throw const RhmApiException('استجابة قرار الموافقة غير صالحة.');
+    }
+    return data;
+  }
+
   Future<RhmAgentReply> runAgent(
     String prompt, {
     String? projectName,
