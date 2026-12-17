@@ -93,7 +93,7 @@ void main() {
           utf8.encode(
             jsonEncode({
               'provider': 'gemini',
-              'model': 'gemini-3.6-flash',
+              'model': 'gemini-3.8-flash',
               'content': 'أهلًا',
             }),
           ),
@@ -122,6 +122,71 @@ void main() {
     );
 
     await client.checkConnection();
+    client.close();
+  });
+
+  test('tests a cloud provider using the authenticated local API', () async {
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8765',
+      token: token,
+      httpClient: MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.toString(), 'http://127.0.0.1:8765/providers/test');
+        expect(request.headers['authorization'], 'Bearer $token');
+        expect(request.headers['content-type'], 'application/json');
+        expect(jsonDecode(request.body), {
+          'provider': 'gemini',
+          'model': 'gemini-3.8-flash',
+        });
+        return http.Response(
+          jsonEncode({
+            'status': 'ok',
+            'provider': 'gemini',
+            'model': 'gemini-3.8-flash',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+
+    expect(
+      await client.testProvider('gemini', model: 'gemini-3.8-flash'),
+      'gemini-3.8-flash',
+    );
+    client.close();
+  });
+
+  test('maps live provider authentication failures without exposing response data', () async {
+    const secret = 'never-return-this-provider-secret';
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8765',
+      token: token,
+      httpClient: MockClient((request) async {
+        expect(request.url.path, '/providers/test');
+        return http.Response(
+          jsonEncode({'detail': 'authentication_or_permission'}),
+          502,
+        );
+      }),
+    );
+
+    await expectLater(
+      client.testProvider('openai', model: 'gpt-test'),
+      throwsA(
+        isA<RhmApiException>()
+            .having(
+              (error) => error.message,
+              'message',
+              contains('رفض المزوّد مفتاح API'),
+            )
+            .having(
+              (error) => error.message,
+              'message',
+              isNot(contains(secret)),
+            ),
+      ),
+    );
     client.close();
   });
 
