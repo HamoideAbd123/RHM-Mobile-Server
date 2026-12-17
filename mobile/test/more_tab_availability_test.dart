@@ -61,6 +61,10 @@ void main() {
       isTrue,
     );
     expect(
+      isModuleAvailableInRuntime('agents', embeddedAndroidRuntime: embedded),
+      isTrue,
+    );
+    expect(
       isModuleAvailableInRuntime('agent', embeddedAndroidRuntime: embedded),
       isFalse,
     );
