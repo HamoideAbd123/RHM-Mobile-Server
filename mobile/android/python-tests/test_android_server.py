@@ -725,5 +725,121 @@ class AndroidServerTests(unittest.TestCase):
             remote_client.close()
 
 
+    def test_project_context_route_uses_core_context_compiler(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/api/v1/projects",
+            headers=headers,
+            json={"name": "Context project", "description": "Project details"},
+        ).json()
+        self.client.post(
+            "/api/v1/tasks",
+            headers=headers,
+            json={"title": "Open task", "project_name": "Context project"},
+        )
+        self.client.post(
+            "/api/v1/memories",
+            headers=headers,
+            json={
+                "content": "Context memory",
+                "kind": "fact",
+                "project_name": "Context project",
+            },
+        )
+
+        response = self.client.get(
+            "/projects/Context%20project/context",
+            headers=headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["project"]["id"], project["id"])
+        self.assertEqual(payload["project"]["name"], "Context project")
+        self.assertEqual(payload["open_tasks"][0]["title"], "Open task")
+        self.assertEqual(payload["memories"][0]["content"], "Context memory")
+
+    def test_project_context_route_requires_auth_and_returns_not_found(self):
+        self.assertEqual(
+            self.client.get("/projects/Context%20project/context").status_code,
+            401,
+        )
+        response = self.client.get(
+            "/projects/missing/context",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_task_patch_updates_fields_and_records_audited_change(self):
+        from uuid import UUID
+
+        from sqlalchemy import select
+        from rhm.models.audit import Event
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        created = self.client.post(
+            "/api/v1/tasks",
+            headers=headers,
+            json={"title": "Initial task", "priority": "normal"},
+        )
+        self.assertEqual(created.status_code, 200)
+        task_id = created.json()["id"]
+
+        updated = self.client.patch(
+            f"/tasks/{task_id}",
+            headers=headers,
+            json={"status": "in_progress", "priority": "high"},
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["status"], "in_progress")
+        self.assertEqual(updated.json()["priority"], "high")
+        self.assertEqual(updated.json()["title"], "Initial task")
+
+        with self.app.state.core_store.session() as db:
+            event = db.scalar(
+                select(Event).where(
+                    Event.entity_id == UUID(task_id),
+                    Event.action == "task.updated",
+                )
+            )
+            self.assertIsNotNone(event)
+            self.assertEqual(event.payload["changed_fields"], ["priority", "status"])
+
+    def test_task_patch_rejects_invalid_empty_and_missing_updates(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        created = self.client.post(
+            "/tasks",
+            headers=headers,
+            json={"title": "Patch validation"},
+        ).json()
+        task_id = created["id"]
+
+        invalid_status = self.client.patch(
+            f"/tasks/{task_id}",
+            headers=headers,
+            json={"status": "waiting"},
+        )
+        self.assertEqual(invalid_status.status_code, 422)
+
+        empty_update = self.client.patch(
+            f"/tasks/{task_id}",
+            headers=headers,
+            json={},
+        )
+        self.assertEqual(empty_update.status_code, 422)
+
+        missing = self.client.patch(
+            "/tasks/00000000-0000-0000-0000-000000000000",
+            headers=headers,
+            json={"status": "done"},
+        )
+        self.assertEqual(missing.status_code, 404)
+
+        unauthorized = self.client.patch(
+            f"/tasks/{task_id}",
+            json={"status": "done"},
+        )
+        self.assertEqual(unauthorized.status_code, 401)
+
+
 if __name__ == "__main__":
     unittest.main()
