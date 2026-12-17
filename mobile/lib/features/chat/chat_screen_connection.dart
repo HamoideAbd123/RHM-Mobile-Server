@@ -318,7 +318,7 @@ extension _ChatScreenConnection on _ChatScreenState {
             'وصلت إلى الحد الأقصى للمزوّدين المخصصين (8).',
           );
         }
-        final providerId = 'custom_' + const Uuid().v4().replaceAll('-', '');
+        final providerId = 'custom_${const Uuid().v4().replaceAll('-', '')}';
         final newMetadata = <String, String>{
           'provider_id': providerId,
           'display_name': nameController.text.trim(),
