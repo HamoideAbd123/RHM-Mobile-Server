@@ -755,7 +755,7 @@ def configure_dynamic_providers_json(profiles_json: str) -> str:
     if not isinstance(profiles, list):
         raise ValueError("InvalidDynamicProviderConfiguration")
     configured = _RUNTIME.store.configure_dynamic_providers(profiles)
-    return json.dumps({"providers": configured}, separators=(",", ":"))
+    return json.dumps({"configured": len(configured), "providers": configured}, separators=(",", ":"))
 
 
 def start_server(database_path: str, auth_token: str, migrations_path: str) -> str:
