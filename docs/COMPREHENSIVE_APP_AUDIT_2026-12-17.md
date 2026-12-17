@@ -24,8 +24,8 @@ New Python integration tests cover project context aggregation, authentication, 
 | Area | Verified state | Required follow-up |
 |---|---|---|
 | Agent, Audit, Devices, Notifications, MCP and server-side updates | These routes are absent from the embedded FastAPI slice. The Android module-availability gate excludes them in embedded mode. | Port each only with its Core service, schema/migrations, access controls, UI contract and integration tests. Keep hidden until then. |
-| Custom provider management | Draft PR #17 proposes custom OpenAI-compatible provider onboarding. Rename, delete, rotate-key and protocol coverage are not part of the current merged baseline. | Complete lifecycle operations and tests before calling this provider management complete. |
-| Custom provider URL safety | PR #17 rejects many unsafe literal URL forms, but the inspected validator does not prove that a DNS name resolves only to public addresses. | Add DNS-aware SSRF controls and tests, including redirect, rebinding and private IPv4/IPv6 resolution cases; do not treat basic hostname syntax checks as sufficient. |
+| Custom provider management | Current `main` has only built-in providers. Draft PR #17 now adds custom onboarding plus rename, API-key rotation after successful validation, and removal while retaining conversation history. | These proposed changes remain unmerged and require latest CI and physical-device acceptance. Other protocols still need dedicated adapters. |
+| Custom provider URL safety | PR #17 now checks DNS answers at discovery/provider construction and rejects non-global answers; saving configuration remains offline-safe and redirects are disabled. Resolved IPs are not pinned into the HTTP transport, so DNS-rebinding time-of-check/time-of-use remains possible. | Add transport-level IP pinning or complete a documented security review before production rollout. |
 | Automatic app update settings | Draft PR #19 adds a dedicated settings/diagnostics screen and passed CI run 50146656434, including Flutter, Kotlin and debug ARM64 build steps. It is not merged into `main`. | Merge only after review, publish a signed stable GitHub Release, then test download, SHA-256 rejection, Android installer approval, update-in-place and data preservation on a physical phone. |
 | Production release availability | The release workflow is merged, but a workflow definition alone does not prove that a stable release and assets are published. | Verify the release tag, APK and checksum asset before expecting the in-app updater to find an update. |
 | Physical-device behavior | CI is host-side and builds a debug artifact. No physical-device acceptance is demonstrated by the inspected CI runs. | Test on the target Huawei/Android 10 phone and any newer supported Android versions. |
@@ -60,9 +60,9 @@ Agent execution, audit-event browsing, registered-device administration, Notific
 
 ## CI and release evidence at audit time
 
-- PR #17: [CI run 50099414022](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50099414022) failed Flutter static analysis. Python integration tests and Flutter tests passed; Kotlin tests and Android ARM64 build were skipped after the analysis failure.
+- PR #17: Earlier [CI run 50099414022](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50099414022) failed Flutter static analysis; that lint was fixed, and custom provider DNS checks, cache and lifecycle management were added. Latest run [50151252036](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50151252036) is still in progress; final Flutter/Kotlin/APK results are not yet known.
 - PR #19: [CI run 50146656434](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50146656434) passed Flutter tests/analysis, Kotlin runtime unit tests, Android ARM64 debug build, package identity and related CI assertions.
-- This audit branch needs its own complete CI run after the changes are pushed.
+- PR #20: Earlier [CI run 50150284456](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50150284456) passed the Python integration step but remained in ARM64 wheel preparation. After adding a test for clearing an optional task description, latest run [50151404855](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50151404855) is pending; final CI is not yet known.
 - None of these CI results substitutes for a signed production release or physical-device acceptance.
 
 ## Acceptance checklist before calling the app stable
@@ -80,4 +80,4 @@ Agent execution, audit-event browsing, registered-device administration, Notific
 
 ## Conclusion
 
-The audit found two direct user-visible API gaps in otherwise displayed workspace features and repairs them in this branch. It also confirms that several advanced full-server modules are intentionally excluded from the embedded Android build, that PR #17 has a static-analysis blocker and an unresolved DNS/SSRF hardening task, and that PR #19 is CI-green but not merged or device-accepted. The application should not be described as fully complete or production-accepted until the remaining checklist passes.
+The audit found two direct user-visible API gaps in otherwise displayed workspace features and repairs them in this branch. It also confirms that several advanced full-server modules are intentionally excluded from the embedded Android build, that PR #17 has fixed the previously failing lint, adds provider lifecycle controls and DNS checks, but still has a DNS-rebinding transport limitation and pending CI, and that PR #19 is CI-green but not merged or device-accepted. The application should not be described as fully complete or production-accepted until the remaining checklist passes.
