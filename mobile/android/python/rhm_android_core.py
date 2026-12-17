@@ -25,7 +25,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from rhm.config import settings
 from rhm.core.chat import ChatService, ConversationStreamDelta, ConversationTurn
-from rhm.core.provider_registry import discover_providers
+from rhm.core.provider_registry import (
+    discover_deepseek,
+    discover_gemini,
+    discover_openai,
+    discover_providers,
+)
+from rhm.core.providers import ChatMessage, ProviderError, build_provider
 from rhm.core.projects import create_project, list_projects
 from rhm.core.tasks import create_task, list_tasks
 from rhm.models.conversation import Conversation, ConversationMessage
@@ -516,6 +522,42 @@ class AndroidCoreStore:
             setattr(settings, setting_name, normalized or None)
             configured[provider] = bool(normalized)
         return configured
+
+    @staticmethod
+    def test_cloud_provider(provider: str, model: str | None = None) -> dict:
+        discovery = {
+            "gemini": discover_gemini,
+            "deepseek": discover_deepseek,
+            "openai": discover_openai,
+        }.get(provider)
+        if discovery is None:
+            raise ValueError("unsupported_provider")
+
+        status = discovery()
+        if not status.configured:
+            raise ValueError("provider_not_configured")
+        if status.error:
+            raise ProviderError(provider, status.error)
+        if status.status not in {"available", "configured_unverified"}:
+            raise ProviderError(provider, status.status)
+
+        selected_model = model or (status.models[0] if status.models else None)
+        if selected_model is None or selected_model not in status.models:
+            raise ValueError("provider_model_unavailable")
+
+        # This is a user-triggered, minimal live request. It bypasses chat
+        # history and SQLite so provider verification never creates a message.
+        response = build_provider(provider).chat(
+            [ChatMessage(role="user", content="Reply with exactly: RHM_OK.")],
+            selected_model,
+        )
+        if not isinstance(response.content, str) or not response.content.strip():
+            raise ProviderError(provider, "invalid_response")
+        return {
+            "status": "ok",
+            "provider": provider,
+            "model": selected_model,
+        }
 
     @staticmethod
     def list_providers() -> list[dict]:
