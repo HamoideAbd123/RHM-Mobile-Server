@@ -313,6 +313,11 @@ extension _ChatScreenConnection on _ChatScreenState {
 
       if (providerType == 'custom') {
         final metadata = await _readDynamicProviderMetadata();
+        if (metadata.length >= 8) {
+          throw const RhmApiException(
+            'وصلت إلى الحد الأقصى للمزوّدين المخصصين (8).',
+          );
+        }
         final providerId = 'custom_' + const Uuid().v4().replaceAll('-', '');
         final newMetadata = <String, String>{
           'provider_id': providerId,
