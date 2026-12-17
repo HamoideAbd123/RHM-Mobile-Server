@@ -40,6 +40,7 @@ class RhmProviderInfo {
     this.configured,
     this.models, {
     this.displayName,
+    this.error,
   });
 
   final String provider;
@@ -47,6 +48,7 @@ class RhmProviderInfo {
   final bool configured;
   final List<String> models;
   final String? displayName;
+  final String? error;
 
   factory RhmProviderInfo.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) {
@@ -60,6 +62,7 @@ class RhmProviderInfo {
           .whereType<String>()
           .toList(),
       displayName: value['display_name'] as String?,
+      error: value['error'] as String?,
     );
   }
 }
