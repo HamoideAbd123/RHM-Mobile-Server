@@ -114,6 +114,12 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         created_at: str
         updated_at: str
 
+    class ProjectPatch(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        name: str | None = Field(default=None, min_length=1, max_length=200)
+        description: str | None = Field(default=None, max_length=10_000)
+        status: Literal["active", "archived"] | None = None
+
     class TaskIn(BaseModel):
         model_config = ConfigDict(extra="forbid")
         title: str = Field(min_length=1, max_length=300)
@@ -227,6 +233,26 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     def create_project(payload: ProjectIn):
         return store.create_project(payload.name.strip(), payload.description)
 
+    @app.patch("/projects/{project_id}", dependencies=[Depends(require_local_token)])
+    @app.patch(
+        "/api/v1/projects/{project_id}",
+        response_model=ProjectOut,
+        dependencies=[Depends(require_local_token)],
+    )
+    def update_project(project_id: UUID, payload: ProjectPatch):
+        changes = payload.model_dump(exclude_unset=True)
+        if not changes:
+            raise HTTPException(status_code=422, detail="At least one project field is required")
+        try:
+            item = store.update_project(project_id, changes)
+        except ValueError as error:
+            if str(error) == "Project name already exists":
+                raise HTTPException(status_code=409, detail="Project name already exists") from None
+            raise HTTPException(status_code=422, detail="Invalid project update") from None
+        if item is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return item
+
     @app.get(
         "/projects/{project_name}/context",
         dependencies=[Depends(require_local_token)],
@@ -292,6 +318,18 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         if item is None:
             raise HTTPException(status_code=404, detail="Task not found")
         return item
+
+    @app.delete("/tasks/{task_id}", dependencies=[Depends(require_local_token)])
+    @app.delete(
+        "/api/v1/tasks/{task_id}",
+        dependencies=[Depends(require_local_token)],
+    )
+    def delete_task(task_id: UUID, payload: ConfirmIn):
+        if not payload.confirm:
+            raise HTTPException(status_code=400, detail="Explicit confirmation required")
+        if not store.delete_task(task_id):
+            raise HTTPException(status_code=404, detail="Task not found")
+        return {"deleted": True, "id": str(task_id)}
 
 
     @app.get(
