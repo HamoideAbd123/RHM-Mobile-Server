@@ -423,6 +423,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         model_config = ConfigDict(extra="forbid")
         capabilities: list[str] = Field(default_factory=list, max_length=64)
         allowed_tools: list[str] = Field(default_factory=list, max_length=64)
+        confirm: bool
 
     class AgentRunIn(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -519,6 +520,8 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         project_id: UUID,
         payload: AgentProjectGrantIn,
     ):
+        if not payload.confirm:
+            raise HTTPException(status_code=400, detail="Explicit confirmation required")
         try:
             return agent_control_plane.grant_project(
                 agent_id,
