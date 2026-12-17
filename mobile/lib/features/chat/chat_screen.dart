@@ -15,6 +15,7 @@ import '../../conversation/chat_composer.dart';
 import '../../conversation/chat_message_bubble.dart';
 import '../../conversation/chat_message.dart';
 import '../../android_runtime_bridge.dart';
+import '../../embedded_python_probe.dart';
 import '../../update_service.dart';
 import '../../server_update_notifications.dart';
 import '../../server_update_screen.dart';
@@ -71,6 +72,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   static const _devicePublicKeyKey = 'rhm_device_public_key';
   static const _providerPreferenceKey = 'rhm_preferred_provider';
   static const _modelPreferenceKey = 'rhm_preferred_model';
+  static const _geminiApiKeyStorageKey = 'rhm_cloud_gemini_api_key';
+  static const _deepseekApiKeyStorageKey = 'rhm_cloud_deepseek_api_key';
+  static const _openaiApiKeyStorageKey = 'rhm_cloud_openai_api_key';
   static const _voiceLocalePreferenceKey = 'rhm_voice_locale';
   static const _offlineRecognitionPreferenceKey = 'rhm_offline_recognition';
   static const _conversationKey = 'rhm_active_conversation_id';

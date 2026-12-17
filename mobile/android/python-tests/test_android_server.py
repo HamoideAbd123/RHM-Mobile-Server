@@ -1,0 +1,729 @@
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from rhm_android_server import _EmbeddedServer, _RUNTIME, configure_cloud_providers_json, create_app
+
+TOKEN = "rhm-test-token-" + ("x" * 48)
+
+
+class AndroidServerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        db_path = str(Path(self.temp_dir.name) / "rhm-test.sqlite")
+        self.migrations_path = str(
+            Path(__file__).resolve().parents[1]
+            / "python"
+            / "rhm_android_migrations"
+        )
+        self.app = create_app(db_path, TOKEN, self.migrations_path)
+        self.client = TestClient(
+            self.app,
+            base_url="http://127.0.0.1",
+            client=("127.0.0.1", 43121),
+        )
+
+    def tearDown(self):
+        self.client.close()
+        self.app.state.core_store.close()
+        self.temp_dir.cleanup()
+
+    def test_health_is_loopback_only_and_minimal(self):
+        response = self.client.get("/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "status": "ok",
+                "service": "rhm-android-fastapi",
+                "storage": "sqlite",
+            },
+        )
+
+    def test_core_routes_require_bearer_token(self):
+        response = self.client.get("/api/v1/projects")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.client.get("/mobile/health").status_code, 401)
+
+        response = self.client.get(
+            "/api/v1/projects",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+        local_health = self.client.get(
+            "/mobile/health",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        )
+        self.assertEqual(local_health.status_code, 200)
+        self.assertEqual(local_health.json()["status"], "ok")
+        self.assertEqual(
+            self.client.get("/projects", headers={"Authorization": f"Bearer {TOKEN}"}).json(),
+            [],
+        )
+
+    def test_core_project_and_task_services_use_migrated_sqlite(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project_response = self.client.post(
+            "/api/v1/projects",
+            headers=headers,
+            json={"name": "Android local project", "description": "Core SQLite slice"},
+        )
+        self.assertEqual(project_response.status_code, 200)
+        project = project_response.json()
+        self.assertEqual(project["name"], "Android local project")
+
+        repeated = self.client.post(
+            "/api/v1/projects",
+            headers=headers,
+            json={"name": "Android local project"},
+        )
+        self.assertEqual(repeated.status_code, 200)
+        self.assertEqual(repeated.json()["id"], project["id"])
+
+        task_response = self.client.post(
+            "/api/v1/tasks",
+            headers=headers,
+            json={
+                "title": "Verify local Core",
+                "project_name": "Android local project",
+                "priority": "high",
+            },
+        )
+        self.assertEqual(task_response.status_code, 200)
+        task = task_response.json()
+        self.assertEqual(task["project_id"], project["id"])
+        self.assertEqual(task["priority"], "high")
+
+        listed = self.client.get(
+            "/api/v1/tasks?project_name=Android%20local%20project",
+            headers=headers,
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(len(listed.json()), 1)
+
+    def test_unknown_project_is_not_created_implicitly(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        response = self.client.post(
+            "/api/v1/tasks",
+            headers=headers,
+            json={"title": "Orphan", "project_name": "missing"},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_real_uvicorn_server_binds_loopback_and_authenticates_core_routes(self):
+        db_path = str(Path(self.temp_dir.name) / "rhm-live.sqlite")
+        server = _EmbeddedServer()
+        status = server.start(
+            db_path,
+            TOKEN,
+            self.migrations_path,
+            port=0,
+        )
+        try:
+            import httpx
+
+            base_url = f"http://127.0.0.1:{status['port']}"
+            with httpx.Client(trust_env=False, timeout=5) as client:
+                health = client.get(f"{base_url}/health")
+                self.assertEqual(health.status_code, 200)
+
+                denied = client.get(f"{base_url}/api/v1/runtime")
+                self.assertEqual(denied.status_code, 401)
+
+                accepted = client.get(
+                    f"{base_url}/api/v1/runtime",
+                    headers={"Authorization": f"Bearer {TOKEN}"},
+                )
+                self.assertEqual(accepted.status_code, 200)
+                self.assertEqual(accepted.json()["core_schema_revision"], "0005_conversation_project_scope")
+        finally:
+            server.stop()
+
+
+    def test_memory_crud_deduplication_search_and_project_scope(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/api/v1/projects",
+            headers=headers,
+            json={"name": "Memory project"},
+        ).json()
+
+        payload = {
+            "content": "RHM uses a local SQLite database",
+            "kind": "fact",
+            "importance": 0.8,
+            "confidence": 0.95,
+            "project_name": "Memory project",
+            "source": "user",
+            "metadata": {"origin": "test"},
+        }
+        created_response = self.client.post(
+            "/api/v1/memories",
+            headers=headers,
+            json=payload,
+        )
+        self.assertEqual(created_response.status_code, 200)
+        created = created_response.json()
+        self.assertEqual(created["project_id"], project["id"])
+        self.assertEqual(created["confidence"], 0.95)
+        self.assertEqual(created["metadata"], {"origin": "test"})
+
+        # The pinned Core Memory service deduplicates equivalent content/kind/scope.
+        duplicate = self.client.post(
+            "/api/v1/memories",
+            headers=headers,
+            json=payload,
+        )
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertEqual(duplicate.json()["id"], created["id"])
+
+        listed = self.client.get(
+            "/api/v1/memories?project_name=Memory%20project",
+            headers=headers,
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual([item["id"] for item in listed.json()], [created["id"]])
+
+        searched = self.client.get(
+            "/api/v1/memories/search?q=SQLite%20database",
+            headers=headers,
+        )
+        self.assertEqual(searched.status_code, 200)
+        self.assertEqual(searched.json()[0]["id"], created["id"])
+
+        fetched = self.client.get(
+            f"/api/v1/memories/{created['id']}",
+            headers=headers,
+        )
+        self.assertEqual(fetched.status_code, 200)
+        self.assertEqual(fetched.json()["content"], payload["content"])
+
+        updated = self.client.patch(
+            f"/api/v1/memories/{created['id']}",
+            headers=headers,
+            json={"content": "RHM stores local data in SQLite", "confidence": 0.9},
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["content"], "RHM stores local data in SQLite")
+        self.assertEqual(updated.json()["confidence"], 0.9)
+
+        deleted = self.client.request(
+            "DELETE",
+            f"/api/v1/memories/{created['id']}?confirm=true",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(deleted.json(), {"deleted": True, "id": created["id"]})
+
+        missing = self.client.get(
+            f"/api/v1/memories/{created['id']}",
+            headers=headers,
+        )
+        self.assertEqual(missing.status_code, 404)
+
+    def test_memory_input_validation_and_explicit_delete_confirmation(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        invalid_kind = self.client.post(
+            "/api/v1/memories",
+            headers=headers,
+            json={"content": "invalid category", "kind": "unknown"},
+        )
+        self.assertEqual(invalid_kind.status_code, 422)
+
+        unknown_project = self.client.post(
+            "/api/v1/memories",
+            headers=headers,
+            json={"content": "Scoped memory", "project_name": "missing"},
+        )
+        self.assertEqual(unknown_project.status_code, 404)
+
+        created = self.client.post(
+            "/api/v1/memories",
+            headers=headers,
+            json={"content": "Confirm before delete"},
+        ).json()
+        not_confirmed = self.client.request(
+            "DELETE",
+            f"/api/v1/memories/{created['id']}",
+            headers=headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(not_confirmed.status_code, 400)
+        still_there = self.client.get(
+            f"/api/v1/memories/{created['id']}",
+            headers=headers,
+        )
+        self.assertEqual(still_there.status_code, 200)
+
+
+
+    def test_existing_memory_database_upgrades_to_android_conversations_without_device_branch(self):
+        from alembic import command
+        from alembic.config import Config
+        from rhm_android_core import AndroidCoreStore
+
+        db_path = str(Path(self.temp_dir.name) / "upgrade.sqlite")
+        config = Config()
+        config.set_main_option("script_location", self.migrations_path)
+        config.set_main_option("sqlalchemy.url", "sqlite:///" + db_path)
+        command.upgrade(config, "0002_memory_quality")
+
+        store = AndroidCoreStore(db_path, self.migrations_path)
+        try:
+            store.initialize()
+            self.assertEqual(store.schema_revision, "0005_conversation_project_scope")
+            store.initialize()
+            with store.engine.connect() as connection:
+                self.assertEqual(
+                    connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one(),
+                    1,
+                )
+                self.assertEqual(
+                    connection.exec_driver_sql("PRAGMA journal_mode").scalar_one().lower(),
+                    "wal",
+                )
+                tables = {
+                    row[0]
+                    for row in connection.exec_driver_sql(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).all()
+                }
+            self.assertIn("conversations", tables)
+            self.assertIn("conversation_messages", tables)
+            self.assertNotIn("devices", tables)
+            self.assertNotIn("device_nonces", tables)
+        finally:
+            store.close()
+
+    def test_conversation_crud_requires_auth_and_delete_confirmation(self):
+        denied = self.client.get("/conversations")
+        self.assertEqual(denied.status_code, 401)
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+
+        created_response = self.client.post(
+            "/conversations", headers=headers, json={"title": "RHM planning"}
+        )
+        self.assertEqual(created_response.status_code, 201)
+        created = created_response.json()
+        self.assertEqual(created["title"], "RHM planning")
+        self.assertFalse(created["project_scope_initialized"])
+
+        listed = self.client.get("/conversations?limit=10", headers=headers)
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual([item["id"] for item in listed.json()], [created["id"]])
+
+        renamed = self.client.patch(
+            f"/conversations/{created['id']}",
+            headers=headers,
+            json={"title": "RHM roadmap"},
+        )
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual(renamed.json()["title"], "RHM roadmap")
+
+        refused = self.client.request(
+            "DELETE",
+            f"/conversations/{created['id']}",
+            headers=headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(refused.status_code, 400)
+        still_present = self.client.get("/conversations", headers=headers)
+        self.assertEqual(len(still_present.json()), 1)
+
+        deleted = self.client.request(
+            "DELETE",
+            f"/conversations/{created['id']}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(deleted.json(), {"deleted": True, "id": created["id"]})
+        missing = self.client.patch(
+            f"/conversations/{created['id']}",
+            headers=headers,
+            json={"title": "Missing"},
+        )
+        self.assertEqual(missing.status_code, 404)
+
+    def test_conversation_message_history_paginates_newest_first_with_stable_cursor(self):
+        from datetime import UTC, datetime, timedelta
+        from uuid import UUID
+        from rhm.models.conversation import ConversationMessage
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        conversation = self.client.post(
+            "/api/v1/conversations",
+            headers=headers,
+            json={"title": "Pagination"},
+        ).json()
+        conversation_id = conversation["id"]
+        base_time = datetime.now(UTC)
+        store = self.app.state.core_store
+        with store.session() as db:
+            for index in range(5):
+                db.add(
+                    ConversationMessage(
+                        conversation_id=UUID(conversation_id),
+                        role="user",
+                        content=f"message-{index}",
+                        created_at=base_time + timedelta(seconds=index),
+                    )
+                )
+            db.commit()
+
+        first = self.client.get(
+            f"/conversations/{conversation_id}/messages?limit=2",
+            headers=headers,
+        )
+        self.assertEqual(first.status_code, 200)
+        first_data = first.json()
+        self.assertEqual(
+            [item["content"] for item in first_data["items"]],
+            ["message-3", "message-4"],
+        )
+        self.assertTrue(first_data["has_more"])
+        self.assertIsInstance(first_data["next_before"], str)
+
+        second = self.client.get(
+            f"/conversations/{conversation_id}/messages",
+            params={"limit": 2, "before": first_data["next_before"]},
+            headers=headers,
+        )
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(
+            [item["content"] for item in second.json()["items"]],
+            ["message-1", "message-2"],
+        )
+        self.assertTrue(second.json()["has_more"])
+
+        invalid_cursor = self.client.get(
+            f"/conversations/{conversation_id}/messages?before=not-a-cursor",
+            headers=headers,
+        )
+        self.assertEqual(invalid_cursor.status_code, 422)
+
+    def test_conversation_history_does_not_leak_across_conversations(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        first = self.client.post("/conversations", headers=headers, json={}).json()
+        second = self.client.post("/conversations", headers=headers, json={}).json()
+        missing = self.client.get(
+            f"/conversations/{first['id']}/messages",
+            headers=headers,
+        )
+        self.assertEqual(missing.status_code, 200)
+        self.assertEqual(missing.json()["items"], [])
+        self.assertNotEqual(first["id"], second["id"])
+
+
+    def test_chat_service_persists_idempotent_turn_and_rejects_scope_changes(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        first_project = self.client.post(
+            "/projects", headers=headers, json={"name": "Chat project A"}
+        ).json()
+        self.client.post(
+            "/projects", headers=headers, json={"name": "Chat project B"}
+        )
+        conversation = self.client.post(
+            "/conversations", headers=headers, json={"title": "Core Chat"}
+        ).json()
+        request_id = "f6ec2f62-5423-4e95-b5f5-2cae9932c0e5"
+
+        class FakeProvider:
+            calls = 0
+
+            def chat(self, messages, model):
+                self.calls += 1
+                self.messages = messages
+                return SimpleNamespace(
+                    provider="gemini",
+                    model=model,
+                    content="Mocked Core Chat response",
+                )
+
+        provider = FakeProvider()
+
+        class FakeRouter:
+            def fallback_routes(self, request):
+                return [SimpleNamespace(
+                    provider="gemini",
+                    model="mock-gemini",
+                    reason="test provider",
+                )]
+
+        payload = {
+            "prompt": "Summarize my project",
+            "request_id": request_id,
+            "project_name": "Chat project A",
+            "preferred_provider": "gemini",
+            "preferred_model": "mock-gemini",
+            "allow_cloud_fallback": False,
+        }
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=provider
+        ):
+            response = self.client.post(
+                f"/conversations/{conversation['id']}/messages",
+                headers=headers,
+                json=payload,
+            )
+            self.assertEqual(response.status_code, 200)
+            turn = response.json()
+            self.assertEqual(turn["user_message"]["content"], payload["prompt"])
+            self.assertEqual(
+                turn["assistant_message"]["content"],
+                "Mocked Core Chat response",
+            )
+            self.assertEqual(turn["assistant_message"]["provider"], "gemini")
+            self.assertFalse(turn["replayed"])
+            self.assertEqual(provider.calls, 1)
+
+            replay = self.client.post(
+                f"/api/v1/conversations/{conversation['id']}/messages",
+                headers=headers,
+                json=payload,
+            )
+            self.assertEqual(replay.status_code, 200)
+            self.assertTrue(replay.json()["replayed"])
+            self.assertEqual(provider.calls, 1)
+
+            conflict_payload = dict(payload, prompt="Different prompt")
+            conflict = self.client.post(
+                f"/conversations/{conversation['id']}/messages",
+                headers=headers,
+                json=conflict_payload,
+            )
+            self.assertEqual(conflict.status_code, 409)
+
+            changed_scope = dict(
+                payload,
+                request_id="ff953e43-21a0-405a-8c5e-a810d34a6e0d",
+                project_name="Chat project B",
+                prompt="Try another project",
+            )
+            scope_conflict = self.client.post(
+                f"/conversations/{conversation['id']}/messages",
+                headers=headers,
+                json=changed_scope,
+            )
+            self.assertEqual(scope_conflict.status_code, 409)
+
+        page = self.client.get(
+            f"/conversations/{conversation['id']}/messages",
+            headers=headers,
+        )
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(
+            [item["role"] for item in page.json()["items"]],
+            ["user", "assistant"],
+        )
+
+    def test_chat_stream_emits_deltas_then_persisted_turn_and_requires_auth(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        conversation = self.client.post(
+            "/conversations", headers=headers, json={"title": "Streaming"}
+        ).json()
+        url = f"/conversations/{conversation['id']}/messages/stream"
+        payload = {
+            "prompt": "Stream this response",
+            "request_id": "a36b0082-dcb2-4bf4-9760-8ba8c7c9e08d",
+            "preferred_provider": "gemini",
+            "preferred_model": "mock-gemini",
+        }
+
+        denied = self.client.post(url, json=payload)
+        self.assertEqual(denied.status_code, 401)
+
+        class FakeProvider:
+            def stream_chat(self, messages, model):
+                yield "Hello "
+                yield "from "
+                yield "RHM"
+
+        class FakeRouter:
+            def fallback_routes(self, request):
+                return [SimpleNamespace(
+                    provider="gemini",
+                    model="mock-gemini",
+                    reason="test provider",
+                )]
+
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=FakeProvider()
+        ):
+            response = self.client.post(url, headers=headers, json=payload)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+        self.assertEqual(response.text.count("event: delta"), 3)
+        self.assertIn("event: done", response.text)
+        self.assertIn('"content":"Hello from RHM"', response.text)
+        self.assertIn('"replayed":false', response.text)
+
+        history = self.client.get(
+            f"/conversations/{conversation['id']}/messages",
+            headers=headers,
+        )
+        self.assertEqual(
+            [item["role"] for item in history.json()["items"]],
+            ["user", "assistant"],
+        )
+
+    def test_embedded_provider_catalog_is_cloud_only_and_credentials_are_not_returned(self):
+        providers = self.app.state.core_store.list_providers()
+        self.assertEqual(
+            {item["provider"] for item in providers},
+            {"gemini", "deepseek", "openai"},
+        )
+        store = self.app.state.core_store
+        with self.assertRaises(ValueError):
+            store.configure_cloud_providers({"ollama": "not-allowed"})
+        with self.assertRaises(ValueError):
+            store.configure_cloud_providers({"openai": "short"})
+        configured = store.configure_cloud_providers({"openai": "test-key-value-123"})
+        self.assertEqual(configured, {"openai": True})
+        cleared = store.configure_cloud_providers({"openai": ""})
+        self.assertEqual(cleared, {"openai": False})
+
+
+    def test_cloud_credential_bridge_requires_running_server_and_never_returns_keys(self):
+        original = _RUNTIME.store
+        _RUNTIME.store = self.app.state.core_store
+        secret = "test-openai-key-123"
+        try:
+            result = configure_cloud_providers_json(
+                __import__("json").dumps({"openai": secret})
+            )
+            self.assertEqual(__import__("json").loads(result), {"openai": True})
+            self.assertNotIn(secret, result)
+            with self.assertRaises(ValueError):
+                configure_cloud_providers_json('{"ollama":"no"}')
+            with self.assertRaises(ValueError):
+                configure_cloud_providers_json("not-json")
+        finally:
+            self.app.state.core_store.configure_cloud_providers({
+                "gemini": "",
+                "deepseek": "",
+                "openai": "",
+            })
+            _RUNTIME.store = original
+
+    def test_embedded_server_stop_closes_store_even_after_worker_exited(self):
+        class FakeStore:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        server = _EmbeddedServer()
+        fake_store = FakeStore()
+        server.store = fake_store
+        server.server = None
+        server.thread = None
+        status = server.stop()
+        self.assertEqual(status["status"], "stopped")
+        self.assertTrue(fake_store.closed)
+        self.assertIsNone(server.store)
+
+
+    def test_embedded_server_restart_closes_store_left_by_dead_worker(self):
+        class FakeStore:
+            schema_revision = "0005_conversation_project_scope"
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        class FakeServer:
+            started = True
+            servers = []
+
+        class FakeThread:
+            def __init__(self, *args, **kwargs):
+                self.started = False
+
+            def start(self):
+                self.started = True
+
+            def is_alive(self):
+                return self.started
+
+        previous_store = FakeStore()
+        replacement_store = FakeStore()
+        replacement_store.closed = False
+        server = _EmbeddedServer()
+        server.store = previous_store
+        server.thread = None
+        server.server = None
+
+        fake_app = SimpleNamespace(
+            state=SimpleNamespace(core_store=replacement_store)
+        )
+        with patch("rhm_android_server.create_app", return_value=fake_app), patch(
+            "rhm_android_server.uvicorn.Config"
+        ), patch(
+            "rhm_android_server.uvicorn.Server", return_value=FakeServer()
+        ), patch(
+            "rhm_android_server.threading.Thread", FakeThread
+        ):
+            status = server.start(
+                "unused.sqlite",
+                TOKEN,
+                self.migrations_path,
+                port=8765,
+            )
+
+        self.assertTrue(previous_store.closed)
+        self.assertIs(server.store, replacement_store)
+        self.assertEqual(status["status"], "running")
+        self.assertFalse(replacement_store.closed)
+
+
+    def test_unexpected_server_worker_exit_closes_store_and_detaches_runtime(self):
+        import threading
+
+        class FakeStore:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        class FakeServer:
+            def run(self):
+                raise RuntimeError("private provider diagnostic must not escape")
+
+        store = FakeStore()
+        fake_server = FakeServer()
+        runtime = _EmbeddedServer()
+        runtime.store = store
+        runtime.server = fake_server
+        runtime.thread = threading.current_thread()
+
+        runtime._run(fake_server)
+
+        self.assertTrue(store.closed)
+        self.assertIsNone(runtime.store)
+        self.assertIsNone(runtime.server)
+        self.assertIsNone(runtime.thread)
+        self.assertEqual(runtime.failure_code, "RuntimeError")
+
+    def test_non_loopback_peer_is_denied(self):
+        remote_client = TestClient(
+            self.app,
+            base_url="http://127.0.0.1",
+            client=("10.0.0.9", 43122),
+        )
+        try:
+            response = remote_client.get("/health")
+            self.assertEqual(response.status_code, 403)
+        finally:
+            remote_client.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

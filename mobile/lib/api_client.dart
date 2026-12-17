@@ -96,7 +96,7 @@ class RhmApiClient {
       rethrow;
     } on http.ClientException {
       throw const RhmApiException(
-        'تعذر الوصول إلى خادم RHM. تحقق من تشغيل Backend على 127.0.0.1:8000.',
+        'تعذر الوصول إلى خادم RHM المحلي. تحقق من أن الخادم يعمل داخل التطبيق.',
       );
     }
   }

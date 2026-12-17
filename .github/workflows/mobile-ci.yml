@@ -26,7 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: rhm-mobile-ci-${{ github.ref }}
+  # Push and pull_request for the same feature branch share one expensive ARM64 wheel build.
+  group: rhm-mobile-ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -42,6 +43,50 @@ jobs:
         with:
           channel: stable
           cache: true
+
+      - name: Set up Python for Chaquopy
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Verify Chaquopy build Python
+        run: |
+          python --version
+          python3.13 --version
+
+      - name: Verify vendored Core Android source slice
+        run: bash ./scripts/prepare_android_core_source.sh
+
+      - name: Install host Python integration-test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check \
+            "fastapi==0.162.0" \
+            "uvicorn==0.54.0" \
+            "sqlalchemy==2.1.8" \
+            "alembic==1.20.1" \
+            "pydantic==2.14.2" \
+            "pydantic-settings==2.16.2" \
+            "python-dotenv==1.2.4" \
+            "httpx==0.28.1"
+
+      - name: Test local FastAPI and Core SQLite slice
+        env:
+          PYTHONPATH: ${{ github.workspace }}/mobile/android/python
+        run: python -m unittest discover -s mobile/android/python-tests -v
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Android pydantic-core wheel
+        run: bash ./scripts/build_android_pydantic_core_wheel.sh
+
+      - name: Upload Android Python wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: rhm-pydantic-core-android-arm64
+          path: mobile/android/python-wheels/*.whl
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Prepare generated Android host
         run: bash ./scripts/prepare_android_project.sh

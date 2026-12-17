@@ -8,3 +8,22 @@ bool shouldShowMoreServerModules({
 }) {
   return hasApiClient && connectionReady;
 }
+
+/// Whether a navigation destination is implemented by the embedded Android
+/// service slice. Other destinations remain available to the full RHM server.
+bool isModuleAvailableInRuntime(
+  String module, {
+  required bool embeddedAndroidRuntime,
+}) {
+  if (!embeddedAndroidRuntime) return true;
+  const embeddedModules = <String>{
+    'projects',
+    'tasks',
+    'memories',
+    'voice',
+    'audio-library',
+    'settings',
+    'android-runtime',
+  };
+  return embeddedModules.contains(module);
+}

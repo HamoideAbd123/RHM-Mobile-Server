@@ -33,10 +33,10 @@ void main() {
         'processUptimeMs': 1200,
         'hostStatus': 'initialized',
         'coreIntegrated': false,
-        'storageIntegrated': false,
+        'storageIntegrated': true,
         'agentsIntegrated': false,
         'mcpIntegrated': false,
-        'pythonRuntimePackaged': false,
+        'pythonRuntimePackaged': true,
         'runtimeServiceCount': 0,
         'runtimeServices': <Map<String, Object?>>[],
       };
@@ -45,8 +45,9 @@ void main() {
     final info = await RhmNativeRuntimeBridge().getRuntimeInfo();
     expect(info.protocolVersion, 1);
     expect(info.sdkInt, 29);
-    expect(info.coreIntegrated, isFalse);
-    expect(info.pythonRuntimePackaged, isFalse);
+    expect(info.coreIntegrated, isFalse); // The full Core domain set is not yet ported.
+    expect(info.storageIntegrated, isTrue);
+    expect(info.pythonRuntimePackaged, isTrue);
     expect(info.runtimeServiceCount, 0);
   });
 }

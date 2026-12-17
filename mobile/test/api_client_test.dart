@@ -407,4 +407,134 @@ void main() {
     client.close();
   });
 
+
+  test('streams a conversation turn with bearer auth and request idempotency', () async {
+    const conversationId = '11111111-1111-4111-8111-111111111111';
+    const requestId = '22222222-2222-4222-8222-222222222222';
+    final chunks = <String>[];
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8765',
+      token: token,
+      httpClient: MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(
+          request.url.toString(),
+          'http://127.0.0.1:8765/conversations/$conversationId/messages/stream',
+        );
+        expect(request.headers['authorization'], 'Bearer $token');
+        expect(request.headers['accept'], 'text/event-stream');
+        expect(request.followRedirects, isFalse);
+        expect(request.maxRedirects, 0);
+        expect(jsonDecode(request.body), {
+          'prompt': 'اختبر تدفق المحادثة',
+          'request_id': requestId,
+          'project_name': 'RHM',
+          'preferred_provider': 'openai',
+          'preferred_model': 'gpt-test',
+          'allow_cloud_fallback': false,
+        });
+        return http.Response(
+          [
+            'event: delta',
+            'data: {"delta":"أهلًا "}',
+            '',
+            'event: delta',
+            'data: {"delta":"بك"}',
+            '',
+            'event: done',
+            'data: {"user_message":{"id":"u-1","conversation_id":"$conversationId","role":"user","content":"اختبر تدفق المحادثة"},"assistant_message":{"id":"a-1","conversation_id":"$conversationId","role":"assistant","content":"أهلًا بك","provider":"openai","model":"gpt-test"},"replayed":false}',
+            '',
+          ].join('\n'),
+          200,
+          headers: {'content-type': 'text/event-stream; charset=utf-8'},
+        );
+      }),
+    );
+
+    final turn = await client.sendConversationMessageStream(
+      conversationId,
+      'اختبر تدفق المحادثة',
+      requestId: requestId,
+      projectName: 'RHM',
+      preferredProvider: 'openai',
+      preferredModel: 'gpt-test',
+      onDelta: chunks.add,
+    );
+
+    expect(chunks, ['أهلًا ', 'بك']);
+    expect(turn.userMessage.content, 'اختبر تدفق المحادثة');
+    expect(turn.assistantMessage.content, 'أهلًا بك');
+    expect(turn.assistantMessage.provider, 'openai');
+    expect(turn.assistantMessage.model, 'gpt-test');
+    expect(turn.replayed, isFalse);
+    client.close();
+  });
+
+  test('surfaces safe streaming provider errors without exposing credentials', () async {
+    const privateKey = 'private-provider-key-should-not-appear';
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8765',
+      token: token,
+      httpClient: MockClient((request) async {
+        expect(request.url.path, endsWith('/messages/stream'));
+        return http.Response(
+          'event: error\ndata: {"detail":"No configured cloud AI provider is available."}\n\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      }),
+    );
+
+    await expectLater(
+      client.sendConversationMessageStream(
+        '11111111-1111-4111-8111-111111111111',
+        'مرحبا',
+        requestId: '33333333-3333-4333-8333-333333333333',
+      ),
+      throwsA(
+        isA<RhmApiException>()
+            .having(
+              (error) => error.message,
+              'message',
+              contains('No configured cloud AI provider'),
+            )
+            .having(
+              (error) => error.message,
+              'message',
+              isNot(contains(privateKey)),
+            ),
+      ),
+    );
+    client.close();
+  });
+
+  test('rejects an incomplete SSE stream that has no persisted completion event', () async {
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8765',
+      token: token,
+      httpClient: MockClient((_) async => http.Response(
+            'event: delta\ndata: {"delta":"partial"}\n\n',
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          )),
+    );
+
+    await expectLater(
+      client.sendConversationMessageStream(
+        '11111111-1111-4111-8111-111111111111',
+        'مرحبا',
+        requestId: '44444444-4444-4444-8444-444444444444',
+      ),
+      throwsA(
+        isA<RhmApiException>().having(
+          (error) => error.message,
+          'message',
+          contains('انقطع تدفق RHM'),
+        ),
+      ),
+    );
+    client.close();
+  });
+
+
 }

@@ -21,3 +21,6 @@ Thumbs.db
 key.properties
 .env
 .env.*
+
+# Generated Android-only Python wheels (built in CI)
+mobile/android/python-wheels/

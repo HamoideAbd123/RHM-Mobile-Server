@@ -7,8 +7,8 @@ import android.os.SystemClock
 /**
  * Versioned Flutter <-> Android contract for the native RHM runtime host.
  *
- * This first milestone intentionally reports host capability only. It does not
- * claim that Core services, storage, agents, or MCP have been ported to Kotlin.
+ * Core services run in the embedded Python process. Android owns lifecycle and
+ * secure platform integration; the full Core agent and MCP domains remain pending.
  */
 internal object RhmNativeRuntimeBridge {
     const val CHANNEL = "com.rhm.rhm_mobile/native_runtime"
@@ -25,10 +25,10 @@ internal object RhmNativeRuntimeBridge {
         "processUptimeMs" to SystemClock.elapsedRealtime(),
         "hostStatus" to "initialized",
         "coreIntegrated" to false,
-        "storageIntegrated" to false,
+        "storageIntegrated" to true,
         "agentsIntegrated" to false,
         "mcpIntegrated" to false,
-        "pythonRuntimePackaged" to false,
+        "pythonRuntimePackaged" to true,
         "runtimeServiceCount" to RhmManagedRuntimeServices.registry.snapshot().size,
         "runtimeServices" to RhmManagedRuntimeServices.registry.snapshot().map { it.toChannelMap() }
     )

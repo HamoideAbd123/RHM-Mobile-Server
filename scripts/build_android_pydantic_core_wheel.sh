@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+PYTHON="${PYTHON:-python3.13}"
+WHEEL_DIR="${REPO_ROOT}/mobile/android/python-wheels"
+TEMP_DIR="$(mktemp -d)"
+trap 'rm -rf "${TEMP_DIR}"' EXIT
+
+command -v "${PYTHON}" >/dev/null 2>&1 || {
+  echo "Python 3.13 is required to build the Android pydantic-core wheel." >&2
+  exit 1
+}
+command -v rustc >/dev/null 2>&1 || {
+  echo "Rust compiler is required by pydantic-core's maturin build." >&2
+  exit 1
+}
+command -v java >/dev/null 2>&1 || {
+  echo "Java is required by cibuildwheel's Android build environment." >&2
+  exit 1
+}
+command -v curl >/dev/null 2>&1 || {
+  echo "curl is required by cibuildwheel's Android build environment." >&2
+  exit 1
+}
+
+"${PYTHON}" --version
+rustc --version
+
+# Pin the source archive and verify its published SHA-256 before compiling it.
+SDIST_DIR="${TEMP_DIR}/sdist"
+mkdir -p "${SDIST_DIR}"
+"${PYTHON}" -m pip download \
+  --disable-pip-version-check \
+  --no-deps \
+  --no-binary=:all: \
+  --dest "${SDIST_DIR}" \
+  "pydantic-core==2.50.2"
+
+SDIST="${SDIST_DIR}/pydantic_core-2.50.2.tar.gz"
+test -f "${SDIST}"
+echo "1b0e8dc3932cf4e9ed5727570325cacc716b9409ffc794a221c0ccc72e8eb775  ${SDIST}" | sha256sum --check -
+
+# cibuildwheel uses the official Chaquopy Android Python build environment.
+# The resulting wheel is for CPython 3.13 / Android API 24 / arm64-v8a.
+"${PYTHON}" -m pip install --disable-pip-version-check "cibuildwheel==4.3.1"
+
+mkdir -p "${WHEEL_DIR}"
+rm -f "${WHEEL_DIR}"/pydantic_core-2.50.2-*.whl
+
+tar -xzf "${SDIST}" -C "${TEMP_DIR}"
+SOURCE_DIR="${TEMP_DIR}/pydantic_core-2.50.2"
+test -f "${SOURCE_DIR}/pyproject.toml"
+
+(
+  cd "${SOURCE_DIR}"
+  CIBW_ARCHS_ANDROID="arm64_v8a" \
+  CIBW_BUILD="cp313-android_arm64_v8a" \
+  CIBW_BUILD_FRONTEND="build" \
+  CIBW_BUILD_VERBOSITY_ANDROID="1" \
+  CIBW_XBUILD_TOOLS="cargo rustc rustup" \
+  ANDROID_API_LEVEL="24" \
+    "${PYTHON}" -m cibuildwheel \
+      --platform android \
+      --output-dir "${WHEEL_DIR}" \
+      .
+)
+
+shopt -s nullglob
+WHEELS=("${WHEEL_DIR}"/pydantic_core-2.50.2-cp313-cp313-android_24_arm64_v8a.whl)
+if [[ ${#WHEELS[@]} -ne 1 ]]; then
+  echo "Expected exactly one CPython 3.13 Android ARM64 pydantic-core wheel in ${WHEEL_DIR}." >&2
+  ls -la "${WHEEL_DIR}" >&2
+  exit 1
+fi
+
+"${PYTHON}" -m zipfile -t "${WHEELS[0]}"
+sha256sum "${WHEELS[0]}"
+echo "Built Android wheel: ${WHEELS[0]}"

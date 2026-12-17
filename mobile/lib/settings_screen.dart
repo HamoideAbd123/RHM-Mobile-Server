@@ -25,6 +25,7 @@ class RhmSettingsScreen extends StatelessWidget {
     required this.onOfflineRecognitionChanged,
     required this.onThemeModeChanged,
     this.onRefreshProviders,
+    required this.onConfigureCloudProviders,
   });
 
   final String serverUrl;
@@ -41,6 +42,7 @@ class RhmSettingsScreen extends StatelessWidget {
   final VoidCallback onOpenAudioLibrary;
   final VoidCallback onCheckAppUpdates;
   final VoidCallback? onRefreshProviders;
+  final VoidCallback onConfigureCloudProviders;
   final ValueChanged<String?> onProviderChanged;
   final ValueChanged<String?> onModelChanged;
   final ValueChanged<String> onLocaleChanged;
@@ -161,6 +163,15 @@ class RhmSettingsScreen extends StatelessWidget {
                     onChanged: connectionReady ? onProviderChanged : null,
                   ),
                   const SizedBox(height: 12),
+
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: onConfigureCloudProviders,
+                      icon: const Icon(Icons.key_outlined),
+                      label: const Text('إدارة مفاتيح المزوّدين السحابيين'),
+                    ),
+                  ),
                   DropdownButtonFormField<String>(
                     initialValue: models.contains(preferredModel) ? preferredModel : null,
                     isExpanded: true,
