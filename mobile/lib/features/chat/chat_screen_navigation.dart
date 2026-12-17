@@ -36,7 +36,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
             onOpenVoiceDiagnostics: () => _openWorkspace('voice'),
             onOpenAudioLibrary: () => _openWorkspace('audio-library'),
             onCheckAppUpdates: () => _checkForUpdates(),
-            onRefreshProviders: _connectionReady ? _loadProviders : null,
+            onRefreshProviders: _connectionReady ? _refreshProvidersForSettings : null,
             onConfigureCloudProviders: _showCloudProviderCredentials,
             testingProvider: _testingProvider,
             onTestProvider: _testSelectedProvider,
