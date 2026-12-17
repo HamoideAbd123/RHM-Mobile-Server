@@ -413,15 +413,36 @@ extension _ChatScreenConnection on _ChatScreenState {
         else
           profile,
     ];
+    RhmProviderInfo discovered;
     try {
       await RhmEmbeddedPythonProbe.configureDynamicProviders(nextRuntime);
-      final discovered = await _validateConfiguredProvider(providerId);
-      try {
-        await _ChatScreenState._storage.write(key: storageKey, value: value);
-      } catch (_) {
-        await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
-        rethrow;
+      discovered = await _validateConfiguredProvider(providerId);
+    } catch (error) {
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+      if (mounted) {
+        final message = error is RhmApiException
+            ? error.message
+            : 'فشل التحقق من المفتاح الجديد. احتُفظ بالمفتاح السابق.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
       }
+      return;
+    }
+
+    try {
+      await _ChatScreenState._storage.write(key: storageKey, value: value);
+    } catch (_) {
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر حفظ المفتاح الجديد. احتُفظ بالمفتاح السابق.')),
+        );
+      }
+      return;
+    }
+
+    try {
       await _loadProviders();
       if (_preferredProvider == providerId &&
           !discovered.models.contains(_preferredModel)) {
@@ -433,14 +454,10 @@ extension _ChatScreenConnection on _ChatScreenState {
           const SnackBar(content: Text('تم التحقق من المفتاح الجديد وحفظه.')),
         );
       }
-    } catch (error) {
-      await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+    } catch (_) {
       if (mounted) {
-        final message = error is RhmApiException
-            ? error.message
-            : 'فشل تدوير المفتاح. احتُفظ بالمفتاح السابق.';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message)),
+          const SnackBar(content: Text('حُفظ المفتاح الجديد، لكن تعذر تحديث قائمة المزوّدين.')),
         );
       }
     }
