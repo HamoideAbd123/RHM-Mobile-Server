@@ -106,6 +106,60 @@ void main() {
     expect(configured.toString(), isNot(contains(key)));
   });
 
+  test('exports an encrypted database backup through the private bridge', () async {
+    const passphrase = 'correct horse battery staple';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'exportDatabaseBackup');
+      expect(call.arguments, {'passphrase': passphrase});
+      return <String, Object?>{
+        'fileName': 'rhm-backup-20261217.rhmbak',
+        'location': 'content://downloads/rhm-backup',
+        'encryptedSize': 1200,
+        'databaseSize': 800,
+        'sha256': 'a' * 64,
+        'schemaRevision': '0005_conversation_project_scope',
+        'wasRunning': true,
+      };
+    });
+
+    final result =
+        await RhmEmbeddedPythonProbe.exportDatabaseBackup(passphrase);
+
+    expect(result['fileName'], 'rhm-backup-20261217.rhmbak');
+    expect(result['schemaRevision'], '0005_conversation_project_scope');
+    expect(result.containsKey('token'), isFalse);
+  });
+
+  test('restores an encrypted backup using its app-private cached path', () async {
+    const sourcePath = '/data/user/0/com.rhm.rhm_mobile/cache/restore.rhmbak';
+    const passphrase = 'correct horse battery staple';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'restoreDatabaseBackup');
+      expect(call.arguments, {
+        'sourcePath': sourcePath,
+        'passphrase': passphrase,
+      });
+      return <String, Object?>{
+        'restored': true,
+        'schemaRevision': '0005_conversation_project_scope',
+        'sha256': 'b' * 64,
+        'recoveryCopyCreated': true,
+        'wasRunning': true,
+      };
+    });
+
+    final result = await RhmEmbeddedPythonProbe.restoreDatabaseBackup(
+      sourcePath: sourcePath,
+      passphrase: passphrase,
+    );
+
+    expect(result['restored'], isTrue);
+    expect(result['recoveryCopyCreated'], isTrue);
+    expect(result.containsKey('token'), isFalse);
+  });
+
   test('stops embedded FastAPI through the dedicated method channel', () async {
     var called = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
