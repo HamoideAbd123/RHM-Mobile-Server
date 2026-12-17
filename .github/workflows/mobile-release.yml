@@ -28,11 +28,11 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          if [[ ! "${TAG}" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Release tags must use vMAJOR.MINOR.PATCH (for example v0.1.14)." >&2
             exit 1
           fi
-          APP_VERSION="$(sed -n 's/^version: *\\([^+ ]*\\).*/\\1/p' mobile/pubspec.yaml)"
+          APP_VERSION="$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' mobile/pubspec.yaml)"
           if [[ "v${APP_VERSION}" != "${TAG}" ]]; then
             echo "Tag ${TAG} does not match mobile/pubspec.yaml version ${APP_VERSION}." >&2
             exit 1
