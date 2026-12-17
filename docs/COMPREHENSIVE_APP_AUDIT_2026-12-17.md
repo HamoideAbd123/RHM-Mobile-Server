@@ -1,0 +1,61 @@
+# RHM Android — comprehensive application audit (2026-12-17)
+
+## Baseline and scope
+
+This audit reflects `main` at `60220bf99bf23b5b03d888ee6f057dac57c16e84` (application version `0.1.14+15`, Core source pin `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`). It considers the Flutter UI/API client, embedded FastAPI routes, SQLite/Core adapter, provider lifecycle, update flow, CI and release state. It does not modify the separate RHM Core repository or the production database.
+
+## Findings
+
+### API parity defects proposed for repair in PR #21
+
+| Severity | Finding | Proposed repair |
+|---|---|---|
+| High | The Projects detail screen calls `GET /projects/{name}/context`, but current main lacks the matching FastAPI route. Opening project details therefore fails at the API boundary. | Add authenticated unversioned and `/api/v1` routes backed by the pinned Core `compile_project_context` function. |
+| High | The Tasks UI sends `PATCH /tasks/{id}` to change status/priority, but current main lacks the corresponding route. | Add a strict Pydantic patch contract, SQLite update adapter and a Core `task.updated` audit event. |
+| Medium | Provider rename/key-rotation/removal dialogs contain three `BuildContext`-after-async analyzer findings. | Check `mounted` after metadata reads and before opening dialogs. |
+
+PR #21 contains tests for project context aggregation, authorization, unknown projects, task field updates, audit records, invalid/empty patches and missing tasks. Its final CI must pass before the changes are treated as verified or merged.
+
+## Confirmed implemented functionality
+
+- Embedded Kotlin/Chaquopy host and loopback-only FastAPI/Uvicorn.
+- App-private SQLite and pinned Core Projects/Tasks, Memory and Conversations/ChatService slices.
+- SSE chat and request idempotency.
+- Gemini, DeepSeek, OpenAI and dynamic custom OpenAI-compatible provider onboarding.
+- Provider key storage through Android secure storage and the private MethodChannel.
+- Dedicated app Updates screen, automatic-check preference, release discovery/download and SHA-256 verification.
+- Signed production release workflow requiring persistent GitHub Actions signing secrets.
+
+## Confirmed limitations
+
+| Area | Verified state | Required follow-up |
+|---|---|---|
+| Agent, Audit, Devices, Notifications, MCP and server updates | Not ported into the embedded FastAPI slice; navigation guard hides them in embedded mode. | Port only with Core services, SQLite-compatible persistence/migrations, authorization, client contracts and tests. |
+| Dynamic provider URL safety | DNS answers are validated, and redirects are restricted, but resolved IPs are not pinned into the HTTP transport. | Address DNS-rebinding time-of-check/time-of-use or complete a documented security review before production use of untrusted endpoints. |
+| Stable Android release | The repository release list contains a draft prerelease without APK/checksum assets. | Configure signing Actions secrets and publish a stable release with the exact expected assets. |
+| Physical device | CI does not prove device startup, storage durability, notifications or installer behavior. | Test on the target Huawei/Android 10 phone and other supported Android versions. |
+| SQLite backup/restore | No user-facing encrypted backup/restore acceptance path was verified. | Design and test export/import or another reliable recovery path. |
+| Live cloud chat | CI uses mocks and does not exercise user-owned credentials, quota or billing. | Test real provider success/failure, cancellation, reconnect and safe credential handling. |
+
+## Architecture/security invariants
+
+- FastAPI remains bound to `127.0.0.1:8765`; application routes require a process-local Bearer token.
+- SQLite is app-private; foreign keys, WAL, a five-second busy timeout and NORMAL synchronous policy are enabled.
+- Core source pin stays unchanged; the separate Core repo is not modified.
+- Provider keys never enter SQLite, API responses, logs or source control.
+- SQLite concurrency uses explicit per-conversation serialization; do not assume PostgreSQL row locks.
+- Debug and production package IDs/signatures differ; package identity and signing key must remain stable for production upgrades.
+- Android package installation still requires user approval.
+
+## Acceptance checklist
+
+- [ ] PR #21 is reviewed and merged only after CI passes on the exact head.
+- [ ] Project context and task update pass on a real phone.
+- [ ] Memory CRUD/search, conversation CRUD/history and streamed chat pass on the phone.
+- [ ] Cold start, runtime restart and process death preserve expected SQLite data.
+- [ ] Real cloud provider credential, quota, network, cancellation and reconnect tests pass without exposing secrets.
+- [ ] Dynamic provider endpoint DNS-rebinding risk is closed or formally reviewed.
+- [ ] A stable signed release is published and the updater verifies assets and SHA-256.
+- [ ] Production signed update installs with data preserved.
+- [ ] Backup/restore behavior and data-loss expectations are documented and tested.
+- [ ] Unsupported full-server modules remain unavailable in embedded Android mode.
