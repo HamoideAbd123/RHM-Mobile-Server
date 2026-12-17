@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -844,9 +845,15 @@ class AndroidServerTests(unittest.TestCase):
             },
         )
 
+        self.assertTrue(journal.is_file(), f"journal was not created at {journal}")
+        expected_journal = Path(database_path).resolve().with_name(
+            f".{Path(database_path).name}.app-restore-journal.json"
+        )
+        self.assertEqual(journal.resolve(), expected_journal.resolve())
+
         recovered = recover_interrupted_application_restore(database_path, file_root)
 
-        self.assertTrue(recovered)
+        self.assertTrue(recovered, f"recovery did not find journal at {expected_journal}")
         self.assertEqual((file_root / "old-file").read_bytes(), b"previous files")
         self.assertFalse((file_root / "new-file").exists())
         self.assertFalse(journal.exists())
