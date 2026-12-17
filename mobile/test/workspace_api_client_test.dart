@@ -571,6 +571,150 @@ void main() {
     client.close();
   });
 
+  test('lists and uploads a local file with encoded name and bounded bytes', () async {
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: testToken,
+      httpClient: MockClient((request) async {
+        expect(request.headers['authorization'], 'Bearer $testToken');
+        if (request.method == 'GET') {
+          expect(request.url.path, '/files');
+          expect(request.url.queryParameters, {
+            'limit': '50',
+            'offset': '0',
+            'project_id': 'project-1',
+          });
+          return http.Response(
+            jsonEncode([
+              {
+                'file_id': 'file-1',
+                'project_id': 'project-1',
+                'name': 'بحث عربي.pdf',
+                'media_type': 'application/pdf',
+                'size_bytes': 12,
+                'sha256': 'a' * 64,
+              },
+            ]),
+            200,
+          );
+        }
+        expect(request.method, 'POST');
+        expect(request.url.path, '/files');
+        expect(request.headers['x-rhm-file-name'], Uri.encodeComponent('بحث عربي.pdf'));
+        expect(request.headers['content-type'], 'text/plain');
+        expect(request.headers['x-rhm-project-id'], 'project-1');
+        expect(request.bodyBytes, [104, 101, 108, 108, 111]);
+        return http.Response(
+          jsonEncode({
+            'file_id': 'file-2',
+            'name': 'بحث عربي.txt',
+            'media_type': 'text/plain',
+            'size_bytes': 5,
+            'sha256': 'b' * 64,
+          }),
+          200,
+        );
+      }),
+    );
+
+    final files = await client.listLocalFiles(projectId: 'project-1');
+    expect(files, hasLength(1));
+    expect(files.single['name'], 'بحث عربي.pdf');
+
+    final uploaded = await client.uploadLocalFile(
+      name: 'بحث عربي.pdf',
+      mediaType: 'text/plain',
+      bytes: [104, 101, 108, 108, 111],
+      projectId: 'project-1',
+    );
+    expect(uploaded['file_id'], 'file-2');
+    client.close();
+  });
+
+  test('downloads and deletes local files only with explicit confirmation', () async {
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: testToken,
+      httpClient: MockClient((request) async {
+        expect(request.headers['authorization'], 'Bearer $testToken');
+        if (request.method == 'GET') {
+          expect(request.url.path, '/files/file-1/content');
+          return http.Response.bytes([1, 2, 3], 200);
+        }
+        expect(request.method, 'DELETE');
+        expect(request.url.path, '/files/file-1');
+        expect(jsonDecode(request.body), {'confirm': true});
+        return http.Response('{"deleted":true}', 200);
+      }),
+    );
+
+    expect(await client.downloadLocalFile('file-1'), [1, 2, 3]);
+    await client.deleteLocalFile('file-1', confirm: true);
+    client.close();
+  });
+
+  test('creates a multi-agent task plan through the validated API', () async {
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: testToken,
+      httpClient: MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/agent-plans');
+        expect(request.headers['authorization'], 'Bearer $testToken');
+        expect(jsonDecode(request.body), {
+          'project_id': 'project-1',
+          'title': 'Research and review',
+          'tasks': [
+            {
+              'task_id': 'research',
+              'agent_id': 'agent-1',
+              'description': 'Collect local project notes.',
+              'depends_on': [],
+            },
+            {
+              'task_id': 'review',
+              'agent_id': 'agent-2',
+              'description': 'Review the collected notes.',
+              'depends_on': ['research'],
+            },
+          ],
+        });
+        return http.Response(
+          jsonEncode({
+            'plan_id': 'plan-1',
+            'title': 'Research and review',
+            'status': 'planned',
+            'execution_enabled': false,
+            'topological_order': ['research', 'review'],
+          }),
+          200,
+        );
+      }),
+    );
+
+    final plan = await client.createAgentPlan(
+      projectId: 'project-1',
+      title: 'Research and review',
+      tasks: [
+        {
+          'task_id': 'research',
+          'agent_id': 'agent-1',
+          'description': 'Collect local project notes.',
+          'depends_on': [],
+        },
+        {
+          'task_id': 'review',
+          'agent_id': 'agent-2',
+          'description': 'Review the collected notes.',
+          'depends_on': ['research'],
+        },
+      ],
+    );
+    expect(plan['plan_id'], 'plan-1');
+    expect(plan['execution_enabled'], isFalse);
+    client.close();
+  });
+
   test('edits a saved memory through the validated PATCH route', () async {
     final client = RhmApiClient(
       serverUrl: 'http://127.0.0.1:8000',
