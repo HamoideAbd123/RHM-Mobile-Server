@@ -134,10 +134,18 @@ extension _ChatScreenConnection on _ChatScreenState {
     if (provider == null) return 'لم يتعرف RHM على المزوّد المحدد.';
     switch (provider.status) {
       case 'error':
-        if (provider.configured && provider.models.isEmpty) {
-          return 'تعذر التحقق من المفتاح. راجع المفتاح والصلاحيات والرصيد.';
+        switch (provider.error) {
+          case 'authentication_or_permission':
+            return 'المفتاح غير صالح أو لا يملك صلاحية الوصول إلى نماذج الدردشة.';
+          case 'rate_limited':
+            return 'وصل المزوّد إلى حد الطلبات. انتظر قليلاً ثم أعد المحاولة.';
+          case 'provider_server_error':
+            return 'خدمة المزوّد تواجه عطلاً مؤقتاً.';
+          case 'http_error':
+            return 'رفض المزوّد الطلب. تحقق من عنوان API وإعدادات الحساب.';
+          default:
+            return 'تعذر التحقق من المفتاح أو جلب قائمة النماذج.';
         }
-        return 'رفض المزوّد الاتصال أو أعاد استجابة غير صالحة.';
       case 'timeout':
         return 'انتهت مهلة الاتصال بالمزوّد. تحقق من الإنترنت ثم أعد المحاولة.';
       case 'unavailable':
