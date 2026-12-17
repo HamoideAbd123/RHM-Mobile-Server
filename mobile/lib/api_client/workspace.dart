@@ -325,6 +325,89 @@ extension RhmWorkspaceApi on RhmApiClient {
     return data.map(RhmAuditEvent.fromJson).toList();
   }
 
+  Future<List<Map<String, dynamic>>> listLocalFiles({
+    String? projectId,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final query = <String, String>{
+      'limit': '$limit',
+      'offset': '$offset',
+      if (projectId != null && projectId.isNotEmpty) 'project_id': projectId,
+    };
+    final response = await _send(
+      http.Request('GET', _endpoint('files').replace(queryParameters: query)),
+    );
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تحميل الملفات (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! List) throw const RhmApiException('استجابة الملفات غير صالحة.');
+    return data.map((item) {
+      if (item is! Map) throw const RhmApiException('بيانات ملف غير صالحة.');
+      return Map<String, dynamic>.from(item);
+    }).toList();
+  }
+
+  Future<Map<String, dynamic>> uploadLocalFile({
+    required String name,
+    required String mediaType,
+    required List<int> bytes,
+    String? projectId,
+  }) async {
+    if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
+      throw const RhmApiException('حجم الملف يجب ألا يتجاوز 10 MiB.');
+    }
+    final request = http.Request('POST', _endpoint('files'))
+      ..headers['content-type'] = mediaType
+      ..headers['x-rhm-file-name'] = name
+      ..bodyBytes = bytes;
+    if (projectId != null && projectId.isNotEmpty) {
+      request.headers['x-rhm-project-id'] = projectId;
+    }
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر رفع الملف (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic> || data['file_id'] is! String) {
+      throw const RhmApiException('استجابة رفع الملف غير صالحة.');
+    }
+    return data;
+  }
+
+  Future<List<int>> downloadLocalFile(String fileId) async {
+    final response = await _send(
+      http.Request(
+        'GET',
+        _endpoint('files/${Uri.encodeComponent(fileId)}/content'),
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تنزيل الملف (HTTP ${response.statusCode}).');
+    }
+    if (response.bodyBytes.length > 10 * 1024 * 1024) {
+      throw const RhmApiException('حجم الملف المستلم يتجاوز الحد المسموح.');
+    }
+    return response.bodyBytes;
+  }
+
+  Future<void> deleteLocalFile(
+    String fileId, {
+    required bool confirm,
+  }) async {
+    final request = http.Request(
+      'DELETE',
+      _endpoint('files/${Uri.encodeComponent(fileId)}'),
+    )
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({'confirm': confirm});
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر حذف الملف (HTTP ${response.statusCode}).');
+    }
+  }
+
   Future<List<Map<String, dynamic>>> listAgentProfiles() async {
     final response = await _send(http.Request('GET', _endpoint('agents')));
     if (response.statusCode != 200) {
