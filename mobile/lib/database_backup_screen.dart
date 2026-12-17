@@ -103,7 +103,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
     if (_busy || !_validatePassphrase(confirm: false)) return;
     FilePickerResult? selection;
     try {
-      selection = await FilePicker.platform.pickFiles(
+      selection = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['rhmbak'],
         allowMultiple: false,
@@ -164,7 +164,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
     } finally {
       await _recoverRuntime();
       try {
-        await FilePicker.platform.clearTemporaryFiles();
+        await FilePicker.clearTemporaryFiles();
       } catch (_) {
         // Temporary-file cleanup is best-effort and does not change restore state.
       }
