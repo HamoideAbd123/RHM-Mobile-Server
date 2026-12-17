@@ -24,11 +24,14 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from rhm.config import settings
+from rhm.core.audit import record_event
 from rhm.core.chat import ChatService, ConversationStreamDelta, ConversationTurn
+from rhm.core.context import compile_project_context
 from rhm.core.provider_registry import discover_providers
 from rhm.core.projects import create_project, list_projects
 from rhm.core.tasks import create_task, list_tasks
 from rhm.models.conversation import Conversation, ConversationMessage
+from rhm.models.task import Task
 from rhm.core.memory import (
     add_memory as core_add_memory,
     delete_memory as core_delete_memory,
@@ -200,6 +203,72 @@ class AndroidCoreStore:
                 }
                 for item in list_tasks(db, project_name=project_name, limit=limit)
             ]
+
+    def update_task(self, task_id: uuid.UUID, changes: dict) -> dict | None:
+        """Apply a validated, audited task update in the Android SQLite store."""
+        allowed_fields = {"status", "priority", "title", "description"}
+        if not isinstance(changes, dict) or not changes or set(changes) - allowed_fields:
+            raise ValueError("Task update fields are invalid")
+
+        with self.session() as db:
+            item = db.get(Task, task_id)
+            if item is None:
+                return None
+
+            if "status" in changes:
+                status = changes["status"]
+                if status not in {"open", "in_progress", "done", "cancelled"}:
+                    raise ValueError("Task status is invalid")
+                item.status = status
+
+            if "priority" in changes:
+                priority = changes["priority"]
+                if priority not in {"low", "normal", "high", "urgent"}:
+                    raise ValueError("Task priority is invalid")
+                item.priority = priority
+
+            if "title" in changes:
+                title = changes["title"]
+                if not isinstance(title, str) or not title.strip():
+                    raise ValueError("Task title is invalid")
+                item.title = title.strip()
+
+            if "description" in changes:
+                description = changes["description"]
+                if description is not None and not isinstance(description, str):
+                    raise ValueError("Task description is invalid")
+                item.description = description.strip() if description else None
+
+            record_event(
+                db,
+                event_type="task",
+                actor="user",
+                action="task.updated",
+                entity_type="task",
+                entity_id=item.id,
+                payload={"changed_fields": sorted(changes)},
+            )
+            db.commit()
+            db.refresh(item)
+            return {
+                "id": str(item.id),
+                "project_id": str(item.project_id) if item.project_id else None,
+                "title": item.title,
+                "description": item.description,
+                "status": item.status,
+                "priority": item.priority,
+                "created_at": item.created_at.isoformat(),
+                "updated_at": item.updated_at.isoformat(),
+            }
+
+    def get_project_context(self, project_name: str, memory_limit: int = 8) -> dict:
+        """Expose the existing Core project-context compiler to the Android API."""
+        with self.session() as db:
+            return compile_project_context(
+                db,
+                project_name,
+                memory_limit=memory_limit,
+            )
 
     @staticmethod
     def _memory_dict(item) -> dict:
