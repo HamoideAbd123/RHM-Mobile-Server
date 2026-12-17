@@ -368,9 +368,26 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
             if message.startswith("Project not found"):
                 return HTTPException(status_code=404, detail="Project not found")
             if "No configured cloud AI provider" in message or "credentials" in message:
-                return HTTPException(status_code=503, detail="No configured cloud AI provider is available")
+                return HTTPException(status_code=503, detail="provider_not_configured")
             return HTTPException(status_code=422, detail="Invalid conversation message request")
-        return HTTPException(status_code=502, detail="Cloud AI provider request failed")
+        if isinstance(exc, RuntimeError):
+            message = str(exc)
+            categories = {
+                "authentication_or_permission",
+                "insufficient_balance",
+                "rate_limited",
+                "provider_server_error",
+                "network_error",
+                "timeout",
+                "invalid_response",
+                "request_error",
+                "configuration",
+                "no_route",
+            }
+            for category in categories:
+                if f"Last failure category: {category}" in message:
+                    return HTTPException(status_code=502, detail=category)
+        return HTTPException(status_code=502, detail="provider_request_failed")
 
     @app.post(
         "/conversations/{conversation_id}/messages",
