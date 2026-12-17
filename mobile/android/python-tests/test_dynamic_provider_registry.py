@@ -9,6 +9,7 @@ from rhm.core.provider_registry import (
     configure_dynamic_providers,
     discover_openai_compatible,
     get_dynamic_provider_config,
+    validate_custom_base_url,
 )
 import rhm.core.provider_registry as provider_registry_module
 from rhm.core.providers import OpenAICompatibleProvider, build_provider
@@ -136,13 +137,24 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             "rhm.core.provider_registry.socket.getaddrinfo",
             return_value=private_answers,
         ), self.assertRaises(ValueError):
-            configure_dynamic_providers([PROFILE])
+            validate_custom_base_url(PROFILE["base_url"])
 
         with patch(
             "rhm.core.provider_registry.socket.getaddrinfo",
             side_effect=socket.gaierror("name resolution failed"),
         ), self.assertRaises(ValueError):
-            configure_dynamic_providers([PROFILE])
+            validate_custom_base_url(PROFILE["base_url"])
+
+        # An offline DNS lookup is a provider-discovery failure, not a reason
+        # to stop the embedded FastAPI runtime from starting.
+        configure_dynamic_providers([PROFILE])
+        with patch(
+            "rhm.core.provider_registry.socket.getaddrinfo",
+            side_effect=socket.gaierror("offline"),
+        ):
+            status = discover_openai_compatible("custom_acme")
+        self.assertEqual(status.status, "error")
+        self.assertEqual(status.error, "invalid_configuration")
 
     def test_dynamic_provider_catalog_is_cached_for_the_short_ttl(self):
         configure_dynamic_providers([PROFILE])
