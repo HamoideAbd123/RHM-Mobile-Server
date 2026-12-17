@@ -1,6 +1,6 @@
 # RHM Android architecture
 
-**Status:** current implementation direction for `feature/android-python-dependency-poc-v2`. Draft PR [#16](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/16) is not merged. This document supersedes the historical Termux-managed topology in older records.
+**Status:** embedded Android runtime baseline on `main` as of 2026-12-17 (baseline commit `a106e00214637679513cb92e20108f78d2d82e39`). Follow-up provider onboarding and update diagnostics remain in Draft PRs [#17](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/17) and [#19](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/19). This document describes the standalone embedded app, not historical Termux deployment.
 
 ## 1. Application boundary
 
@@ -8,7 +8,7 @@ RHM Mobile is a single Flutter Android application. The app hosts its local appl
 
 | Layer | Responsibility |
 |---|---|
-| Flutter | Chat UI, conversations, projects, tasks, Memory, settings and provider-key entry |
+| Flutter | Chat UI, conversations, projects, tasks, Memory, voice, settings, provider-key entry and app-update UI baseline |
 | Kotlin | Android process integration, Chaquopy startup, private MethodChannel, bearer-token lifecycle |
 | Python / Chaquopy | Embedded FastAPI/Uvicorn runtime and pinned RHM Core services |
 | SQLite | Persistent app-private local database |
@@ -71,7 +71,7 @@ The synchronous Core stream is consumed on a dedicated worker so a SQLAlchemy Se
 
 ## 5. Cloud provider credentials
 
-Supported providers are Gemini, DeepSeek and OpenAI. Ollama and local-model discovery are excluded from Android.
+Current `main` supports Gemini, DeepSeek and OpenAI. Custom OpenAI-compatible provider onboarding is proposed in Draft PR #17 and is not yet part of `main`. Ollama and local-model discovery are excluded from Android.
 
 The key flow is:
 1. The user enters a provider key in the Flutter settings UI.
