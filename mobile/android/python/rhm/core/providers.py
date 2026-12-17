@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from rhm.config import settings
+from rhm.core.provider_registry import get_dynamic_provider_config
 
 
 @dataclass(frozen=True)
@@ -362,6 +363,14 @@ def build_provider(provider: str) -> LLMProvider:
             "openai",
             settings.openai_api_key,
             settings.openai_base_url or "https://api.openai.com/v1",
+        )
+
+    dynamic = get_dynamic_provider_config(provider)
+    if dynamic is not None:
+        return OpenAICompatibleProvider(
+            provider,
+            dynamic["api_key"],
+            dynamic["base_url"],
         )
 
     raise ValueError(f"Provider is not supported yet: {provider}")
