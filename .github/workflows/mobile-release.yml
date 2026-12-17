@@ -156,13 +156,12 @@ jobs:
           cat app-release.apk.sha256
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: RHM ${{ github.ref_name }}
-          generate_release_notes: true
-          draft: false
-          prerelease: false
-          files: |
-            dist/app-release.apk
-            dist/app-release.apk.sha256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/app-release.apk \
+            dist/app-release.apk.sha256 \
+            --title "RHM ${GITHUB_REF_NAME}" \
+            --generate-notes \
+            --verify-tag
