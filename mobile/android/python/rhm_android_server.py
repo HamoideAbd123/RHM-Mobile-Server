@@ -150,7 +150,7 @@ def restore_database_snapshot(
     snapshot_path: str | os.PathLike[str],
     database_path: str | os.PathLike[str],
 ) -> str:
-    """Validate a SQLite backup then atomically replace the stopped app database."""
+    """Validate a snapshot, preserve a consistent rollback copy, then replace SQLite."""
     source_path = __import__("pathlib").Path(snapshot_path).expanduser().resolve()
     database = __import__("pathlib").Path(database_path).expanduser().resolve()
     metadata = _inspect_database_snapshot(source_path)
@@ -160,6 +160,9 @@ def restore_database_snapshot(
     )
     previous_path = database.with_name(
         f"{database.name}.pre-restore-{uuid.uuid4().hex[:12]}"
+    )
+    rollback_path = database.with_name(
+        f".{database.name}.{uuid.uuid4().hex}.rollback"
     )
 
     try:
@@ -174,42 +177,56 @@ def restore_database_snapshot(
         os.chmod(temporary_path, 0o600)
         _inspect_database_snapshot(temporary_path)
 
+        recovery_copy_created = False
+        if database.exists():
+            # Use SQLite's backup API so a still-present WAL is included in the
+            # recovery snapshot. Never make a raw copy of only the main DB file.
+            original = sqlite3.connect(str(database), timeout=5)
+            recovery = None
+            try:
+                checkpoint = original.execute("PRAGMA wal_checkpoint(FULL)").fetchone()
+                if checkpoint and int(checkpoint[0]) != 0:
+                    raise ValueError("The live database is busy and cannot be backed up safely")
+                recovery = sqlite3.connect(str(previous_path), timeout=5)
+                original.backup(recovery, pages=256, sleep=0.01)
+                recovery.commit()
+            finally:
+                if recovery is not None:
+                    recovery.close()
+                original.close()
+            _inspect_database_snapshot(previous_path)
+            os.chmod(previous_path, 0o600)
+            recovery_copy_created = True
+
+        # At this point the rollback snapshot is durable and validated. The
+        # SQLAlchemy store must already be closed by the Kotlin host.
         for suffix in ("-wal", "-shm"):
             sidecar = __import__("pathlib").Path(f"{database}{suffix}")
             if sidecar.exists():
                 sidecar.unlink()
 
         if database.exists():
-            os.replace(database, previous_path)
+            os.replace(database, rollback_path)
         try:
             os.replace(temporary_path, database)
         except Exception:
-            if previous_path.exists():
-                os.replace(previous_path, database)
+            if rollback_path.exists():
+                os.replace(rollback_path, database)
             raise
 
+        rollback_path.unlink(missing_ok=True)
         directory_fd = os.open(database.parent, os.O_RDONLY)
         try:
             os.fsync(directory_fd)
         finally:
             os.close(directory_fd)
-        metadata["recovery_copy_created"] = previous_path.exists()
+        metadata["recovery_copy_created"] = recovery_copy_created
         return json.dumps(metadata, separators=(",", ":"))
     except Exception:
         temporary_path.unlink(missing_ok=True)
+        if rollback_path.exists() and not database.exists():
+            os.replace(rollback_path, database)
         raise
-
-
-def _is_loopback(host: str | None) -> bool:
-    if not host:
-        return False
-    normalized = host.strip().lower().split("%", 1)[0]
-    if normalized == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(normalized).is_loopback
-    except ValueError:
-        return False
 
 
 def create_app(database_path: str, auth_token: str, migrations_path: str) -> FastAPI:
