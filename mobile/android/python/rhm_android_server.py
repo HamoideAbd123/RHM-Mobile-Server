@@ -384,6 +384,17 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         model_config = ConfigDict(extra="forbid")
         confirm: bool
 
+    class ActivityOut(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        id: str
+        event_type: str
+        actor: str
+        action: str
+        entity_type: str | None
+        entity_id: str | None
+        created_at: str
+        payload: dict[str, object]
+
 
     @app.get("/mobile/health", dependencies=[Depends(require_local_token)])
     def mobile_health():
@@ -412,6 +423,29 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     @app.get("/api/v1/storage/health", dependencies=[Depends(require_local_token)])
     def storage_health():
         return {"status": "ok" if store.storage_health() else "unavailable"}
+
+    @app.get(
+        "/activity",
+        response_model=list[ActivityOut],
+        dependencies=[Depends(require_local_token)],
+    )
+    @app.get(
+        "/api/v1/activity",
+        response_model=list[ActivityOut],
+        dependencies=[Depends(require_local_token)],
+    )
+    def activity(
+        event_type: str | None = Query(default=None, min_length=1, max_length=64),
+        entity_type: str | None = Query(default=None, min_length=1, max_length=64),
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=100_000),
+    ):
+        return store.list_activity_events(
+            event_type=event_type,
+            entity_type=entity_type,
+            limit=limit,
+            offset=offset,
+        )
 
     @app.get("/projects", dependencies=[Depends(require_local_token)])
     @app.get(
