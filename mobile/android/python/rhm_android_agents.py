@@ -44,6 +44,16 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _uuid_string(value: object) -> str | None:
+    if value is None:
+        return None
+    raw = str(value)
+    try:
+        return str(uuid.UUID(hex=raw)) if len(raw) == 32 else str(uuid.UUID(raw))
+    except (TypeError, ValueError, AttributeError):
+        return raw
+
+
 def _json_set(value: object, field: str) -> frozenset[str]:
     if not isinstance(value, list) or len(value) > 64:
         raise ValueError(f"{field} must be a bounded list")
@@ -115,7 +125,7 @@ class AndroidAgentControlPlane:
         return {
             "run_id": row["run_id"],
             "owner_id": row["owner_id"],
-            "project_id": str(row["project_id"]) if row["project_id"] else None,
+            "project_id": _uuid_string(row["project_id"]),
             "agent_id": row["agent_id"],
             "title": row["title"],
             "prompt": row["prompt"],
@@ -136,7 +146,7 @@ class AndroidAgentControlPlane:
         return {
             "approval_id": row["approval_id"],
             "owner_id": row["owner_id"],
-            "project_id": str(row["project_id"]),
+            "project_id": _uuid_string(row["project_id"]),
             "agent_id": row["agent_id"],
             "run_id": row["run_id"],
             "summary": row["summary"],
@@ -348,7 +358,7 @@ class AndroidAgentControlPlane:
                 ),
                 {
                     "owner": owner_id,
-                    "project": project_id,
+                    "project": project_id.hex,
                     "agent": agent_id,
                     "capabilities": json.dumps(sorted(requested_capabilities)),
                     "tools": json.dumps(sorted(requested_tools)),
@@ -384,7 +394,7 @@ class AndroidAgentControlPlane:
                     "SELECT * FROM agent_project_grants "
                     "WHERE owner_id=:owner AND project_id=:project AND agent_id=:agent"
                 ),
-                {"owner": owner_id, "project": project_id, "agent": agent_id},
+                {"owner": owner_id, "project": project_id.hex, "agent": agent_id},
             ).mappings().first()
             if row is None:
                 return None
@@ -410,7 +420,7 @@ class AndroidAgentControlPlane:
                     "DELETE FROM agent_project_grants "
                     "WHERE owner_id=:owner AND project_id=:project AND agent_id=:agent"
                 ),
-                {"owner": owner_id, "project": project_id, "agent": agent_id},
+                {"owner": owner_id, "project": project_id.hex, "agent": agent_id},
             )
             if result.rowcount:
                 record_event(
@@ -460,7 +470,7 @@ class AndroidAgentControlPlane:
                     "SELECT * FROM agent_project_grants WHERE owner_id=:owner "
                     "AND project_id=:project AND agent_id=:agent"
                 ),
-                {"owner": owner_id, "project": project_id, "agent": agent_id},
+                {"owner": owner_id, "project": project_id.hex, "agent": agent_id},
             ).mappings().first()
             if grant_row is None:
                 raise ValueError("Agent has no explicit grant for this project")
@@ -522,7 +532,7 @@ class AndroidAgentControlPlane:
                 {
                     "run_id": run.run_id,
                     "owner": owner_id,
-                    "project": project_id,
+                    "project": project_id.hex,
                     "agent": agent_id,
                     "title": title.strip(),
                     "prompt": prompt.strip(),
@@ -692,7 +702,7 @@ class AndroidAgentControlPlane:
                 raise ValueError("Agent project authorization is unavailable")
             grant = AgentAuthorizationGrant(
                 owner_id=owner_id,
-                project_id=str(run_row["project_id"]),
+                project_id=_uuid_string(run_row["project_id"]) or "",
                 agent_id=run_row["agent_id"],
                 capabilities=frozenset(json.loads(grant_row["capabilities_json"])),
                 allowed_tools=frozenset(json.loads(grant_row["allowed_tools_json"])),
