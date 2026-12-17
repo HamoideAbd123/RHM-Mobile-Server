@@ -944,6 +944,43 @@ class AndroidServerTests(unittest.TestCase):
                 ["description", "name", "status"],
             )
 
+    def test_project_rename_preserves_existing_conversation_scopes(self):
+        from uuid import UUID
+
+        from rhm.models.conversation import Conversation
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        created = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Project before rename"},
+        )
+        self.assertEqual(created.status_code, 200)
+        project_id = created.json()["id"]
+
+        conversation_id = UUID(int=9001)
+        with self.app.state.core_store.session() as db:
+            db.add(
+                Conversation(
+                    id=conversation_id,
+                    title="Scoped conversation",
+                    project_name="Project before rename",
+                    project_scope_initialized=True,
+                )
+            )
+            db.commit()
+
+        renamed = self.client.patch(
+            f"/projects/{project_id}",
+            headers=headers,
+            json={"name": "Project after rename"},
+        )
+        self.assertEqual(renamed.status_code, 200)
+        with self.app.state.core_store.session() as db:
+            conversation = db.get(Conversation, conversation_id)
+            self.assertIsNotNone(conversation)
+            self.assertEqual(conversation.project_name, "Project after rename")
+
     def test_project_patch_rejects_duplicate_name_invalid_status_and_missing(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
         first = self.client.post(
