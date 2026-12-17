@@ -114,7 +114,7 @@ object RhmEmbeddedPythonRuntime {
     }
 
     private const val BACKUP_MAGIC = "RHMBKP01"
-    private const val BACKUP_MAX_BYTES = 128L * 1024L * 1024L
+    private const val BACKUP_MAX_BYTES = 256L * 1024L * 1024L
     private const val BACKUP_PBKDF2_ITERATIONS = 600_000
     private const val BACKUP_SALT_BYTES = 16
     private const val BACKUP_NONCE_BYTES = 12
@@ -130,14 +130,17 @@ object RhmEmbeddedPythonRuntime {
         val wasRunning = getServerStatus(context)["status"] == "running"
         if (wasRunning) stopServer(context)
 
-        val snapshot = File(context.cacheDir, "rhm-db-${System.currentTimeMillis()}.sqlite")
-        val encrypted = File(context.cacheDir, "rhm-db-${System.currentTimeMillis()}.rhmbak.tmp")
+        val snapshot = File(context.cacheDir, "rhm-app-${System.currentTimeMillis()}.bundle")
+        val encrypted = File(context.cacheDir, "rhm-app-${System.currentTimeMillis()}.rhmbak.tmp")
+        val database = context.getDatabasePath(DATABASE_NAME)
+        val filesDirectory = File(database.parentFile, "rhm_files")
         try {
             val rawMetadata = python(context)
                 .getModule("rhm_android_server")
                 .callAttr(
-                    "export_database_snapshot",
-                    context.getDatabasePath(DATABASE_NAME).absolutePath,
+                    "export_application_backup",
+                    database.absolutePath,
+                    filesDirectory.absolutePath,
                     snapshot.absolutePath
                 )
                 .toString()
@@ -152,7 +155,9 @@ object RhmEmbeddedPythonRuntime {
                 "fileName" to fileName,
                 "location" to location,
                 "encryptedSize" to encrypted.length(),
-                "databaseSize" to metadata.optLong("size"),
+                "databaseSize" to metadata.optLong("database_size"),
+                "fileCount" to metadata.optInt("file_count"),
+                "fileBytes" to metadata.optLong("file_bytes"),
                 "sha256" to metadata.optString("sha256"),
                 "schemaRevision" to metadata.optString("schema_revision"),
                 "wasRunning" to wasRunning
@@ -184,20 +189,23 @@ object RhmEmbeddedPythonRuntime {
 
         val restoredSnapshot = File(
             context.cacheDir,
-            "rhm-restore-${System.currentTimeMillis()}.sqlite"
+            "rhm-restore-${System.currentTimeMillis()}.bundle"
         )
         try {
             decryptBackupFile(source, restoredSnapshot, passphrase)
-            // The Python restore adapter re-checks integrity, Alembic revision,
-            // required tables, and the SHA-256 snapshot before replacing SQLite.
+            // The Python restore adapter validates the bundle, every file hash,
+            // SQLite integrity and migration revision before replacing app data.
             val status = getServerStatus(context)
             if (status["status"] == "running") stopServer(context)
+            val database = context.getDatabasePath(DATABASE_NAME)
+            val filesDirectory = File(database.parentFile, "rhm_files")
             val rawMetadata = python(context)
                 .getModule("rhm_android_server")
                 .callAttr(
-                    "restore_database_snapshot",
+                    "restore_application_backup",
                     restoredSnapshot.absolutePath,
-                    context.getDatabasePath(DATABASE_NAME).absolutePath
+                    database.absolutePath,
+                    filesDirectory.absolutePath
                 )
                 .toString()
             val metadata = JSONObject(rawMetadata)
@@ -206,6 +214,8 @@ object RhmEmbeddedPythonRuntime {
                 "schemaRevision" to metadata.optString("schema_revision"),
                 "sha256" to metadata.optString("sha256"),
                 "recoveryCopyCreated" to metadata.optBoolean("recovery_copy_created"),
+                "fileCount" to metadata.optInt("file_count"),
+                "fileBytes" to metadata.optLong("file_bytes"),
                 "wasRunning" to (status["status"] == "running")
             )
         } finally {
