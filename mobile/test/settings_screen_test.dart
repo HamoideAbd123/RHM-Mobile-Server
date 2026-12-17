@@ -7,6 +7,7 @@ void main() {
     var connectionOpened = false;
     var voiceDiagnosticsOpened = false;
     var audioLibraryOpened = false;
+    var updateCheckRequested = false;
     ThemeMode? selectedThemeMode;
 
     await tester.pumpWidget(
@@ -25,7 +26,7 @@ void main() {
           onOpenAndroidRuntime: () {},
           onOpenVoiceDiagnostics: () => voiceDiagnosticsOpened = true,
           onOpenAudioLibrary: () => audioLibraryOpened = true,
-          onCheckAppUpdates: () {},
+          onCheckAppUpdates: () => updateCheckRequested = true,
           onProviderChanged: (_) {},
           onModelChanged: (_) {},
           onLocaleChanged: (_) {},
@@ -78,5 +79,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('مكتبة التسجيلات الصوتية'));
     expect(audioLibraryOpened, isTrue);
+
+    await tester.scrollUntilVisible(
+      find.text('فحص تحديثات تطبيق RHM'),
+      180,
+      scrollable: settingsScrollable,
+    );
+    await tester.ensureVisible(find.text('فحص تحديثات تطبيق RHM'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('فحص تحديثات تطبيق RHM'));
+    expect(updateCheckRequested, isTrue);
   });
 }
