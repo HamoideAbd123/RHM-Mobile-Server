@@ -38,7 +38,7 @@ cp "${MOBILE_DIR}/android/network_security_config.xml.template" "${ANDROID_APP}/
 
 # This target is an app-hosted, foreground-use runtime. Reject accidental
 # reintroduction of Termux integration, boot receivers, or a second server service.
-if grep -Eq 'com\\.termux|RhmRuntimeService|RhmBootReceiver|RECEIVE_BOOT_COMPLETED|FOREGROUND_SERVICE' \
+if grep -Eq 'com[.]termux|RhmRuntimeService|RhmBootReceiver|RECEIVE_BOOT_COMPLETED|FOREGROUND_SERVICE' \
   "${ANDROID_APP}/src/main/AndroidManifest.xml"; then
   echo "Legacy Termux/boot-service declarations are forbidden in the embedded-server APK." >&2
   exit 1
