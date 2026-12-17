@@ -176,6 +176,61 @@ MAX_APPLICATION_BACKUP_FILES = 2000
 _APPLICATION_BACKUP_FORMAT = "rhm-application-backup-v1"
 
 
+def _preflight_application_backup_entries(infos) -> list[str]:
+    """Bound ZIP metadata and entry types before reading or validating payloads."""
+    if len(infos) > MAX_APPLICATION_BACKUP_FILES + 2:
+        raise ValueError("Application backup contains too many entries")
+
+    names = [item.filename for item in infos]
+    if len(names) != len(set(names)):
+        raise ValueError("Application backup contains duplicate entries")
+
+    required = {"database.sqlite", "manifest.json"}
+    total_uncompressed_bytes = 0
+    for info in infos:
+        name = info.filename
+        if (
+            not isinstance(name, str)
+            or name.startswith("/")
+            or "\\" in name
+            or any(part in {"", ".", ".."} for part in name.split("/"))
+            or info.is_dir()
+        ):
+            raise ValueError("Application backup contains an unsafe path")
+
+        if name == "database.sqlite":
+            maximum = 128 * 1024 * 1024
+            required.discard(name)
+        elif name == "manifest.json":
+            maximum = 2 * 1024 * 1024
+            required.discard(name)
+        elif name.startswith("files/") and __import__("re").fullmatch(
+            r"files/[a-f0-9]{32}", name
+        ):
+            maximum = 10 * 1024 * 1024
+        else:
+            raise ValueError("Application backup contains an unexpected entry")
+
+        if (
+            isinstance(info.file_size, bool)
+            or not isinstance(info.file_size, int)
+            or not 1 <= info.file_size <= maximum
+        ):
+            raise ValueError("Application backup entry exceeds its permitted size")
+        # RHM v1 exports uncompressed ZIP entries. Refuse compressed entries so
+        # an imported archive cannot spend unbounded CPU expanding a ZIP bomb.
+        if info.compress_type != zipfile.ZIP_STORED or info.compress_size != info.file_size:
+            raise ValueError("Application backup uses an unsupported compression format")
+
+        total_uncompressed_bytes += info.file_size
+        if total_uncompressed_bytes > MAX_APPLICATION_BACKUP_BYTES + 2 * 1024 * 1024:
+            raise ValueError("Application backup exceeds the aggregate size limit")
+
+    if required:
+        raise ValueError("Application backup is missing required entries")
+    return names
+
+
 def export_application_backup(
     database_path: str | os.PathLike[str],
     files_directory: str | os.PathLike[str],
@@ -465,26 +520,7 @@ def restore_application_backup(
         staging.mkdir(mode=0o700)
         with zipfile.ZipFile(archive, mode="r") as bundle:
             infos = bundle.infolist()
-            if len(infos) > MAX_APPLICATION_BACKUP_FILES + 2:
-                raise ValueError("Application backup contains too many entries")
-            names = [item.filename for item in infos]
-            if len(names) != len(set(names)):
-                raise ValueError("Application backup contains duplicate entries")
-            if "database.sqlite" not in names or "manifest.json" not in names:
-                raise ValueError("Application backup is missing required entries")
-            for info in infos:
-                name = info.filename
-                if (
-                    name.startswith("/")
-                    or "\\" in name
-                    or any(part in {"", ".", ".."} for part in name.split("/"))
-                    or info.is_dir()
-                ):
-                    raise ValueError("Application backup contains an unsafe path")
-                if info.file_size > MAX_APPLICATION_BACKUP_BYTES:
-                    raise ValueError("Application backup entry exceeds the size limit")
-                if info.file_size and info.compress_size == 0:
-                    raise ValueError("Application backup entry has invalid compression metadata")
+            names = _preflight_application_backup_entries(infos)
             if bundle.testzip() is not None:
                 raise ValueError("Application backup ZIP integrity check failed")
 
