@@ -21,6 +21,7 @@ on:
       - "docs/**"
       - "SECURITY.md"
       - ".github/workflows/mobile-ci.yml"
+      - ".github/workflows/mobile-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -49,6 +50,9 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+
+      - name: Test Android production signing configuration
+        run: python3 scripts/test_configure_android_release_signing.py
 
       - name: Verify Chaquopy build Python
         run: |
