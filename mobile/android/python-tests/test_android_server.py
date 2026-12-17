@@ -15,6 +15,8 @@ from rhm_android_server import (
     export_database_snapshot,
     restore_application_backup,
     restore_database_snapshot,
+    recover_interrupted_application_restore,
+    _write_application_restore_journal,
 )
 
 TOKEN = "rhm-test-token-" + ("x" * 48)
@@ -812,6 +814,98 @@ class AndroidServerTests(unittest.TestCase):
         finally:
             remote_client.close()
 
+
+    def test_interrupted_application_restore_rolls_back_file_tree_when_db_is_old(self):
+        import os
+
+        database_path = self.app.state.core_store.database_path
+        file_root = Path(database_path).parent / "rhm_files"
+        file_root.mkdir(mode=0o700, exist_ok=True)
+        (file_root / "old-file").write_bytes(b"previous files")
+        staging = file_root.parent / ".rhm_files.restore-test.staging"
+        previous = file_root.parent / ".rhm_files.restore-test.previous"
+        rollback = Path(database_path).with_name(".rhm_mobile_core.sqlite.test.rollback")
+        export_database_snapshot(database_path, rollback)
+        staging.mkdir()
+        (staging / "new-file").write_bytes(b"new files")
+        os.replace(file_root, previous)
+        os.replace(staging, file_root)
+        journal = Path(database_path).with_name(
+            ".rhm_mobile_core.sqlite.app-restore-journal.json"
+        )
+        _write_application_restore_journal(
+            journal,
+            {
+                "version": 1,
+                "target_database_sha256": "a" * 64,
+                "had_previous_files": True,
+                "staging_name": staging.name,
+                "previous_files_name": previous.name,
+                "rollback_snapshot_name": rollback.name,
+            },
+        )
+
+        recovered = recover_interrupted_application_restore(database_path, file_root)
+
+        self.assertTrue(recovered)
+        self.assertEqual((file_root / "old-file").read_bytes(), b"previous files")
+        self.assertFalse((file_root / "new-file").exists())
+        self.assertFalse(journal.exists())
+        self.assertFalse(rollback.exists())
+
+    def test_interrupted_application_restore_keeps_new_data_when_db_commit_completed(self):
+        import os
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Committed restore target"},
+        )
+        database_path = self.app.state.core_store.database_path
+        file_root = Path(database_path).parent / "rhm_files"
+        file_root.mkdir(mode=0o700, exist_ok=True)
+        (file_root / "old-file").write_bytes(b"previous files")
+        target_snapshot = Path(self.temp_dir.name) / "target.sqlite"
+        export_database_snapshot(database_path, target_snapshot)
+        target_metadata = json.loads(
+            export_database_snapshot(database_path, str(target_snapshot))
+        )
+        staging = file_root.parent / ".rhm_files.restore-new.staging"
+        previous = file_root.parent / ".rhm_files.restore-new.previous"
+        rollback = Path(database_path).with_name(".rhm_mobile_core.sqlite.restore.rollback")
+        export_database_snapshot(database_path, rollback)
+        staging.mkdir()
+        (staging / "new-file").write_bytes(b"new files")
+        os.replace(file_root, previous)
+        os.replace(staging, file_root)
+
+        # Simulate the database atomic replacement completing before journal cleanup.
+        self.app.state.core_store.close()
+        restore_database_snapshot(target_snapshot, database_path)
+        journal = Path(database_path).with_name(
+            ".rhm_mobile_core.sqlite.app-restore-journal.json"
+        )
+        _write_application_restore_journal(
+            journal,
+            {
+                "version": 1,
+                "target_database_sha256": target_metadata["sha256"],
+                "had_previous_files": True,
+                "staging_name": staging.name,
+                "previous_files_name": previous.name,
+                "rollback_snapshot_name": rollback.name,
+            },
+        )
+
+        recovered = recover_interrupted_application_restore(database_path, file_root)
+
+        self.assertTrue(recovered)
+        self.assertEqual((file_root / "new-file").read_bytes(), b"new files")
+        self.assertTrue((previous / "old-file").is_file())
+        self.assertFalse(journal.exists())
+        self.assertFalse(rollback.exists())
+        self.app.state.core_store.initialize()
 
     def test_complete_application_backup_restores_sqlite_and_local_file_blobs(self):
         import json
