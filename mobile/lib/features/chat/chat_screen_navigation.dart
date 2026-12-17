@@ -104,6 +104,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
       return;
     }
     final Widget screen = switch (section) {
+      'activity' => RhmActivityScreen(api: api),
       'projects' => RhmProjectsScreen(api: api),
       'tasks' => RhmTasksScreen(api: api),
       'memories' => RhmMemoriesScreen(api: api),
