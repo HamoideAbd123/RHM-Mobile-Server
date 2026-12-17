@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from rhm_android_core import AndroidCoreStore
+from rhm_android_agents import AndroidAgentControlPlane, ANDROID_LOCAL_OWNER_ID
 from rhm.core.chat import ConversationScopeConflict, IdempotencyConflict
 
 SERVER_HOST = "127.0.0.1"
@@ -250,6 +251,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
 
     store = AndroidCoreStore(database_path, migrations_path)
     store.initialize()
+    agent_control_plane = AndroidAgentControlPlane(store)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -267,6 +269,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         lifespan=lifespan,
     )
     app.state.core_store = store
+    app.state.agent_control_plane = agent_control_plane
 
     @app.middleware("http")
     async def enforce_loopback(request: Request, call_next):
@@ -398,6 +401,50 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         created_at: str
         payload: dict[str, object]
 
+    class AgentProfileIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        name: str = Field(min_length=1, max_length=120)
+        role: str = Field(min_length=1, max_length=80)
+        instructions: str = Field(min_length=12, max_length=12_000)
+        description: str = Field(default="", max_length=2_000)
+        provider: str | None = Field(default=None, min_length=1, max_length=64)
+        model: str | None = Field(default=None, min_length=1, max_length=128)
+        capabilities: list[str] = Field(default_factory=list, max_length=64)
+        allowed_tools: list[str] = Field(default_factory=list, max_length=64)
+        max_steps: int = Field(default=12, ge=1, le=100)
+        timeout_seconds: int = Field(default=300, ge=1, le=86_400)
+        max_delegation_depth: int = Field(default=0, ge=0, le=5)
+
+    class AgentEnabledIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        enabled: bool
+
+    class AgentProjectGrantIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        capabilities: list[str] = Field(default_factory=list, max_length=64)
+        allowed_tools: list[str] = Field(default_factory=list, max_length=64)
+
+    class AgentRunIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        agent_id: str = Field(min_length=1, max_length=128)
+        project_id: UUID
+        title: str = Field(min_length=1, max_length=200)
+        prompt: str = Field(min_length=1, max_length=20_000)
+
+    class AgentApprovalIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        run_id: str = Field(min_length=1, max_length=128)
+        summary: str = Field(min_length=1, max_length=2_000)
+        operation_name: str = Field(min_length=1, max_length=128)
+        operation_arguments: dict[str, object] = Field(default_factory=dict)
+        requested_capabilities: list[str] = Field(default_factory=list, max_length=64)
+        requested_tools: list[str] = Field(default_factory=list, max_length=64)
+
+    class AgentApprovalDecisionIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        decision: Literal["approved", "rejected", "cancelled"]
+        note: str | None = Field(default=None, max_length=2_000)
+        confirm: bool
 
     @app.get("/mobile/health", dependencies=[Depends(require_local_token)])
     def mobile_health():
@@ -426,6 +473,197 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     @app.get("/api/v1/storage/health", dependencies=[Depends(require_local_token)])
     def storage_health():
         return {"status": "ok" if store.storage_health() else "unavailable"}
+
+    @app.get(
+        "/agents",
+        dependencies=[Depends(require_local_token)],
+    )
+    def list_agents():
+        return agent_control_plane.list_profiles(owner_id=ANDROID_LOCAL_OWNER_ID)
+
+    @app.post("/agents", dependencies=[Depends(require_local_token)])
+    def create_agent(payload: AgentProfileIn):
+        return agent_control_plane.create_profile(
+            agent_id=str(uuid.uuid4()),
+            name=payload.name,
+            role=payload.role,
+            instructions=payload.instructions,
+            description=payload.description,
+            provider=payload.provider,
+            model=payload.model,
+            capabilities=payload.capabilities,
+            allowed_tools=payload.allowed_tools,
+            max_steps=payload.max_steps,
+            timeout_seconds=payload.timeout_seconds,
+            max_delegation_depth=payload.max_delegation_depth,
+            owner_id=ANDROID_LOCAL_OWNER_ID,
+        )
+
+    @app.patch("/agents/{agent_id}/enabled", dependencies=[Depends(require_local_token)])
+    def set_agent_enabled(agent_id: str, payload: AgentEnabledIn):
+        item = agent_control_plane.set_profile_enabled(
+            agent_id,
+            enabled=payload.enabled,
+            owner_id=ANDROID_LOCAL_OWNER_ID,
+        )
+        if item is None:
+            raise HTTPException(status_code=404, detail="Agent profile not found")
+        return item
+
+    @app.post(
+        "/agents/{agent_id}/projects/{project_id}/grant",
+        dependencies=[Depends(require_local_token)],
+    )
+    def grant_agent_project(
+        agent_id: str,
+        project_id: UUID,
+        payload: AgentProjectGrantIn,
+    ):
+        try:
+            return agent_control_plane.grant_project(
+                agent_id,
+                project_id,
+                capabilities=payload.capabilities,
+                allowed_tools=payload.allowed_tools,
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+            )
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Agent project grant is invalid") from None
+
+    @app.get(
+        "/agents/{agent_id}/projects/{project_id}/grant",
+        dependencies=[Depends(require_local_token)],
+    )
+    def get_agent_project_grant(agent_id: str, project_id: UUID):
+        item = agent_control_plane.get_project_grant(
+            agent_id,
+            project_id,
+            owner_id=ANDROID_LOCAL_OWNER_ID,
+        )
+        if item is None:
+            raise HTTPException(status_code=404, detail="Agent project grant not found")
+        return item
+
+    @app.delete(
+        "/agents/{agent_id}/projects/{project_id}/grant",
+        dependencies=[Depends(require_local_token)],
+    )
+    def revoke_agent_project_grant(
+        agent_id: str,
+        project_id: UUID,
+        payload: ConfirmIn,
+    ):
+        if not payload.confirm:
+            raise HTTPException(status_code=400, detail="Explicit confirmation required")
+        deleted = agent_control_plane.revoke_project_grant(
+            agent_id,
+            project_id,
+            owner_id=ANDROID_LOCAL_OWNER_ID,
+        )
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Agent project grant not found")
+        return {"revoked": True, "agent_id": agent_id, "project_id": str(project_id)}
+
+    @app.get("/agent-runs", dependencies=[Depends(require_local_token)])
+    def list_agent_runs(
+        project_id: UUID | None = None,
+        agent_id: str | None = Query(default=None, max_length=128),
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=100_000),
+    ):
+        return agent_control_plane.list_runs(
+            owner_id=ANDROID_LOCAL_OWNER_ID,
+            project_id=project_id,
+            agent_id=agent_id,
+            limit=limit,
+            offset=offset,
+        )
+
+    @app.post("/agent-runs", dependencies=[Depends(require_local_token)])
+    def create_agent_run(payload: AgentRunIn):
+        try:
+            return agent_control_plane.create_run(
+                run_id=str(uuid.uuid4()),
+                agent_id=payload.agent_id,
+                project_id=payload.project_id,
+                title=payload.title,
+                prompt=payload.prompt,
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+            )
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Agent run could not be planned") from None
+
+    @app.get("/agent-runs/{run_id}", dependencies=[Depends(require_local_token)])
+    def get_agent_run(run_id: str):
+        item = agent_control_plane.get_run(run_id, owner_id=ANDROID_LOCAL_OWNER_ID)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Agent run not found")
+        return item
+
+    @app.post("/agent-runs/{run_id}/cancel", dependencies=[Depends(require_local_token)])
+    def cancel_agent_run(run_id: str, payload: ConfirmIn):
+        try:
+            item = agent_control_plane.cancel_run(
+                run_id,
+                confirmed=payload.confirm,
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+            )
+        except ValueError:
+            raise HTTPException(status_code=409, detail="Agent run cannot be cancelled") from None
+        if item is None:
+            raise HTTPException(status_code=404, detail="Agent run not found")
+        return item
+
+    @app.get("/agent-approvals", dependencies=[Depends(require_local_token)])
+    def list_agent_approvals(
+        status: str | None = Query(default=None, max_length=32),
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=100_000),
+    ):
+        try:
+            return agent_control_plane.list_approvals(
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+                status=status,
+                limit=limit,
+                offset=offset,
+            )
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Approval filter is invalid") from None
+
+    @app.post("/agent-approvals", dependencies=[Depends(require_local_token)])
+    def create_agent_approval(payload: AgentApprovalIn):
+        try:
+            return agent_control_plane.create_approval(
+                approval_id=str(uuid.uuid4()),
+                run_id=payload.run_id,
+                summary=payload.summary,
+                operation_name=payload.operation_name,
+                operation_arguments=payload.operation_arguments,
+                requested_capabilities=payload.requested_capabilities,
+                requested_tools=payload.requested_tools,
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+            )
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Approval request is invalid") from None
+
+    @app.post(
+        "/agent-approvals/{approval_id}/decision",
+        dependencies=[Depends(require_local_token)],
+    )
+    def decide_agent_approval(approval_id: str, payload: AgentApprovalDecisionIn):
+        try:
+            item = agent_control_plane.decide_approval(
+                approval_id,
+                decision=payload.decision,
+                note=payload.note,
+                confirmed=payload.confirm,
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+            )
+        except ValueError:
+            raise HTTPException(status_code=409, detail="Approval decision is invalid") from None
+        if item is None:
+            raise HTTPException(status_code=404, detail="Approval not found")
+        return item
 
     @app.get(
         "/activity",
