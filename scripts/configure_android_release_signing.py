@@ -23,7 +23,7 @@ def main() -> int:
     if "RHM_RELEASE_SIGNING_CONFIGURED" in text:
         raise SystemExit("Release signing has already been configured.")
 
-    android_match = re.search(r"(?m)^android\\s*\\{", text)
+    android_match = re.search(r"(?m)^android\s*\{", text)
     if android_match is None:
         raise SystemExit("Could not find the generated android { } block.")
 
@@ -41,7 +41,7 @@ rhmReleaseKeyPropertiesFile.inputStream().use {
 """
     text = text[: android_match.start()] + signing_setup + text[android_match.start() :]
 
-    android_match = re.search(r"(?m)^android\\s*\\{", text)
+    android_match = re.search(r"(?m)^android\s*\{", text)
     assert android_match is not None
     signing_configs = """
     signingConfigs {
@@ -55,18 +55,18 @@ rhmReleaseKeyPropertiesFile.inputStream().use {
 
 """
     insert_at = android_match.end()
-    text = text[:insert_at] + "\\n" + signing_configs + text[insert_at:]
+    text = text[:insert_at] + "\n" + signing_configs + text[insert_at:]
 
     # Configure the generated release build type regardless of whether the
     # Flutter template spells it as release { } or getByName("release") { }.
     release_match = re.search(
-        r'(?:getByName\\(["\']release["\']\\)|release)\\s*\\{',
+        r'(?:getByName\(["\']release["\']\)|release)\s*\{',
         text,
     )
     if release_match is None:
         # Gradle's Android plugin always provides this build type, so it can be
         # configured through a dedicated block if the Flutter template omits it.
-        android_match = re.search(r"(?m)^android\\s*\\{", text)
+        android_match = re.search(r"(?m)^android\s*\{", text)
         assert android_match is not None
         text = text[:android_match.end()] + """
     buildTypes {
@@ -90,11 +90,18 @@ rhmReleaseKeyPropertiesFile.inputStream().use {
         if close_brace is None:
             raise SystemExit("Could not safely parse generated release build type.")
         block = text[open_brace + 1 : close_brace]
-        assignment = re.search(r"(?m)^\\s*signingConfig\\s*=.*$", block)
+        assignment = re.search(r"(?m)^[ \t]*signingConfig[ \t]*=.*$", block)
         if assignment:
-            block = block[:assignment.start()] + '            signingConfig = signingConfigs.getByName("rhmRelease")' + block[assignment.end():]
+            block = (
+                block[:assignment.start()]
+                + '            signingConfig = signingConfigs.getByName("rhmRelease")'
+                + block[assignment.end():]
+            )
         else:
-            block = '\\n            signingConfig = signingConfigs.getByName("rhmRelease")\\n' + block
+            block = (
+                '\n            signingConfig = signingConfigs.getByName("rhmRelease")\n'
+                + block
+            )
         text = text[:open_brace + 1] + block + text[close_brace:]
 
     if 'signingConfigs.getByName("rhmRelease")' not in text:
