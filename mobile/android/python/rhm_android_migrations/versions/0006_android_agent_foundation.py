@@ -133,8 +133,60 @@ def upgrade():
     )
     op.create_index("ix_agent_approvals_run_id", "agent_approvals", ["run_id"])
 
+    op.create_table(
+        "agent_plans",
+        sa.Column("plan_id", sa.String(length=128), primary_key=True),
+        sa.Column("owner_id", sa.String(length=128), nullable=False),
+        sa.Column(
+            "project_id",
+            sa.Uuid(),
+            sa.ForeignKey("projects.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("title", sa.String(length=200), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
+        sa.Column("status", sa.String(length=32), nullable=False, server_default="planned"),
+        sa.Column("topological_order_json", sa.Text(), nullable=False, server_default="[]"),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.UniqueConstraint("owner_id", "plan_id", name="uq_agent_plans_owner_id"),
+    )
+    op.create_index("ix_agent_plans_owner_created", "agent_plans", ["owner_id", "created_at"])
+    op.create_index("ix_agent_plans_project_created", "agent_plans", ["project_id", "created_at"])
+
+    op.create_table(
+        "agent_plan_tasks",
+        sa.Column("plan_id", sa.String(length=128), primary_key=True),
+        sa.Column("task_id", sa.String(length=128), primary_key=True),
+        sa.Column("agent_id", sa.String(length=128), nullable=False),
+        sa.Column(
+            "description",
+            sa.String(length=4000),
+            nullable=False,
+        ),
+        sa.Column("depends_on_json", sa.Text(), nullable=False, server_default="[]"),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.Column("status", sa.String(length=32), nullable=False, server_default="planned"),
+        sa.ForeignKeyConstraint(
+            ["plan_id"],
+            ["agent_plans.plan_id"],
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["agent_id"],
+            ["agent_profiles.agent_id"],
+            ondelete="RESTRICT",
+        ),
+    )
+    op.create_index("ix_agent_plan_tasks_agent_id", "agent_plan_tasks", ["agent_id"])
+
 
 def downgrade():
+    op.drop_index("ix_agent_plan_tasks_agent_id", table_name="agent_plan_tasks")
+    op.drop_table("agent_plan_tasks")
+    op.drop_index("ix_agent_plans_project_created", table_name="agent_plans")
+    op.drop_index("ix_agent_plans_owner_created", table_name="agent_plans")
+    op.drop_table("agent_plans")
     op.drop_index("ix_agent_approvals_run_id", table_name="agent_approvals")
     op.drop_index("ix_agent_approvals_owner_status", table_name="agent_approvals")
     op.drop_table("agent_approvals")
