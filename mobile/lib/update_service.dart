@@ -564,6 +564,25 @@ class RhmAppUpdateNotifications {
     }
   }
 
+  Future<void> showTestNotification() async {
+    await initialize(requestPermission: true);
+    await _plugin.show(
+      _notificationId + 1,
+      'اختبار إشعارات تحديث RHM',
+      'إشعارات التحديث تعمل على هذا الهاتف.',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          'RHM App Updates',
+          channelDescription: 'Notifications about new RHM Android app releases.',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+    );
+  }
+
   Future<bool> notifyIfNew(RhmUpdate update) async {
     final lastNotified = await _storage.read(key: _notifiedVersionKey);
     if (lastNotified == update.version) return false;
