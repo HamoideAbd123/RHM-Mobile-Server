@@ -902,6 +902,61 @@ class AndroidServerTests(unittest.TestCase):
                 ["description", "priority", "status"],
             )
 
+    def test_activity_feed_is_filtered_paginated_and_redacts_private_payload(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Activity project"},
+        )
+        self.assertEqual(project.status_code, 200)
+        project_id = project.json()["id"]
+
+        renamed = self.client.patch(
+            f"/projects/{project_id}",
+            headers=headers,
+            json={"name": "Activity project renamed"},
+        )
+        self.assertEqual(renamed.status_code, 200)
+
+        task = self.client.post(
+            "/tasks",
+            headers=headers,
+            json={"title": "Private task title"},
+        )
+        self.assertEqual(task.status_code, 200)
+        task_id = task.json()["id"]
+        updated = self.client.patch(
+            f"/tasks/{task_id}",
+            headers=headers,
+            json={"status": "done", "description": "Private description"},
+        )
+        self.assertEqual(updated.status_code, 200)
+
+        response = self.client.get(
+            "/api/v1/activity?event_type=project&limit=10",
+            headers=headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        events = response.json()
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["action"], "project.updated")
+        self.assertEqual(
+            events[0]["payload"]["changed_fields"],
+            ["name"],
+        )
+        self.assertNotIn("Private task title", str(events))
+        self.assertNotIn("Private description", str(events))
+
+        unauthenticated = self.client.get("/activity")
+        self.assertEqual(unauthenticated.status_code, 401)
+
+        invalid_limit = self.client.get(
+            "/activity?limit=1000",
+            headers=headers,
+        )
+        self.assertEqual(invalid_limit.status_code, 422)
+
     def test_project_patch_renames_archives_and_records_audit(self):
         from uuid import UUID
 
