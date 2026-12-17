@@ -4,6 +4,19 @@ extension _ChatScreenNavigation on _ChatScreenState {
   Future<void> _openWorkspace(String section, {bool closeDrawer = false}) async {
     if (closeDrawer) Navigator.pop(context);
 
+    if (!isModuleAvailableInRuntime(
+      section,
+      embeddedAndroidRuntime: defaultTargetPlatform == TargetPlatform.android,
+    )) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('هذه الوحدة لم تُدمج بعد في خادم Android المحلي.'),
+        ),
+      );
+      return;
+    }
+
+
     // Settings are a local application surface and must remain usable offline.
     if (section == 'settings') {
       await Navigator.of(context).push(
@@ -535,6 +548,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
     )) {
       return _buildConnectionRequiredScreen('النشاط');
     }
+    final embeddedRuntime = defaultTargetPlatform == TargetPlatform.android;
     return Scaffold(
       appBar: AppBar(title: const Text('النشاط')),
       body: ListView(
@@ -553,18 +567,26 @@ extension _ChatScreenNavigation on _ChatScreenState {
             subtitle: 'المهام المفتوحة وحالات التنفيذ والأولويات',
             onTap: () => _openWorkspace('tasks'),
           ),
-          _hubTile(
-            icon: Icons.notifications_active_outlined,
-            title: 'الإشعارات',
-            subtitle: 'تحديثات المحادثات والمهام والنظام',
-            onTap: () => _openWorkspace('notifications'),
-          ),
-          _hubTile(
-            icon: Icons.receipt_long_outlined,
-            title: 'سجل التدقيق',
-            subtitle: 'الأحداث والعمليات المسجلة في RHM',
-            onTap: () => _openWorkspace('audit'),
-          ),
+          if (isModuleAvailableInRuntime(
+            'notifications',
+            embeddedAndroidRuntime: embeddedRuntime,
+          ))
+            _hubTile(
+              icon: Icons.notifications_active_outlined,
+              title: 'الإشعارات',
+              subtitle: 'تحديثات المحادثات والمهام والنظام',
+              onTap: () => _openWorkspace('notifications'),
+            ),
+          if (isModuleAvailableInRuntime(
+            'audit',
+            embeddedAndroidRuntime: embeddedRuntime,
+          ))
+            _hubTile(
+              icon: Icons.receipt_long_outlined,
+              title: 'سجل التدقيق',
+              subtitle: 'الأحداث والعمليات المسجلة في RHM',
+              onTap: () => _openWorkspace('audit'),
+            ),
         ],
       ),
     );
@@ -575,6 +597,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
       hasApiClient: _api != null,
       connectionReady: _connectionReady,
     );
+    final embeddedRuntime = defaultTargetPlatform == TargetPlatform.android;
     return Scaffold(
       appBar: AppBar(title: const Text('المزيد')),
       body: ListView(
@@ -612,50 +635,82 @@ extension _ChatScreenNavigation on _ChatScreenState {
             subtitle: 'تسجيل صوتي محلي وتشغيل التسجيلات وإدارتها',
             onTap: () => _openWorkspace('audio-library'),
           ),
-          if (showServerModules) ...[
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
+                'memories',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
             _hubTile(
               icon: Icons.psychology_outlined,
               title: 'الذاكرة',
               subtitle: 'استعراض الذكريات والبحث وإدارتها',
               onTap: () => _openWorkspace('memories'),
             ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
+                'agent',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
             _hubTile(
               icon: Icons.smart_toy_outlined,
               title: 'وكيل RHM والأدوات',
               subtitle: 'تشغيل الوكيل ومراجعة الأدوات المسموح بها',
               onTap: () => _openWorkspace('agent'),
             ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
+                'devices',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
             _hubTile(
               icon: Icons.devices_other_outlined,
               title: 'الأجهزة',
               subtitle: 'الأجهزة المسجلة وحالة اتصالها',
               onTap: () => _openWorkspace('devices'),
             ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
+                'mcp',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
             _hubTile(
               icon: Icons.hub_outlined,
               title: 'تكاملات MCP',
               subtitle: 'خوادم MCP والأدوات المعتمدة والقراءة فقط',
               onTap: () => _openWorkspace('mcp'),
             ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
+                'control',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
             _hubTile(
               icon: Icons.tune_rounded,
               title: 'مركز التحكم',
               subtitle: 'حالة النظام والتطبيقات والوحدات',
               onTap: () => _openWorkspace('control'),
             ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
+                'server-update',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
             _hubTile(
               icon: Icons.system_update_alt_rounded,
               title: 'تحديثات الخادم',
               subtitle: 'حالة الخادم والتحديثات',
               onTap: () => _openWorkspace('server-update'),
             ),
+          if (isModuleAvailableInRuntime(
+            'voice',
+            embeddedAndroidRuntime: embeddedRuntime,
+          ))
             _hubTile(
               icon: Icons.graphic_eq_rounded,
               title: 'تشخيص الصوت',
               subtitle: 'محركات النطق والميكروفون واللغات',
               onTap: () => _openWorkspace('voice'),
             ),
-          ],
         ],
       ),
     );
