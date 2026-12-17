@@ -530,7 +530,7 @@ class ChatService:
 
         response = LLMResponse(
             provider=assistant_message.provider or "gemini",
-            model=assistant_message.model or "gemini-3.6-flash",
+            model=assistant_message.model or "gemini-3.8-flash",
             content=assistant_message.content,
         )
         return ConversationTurn(response, user_message, assistant_message, replayed=True)
