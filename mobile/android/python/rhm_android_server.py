@@ -13,6 +13,7 @@ import os
 import sqlite3
 import threading
 import uuid
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import time
 from contextlib import asynccontextmanager
@@ -23,11 +24,12 @@ from uuid import UUID
 import fastapi
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from rhm_android_core import AndroidCoreStore
 from rhm_android_agents import AndroidAgentControlPlane, ANDROID_LOCAL_OWNER_ID
+from rhm_android_files import AndroidLocalFileStore, MAX_FILE_BYTES
 from rhm.core.chat import ConversationScopeConflict, IdempotencyConflict
 
 SERVER_HOST = "127.0.0.1"
@@ -252,6 +254,10 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     store = AndroidCoreStore(database_path, migrations_path)
     store.initialize()
     agent_control_plane = AndroidAgentControlPlane(store)
+    local_file_store = AndroidLocalFileStore(
+        store,
+        Path(database_path).expanduser().resolve().parent / "rhm_files",
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -270,6 +276,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     )
     app.state.core_store = store
     app.state.agent_control_plane = agent_control_plane
+    app.state.local_file_store = local_file_store
 
     @app.middleware("http")
     async def enforce_loopback(request: Request, call_next):
@@ -487,6 +494,106 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     @app.get("/api/v1/storage/health", dependencies=[Depends(require_local_token)])
     def storage_health():
         return {"status": "ok" if store.storage_health() else "unavailable"}
+
+    @app.post("/files", dependencies=[Depends(require_local_token)])
+    async def upload_local_file(request: Request):
+        file_name = request.headers.get("x-rhm-file-name")
+        media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if not file_name or len(file_name) > 500:
+            raise HTTPException(status_code=422, detail="File name is invalid")
+        if media_type not in {
+            "application/pdf",
+            "text/plain",
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+        }:
+            raise HTTPException(status_code=415, detail="File media type is not supported")
+
+        project_header = request.headers.get("x-rhm-project-id")
+        project_id = None
+        if project_header:
+            try:
+                project_id = UUID(project_header)
+            except ValueError:
+                raise HTTPException(status_code=422, detail="Project ID is invalid") from None
+
+        chunks = []
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > MAX_FILE_BYTES:
+                raise HTTPException(status_code=413, detail="File exceeds the 10 MiB upload limit")
+            chunks.append(chunk)
+        payload = b"".join(chunks)
+        try:
+            return local_file_store.upload(
+                original_name=file_name,
+                media_type=media_type,
+                data=payload,
+                project_id=project_id,
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+            )
+        except ValueError:
+            raise HTTPException(status_code=422, detail="File validation failed") from None
+
+    @app.get("/files", dependencies=[Depends(require_local_token)])
+    def list_local_files(
+        project_id: UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=100_000),
+    ):
+        return local_file_store.list(
+            project_id=project_id,
+            limit=limit,
+            offset=offset,
+            owner_id=ANDROID_LOCAL_OWNER_ID,
+        )
+
+    @app.get("/files/{file_id}", dependencies=[Depends(require_local_token)])
+    def get_local_file_metadata(file_id: UUID):
+        item = local_file_store.get(
+            file_id,
+            owner_id=ANDROID_LOCAL_OWNER_ID,
+        )
+        if item is None:
+            raise HTTPException(status_code=404, detail="File not found")
+        return item
+
+    @app.get("/files/{file_id}/content", dependencies=[Depends(require_local_token)])
+    def download_local_file(file_id: UUID):
+        try:
+            item = local_file_store.open_path(
+                file_id,
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+            )
+        except ValueError:
+            raise HTTPException(status_code=409, detail="Stored file integrity check failed") from None
+        if item is None:
+            raise HTTPException(status_code=404, detail="File not found")
+        file_path, metadata = item
+        return FileResponse(
+            file_path,
+            media_type=metadata["media_type"],
+            filename=metadata["name"],
+            content_disposition_type="attachment",
+        )
+
+    @app.delete("/files/{file_id}", dependencies=[Depends(require_local_token)])
+    def delete_local_file(file_id: UUID, payload: ConfirmIn):
+        if not payload.confirm:
+            raise HTTPException(status_code=400, detail="Explicit confirmation required")
+        try:
+            deleted = local_file_store.delete(
+                file_id,
+                confirmed=True,
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+            )
+        except ValueError:
+            raise HTTPException(status_code=400, detail="File deletion confirmation required") from None
+        if not deleted:
+            raise HTTPException(status_code=404, detail="File not found")
+        return {"deleted": True, "file_id": str(file_id)}
 
     @app.get(
         "/agents",
