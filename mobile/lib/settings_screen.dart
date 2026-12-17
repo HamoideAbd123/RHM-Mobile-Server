@@ -18,7 +18,7 @@ class RhmSettingsScreen extends StatelessWidget {
     required this.onOpenAndroidRuntime,
     required this.onOpenVoiceDiagnostics,
     required this.onOpenAudioLibrary,
-    required this.onCheckAppUpdates,
+    required this.onOpenAppUpdates,
     required this.onProviderChanged,
     required this.onModelChanged,
     required this.onLocaleChanged,
@@ -40,7 +40,7 @@ class RhmSettingsScreen extends StatelessWidget {
   final VoidCallback onOpenAndroidRuntime;
   final VoidCallback onOpenVoiceDiagnostics;
   final VoidCallback onOpenAudioLibrary;
-  final VoidCallback onCheckAppUpdates;
+  final VoidCallback onOpenAppUpdates;
   final VoidCallback? onRefreshProviders;
   final VoidCallback onConfigureCloudProviders;
   final ValueChanged<String?> onProviderChanged;
@@ -255,10 +255,10 @@ class RhmSettingsScreen extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.system_update_alt),
-              title: const Text('فحص تحديثات تطبيق RHM'),
-              subtitle: const Text('يفحص التطبيق الإصدارات الجديدة تلقائياً عند التشغيل ودورياً في الخلفية. لا يتطلب تشغيل خادم RHM المحلي؛ يحتاج إلى الإنترنت فقط.'),
+              title: const Text('التحديثات التلقائية والاختبار'),
+              subtitle: const Text('التحكم في الفحص التلقائي، ومعرفة الإصدار الحالي، واختبار الاتصال والإشعارات وتنزيل التحديث.'),
               trailing: const Icon(Icons.chevron_left),
-              onTap: onCheckAppUpdates,
+              onTap: onOpenAppUpdates,
             ),
           ),
           const SizedBox(height: 12),
