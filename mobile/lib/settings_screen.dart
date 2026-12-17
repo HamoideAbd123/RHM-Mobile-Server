@@ -65,13 +65,12 @@ class RhmSettingsScreen extends StatelessWidget {
         available.add(provider);
       }
     }
-    final selected = available.where((provider) => provider.provider == preferredProvider);
-    final models = selected.isEmpty
-        ? <String>[]
-        : selected.first.models.toSet().toList(growable: false);
-    final selectedProvider = available.any((provider) => provider.provider == preferredProvider)
+    var selectedProvider = available.any(
+      (provider) => provider.provider == preferredProvider,
+    )
         ? preferredProvider
         : null;
+    var selectedModel = preferredModel;
 
     return Scaffold(
       appBar: AppBar(title: const Text('إعدادات RHM')),
@@ -146,8 +145,16 @@ class RhmSettingsScreen extends StatelessWidget {
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: Column(
-                children: [
+              child: StatefulBuilder(
+                builder: (context, setProviderState) {
+                  final selected = available.where(
+                    (provider) => provider.provider == selectedProvider,
+                  );
+                  final models = selected.isEmpty
+                      ? <String>[]
+                      : selected.first.models.toSet().toList(growable: false);
+                  return Column(
+                    children: [
                   DropdownButtonFormField<String>(
                     initialValue: selectedProvider,
                     isExpanded: true,
@@ -164,7 +171,15 @@ class RhmSettingsScreen extends StatelessWidget {
                         ),
                       ),
                     ],
-                    onChanged: connectionReady ? onProviderChanged : null,
+                    onChanged: connectionReady
+                        ? (value) {
+                            setProviderState(() {
+                              selectedProvider = value;
+                              selectedModel = null;
+                            });
+                            onProviderChanged(value);
+                          }
+                        : null,
                   ),
                   const SizedBox(height: 12),
 
@@ -177,7 +192,7 @@ class RhmSettingsScreen extends StatelessWidget {
                     ),
                   ),
                   DropdownButtonFormField<String>(
-                    initialValue: models.contains(preferredModel) ? preferredModel : null,
+                    initialValue: models.contains(selectedModel) ? selectedModel : null,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'النموذج'),
                     items: [
@@ -192,7 +207,12 @@ class RhmSettingsScreen extends StatelessWidget {
                         ),
                       ),
                     ],
-                    onChanged: connectionReady && selectedProvider != null ? onModelChanged : null,
+                    onChanged: connectionReady && selectedProvider != null
+                        ? (value) {
+                            setProviderState(() => selectedModel = value);
+                            onModelChanged(value);
+                          }
+                        : null,
                   ),
                   const SizedBox(height: 8),
                   Align(
@@ -231,7 +251,9 @@ class RhmSettingsScreen extends StatelessWidget {
                       textAlign: TextAlign.start,
                     ),
                   ),
-                ],
+                    ],
+                  );
+                },
               ),
             ),
           ),
