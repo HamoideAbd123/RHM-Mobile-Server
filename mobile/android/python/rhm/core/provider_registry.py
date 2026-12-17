@@ -323,7 +323,7 @@ def discover_openai() -> ProviderStatus:
 
 
 def discover_gemini() -> ProviderStatus:
-    return discover_openai_compatible("gemini")
+    return _cached_openai_compatible_discovery("gemini")
 
 
 # Provider catalogs are remote I/O. Cache them briefly so routine local-first
