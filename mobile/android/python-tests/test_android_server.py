@@ -226,7 +226,7 @@ class AndroidServerTests(unittest.TestCase):
                     headers={"Authorization": f"Bearer {TOKEN}"},
                 )
                 self.assertEqual(accepted.status_code, 200)
-                self.assertEqual(accepted.json()["core_schema_revision"], "0005_conversation_project_scope")
+                self.assertEqual(accepted.json()["core_schema_revision"], "0007_android_local_files")
         finally:
             server.stop()
 
@@ -363,7 +363,7 @@ class AndroidServerTests(unittest.TestCase):
         store = AndroidCoreStore(db_path, self.migrations_path)
         try:
             store.initialize()
-            self.assertEqual(store.schema_revision, "0005_conversation_project_scope")
+            self.assertEqual(store.schema_revision, "0007_android_local_files")
             store.initialize()
             with store.engine.connect() as connection:
                 self.assertEqual(
@@ -719,7 +719,7 @@ class AndroidServerTests(unittest.TestCase):
 
     def test_embedded_server_restart_closes_store_left_by_dead_worker(self):
         class FakeStore:
-            schema_revision = "0005_conversation_project_scope"
+            schema_revision = "0007_android_local_files"
             closed = False
 
             def close(self):
