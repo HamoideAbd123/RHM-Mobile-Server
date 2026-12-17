@@ -291,7 +291,7 @@ extension _ChatScreenConnection on _ChatScreenState {
     final index = metadata.indexWhere(
       (profile) => profile['provider_id'] == providerId,
     );
-    if (index < 0) return;
+    if (!mounted || index < 0) return;
     final controller = TextEditingController(
       text: metadata[index]['display_name'] ?? '',
     );
@@ -362,7 +362,8 @@ extension _ChatScreenConnection on _ChatScreenState {
 
   Future<void> _rotateDynamicProviderKey(String providerId) async {
     final metadata = await _readDynamicProviderMetadata();
-    if (!metadata.any((profile) => profile['provider_id'] == providerId)) {
+    if (!mounted ||
+        !metadata.any((profile) => profile['provider_id'] == providerId)) {
       return;
     }
     final controller = TextEditingController();
@@ -465,7 +466,8 @@ extension _ChatScreenConnection on _ChatScreenState {
 
   Future<void> _removeDynamicProvider(String providerId) async {
     final metadata = await _readDynamicProviderMetadata();
-    if (!metadata.any((profile) => profile['provider_id'] == providerId)) {
+    if (!mounted ||
+        !metadata.any((profile) => profile['provider_id'] == providerId)) {
       return;
     }
     final confirmed = await showDialog<bool>(
