@@ -1,50 +1,73 @@
-# Mobile-to-RHM API contract
+# Embedded Android API contract
 
-## Connection
+**Base URL:** `http://127.0.0.1:8765`  
+**Listener:** loopback only. Do not expose this server on Wi-Fi/LAN or a public interface.  
+**Authentication:** all application routes require the process-local Bearer token issued by Kotlin, except the minimal `GET /health` liveness route. Loopback peer and Host validation applies to every route.
 
-- Base URL for the current same-device profile: `http://127.0.0.1:8000`.
-- Legacy authentication remains supported with `Authorization: Bearer <RHM_API_TOKEN>`.
-- New device pairing issues a device-specific bearer access credential and rotating refresh credential; the master token is not stored by the Flutter client after successful pairing.
-- Backend loopback restrictions and authentication remain authoritative. The mobile app must not bypass them.
+## System and readiness
 
-## Current mobile feature routes
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | Minimal loopback liveness response. |
+| GET | `/mobile/health` | Authenticated local readiness check used by Flutter. |
+| GET | `/api/v1/runtime` | Python/FastAPI/Uvicorn runtime details and active Core schema revision. |
+| GET | `/api/v1/storage/health` | Read-only SQLite health check. |
 
-The Flutter client uses the existing backend operations for:
+## Core application routes
 
-| Capability | API surface |
-|---|---|
-| Connection readiness | `GET /mobile/health` |
-| Pairing request | `POST /mobile/pairing/requests` (loopback-only; no master bearer token) |
-| Pairing completion | `POST /mobile/pairing/requests/{id}/complete` (one-time secret + Ed25519 proof) |
-| Device session refresh | `POST /mobile/auth/refresh` (loopback-only; rotating refresh credential) |
-| Background notification session | `POST /mobile/auth/background-session` (authenticated primary device session; isolated refresh lifecycle) |
-| Legacy/simple chat path | `POST /mobile/chat` |
-| Persistent conversations | `GET/POST /conversations`, `PATCH/DELETE /conversations/{id}` |
-| Conversation messages | `GET/POST /conversations/{id}/messages` |
-| Projects | `GET/POST /projects`, `GET /projects/{name}/context` |
-| Tasks | `GET/POST /tasks`, `PATCH /tasks/{id}` |
-| Memories | `GET /memories`, `GET /memories/search`, `POST /memories`, `PATCH/DELETE /memories/{id}` |
-| Agent | `POST /agent` |
-| Audit | `GET /audit` |
-| Devices | `GET /devices`, `POST /devices/{id}/revoke` |
-| MCP registry and tools | `GET /mcp-client/servers`, `GET /mcp-client/servers/{id}/tools`, `POST /mcp-client/servers/{id}/tools/{tool}` |
+| Capability | Method and path | Status |
+|---|---|---|
+| Projects | `GET/POST /projects`, `GET/POST /api/v1/projects` | Merged baseline: list and create. |
+| Project context | `GET /projects/{project_name}/context`, versioned alias | Proposed in the Notion-spec branch; invokes Core's project-context compiler. |
+| Project update | `PATCH /projects/{project_id}`, versioned alias | Proposed in the Notion-spec branch; rename, description update/clear and active/archive status. Rename cascades to existing conversation project-name scopes. |
+| Tasks | `GET/POST /tasks`, `GET/POST /api/v1/tasks` | Merged baseline: list and create. |
+| Task update | `PATCH /tasks/{task_id}`, versioned alias | Proposed in the Notion-spec branch; title, description (including explicit null), status and priority. |
+| Task delete | `DELETE /tasks/{task_id}`, versioned alias | Proposed in the Notion-spec branch; JSON body requires `{"confirm": true}`. |
+| Memory | `GET/POST /memories`, `GET /memories/search`, `GET/PATCH/DELETE /memories/{memory_id}` and versioned aliases | Merged baseline; delete requires explicit confirmation. |
+| Conversations | `GET/POST /conversations`, `PATCH/DELETE /conversations/{conversation_id}` and versioned aliases | Merged baseline; delete requires explicit confirmation. |
+| Message history | `GET /conversations/{conversation_id}/messages` and versioned alias | Cursor-paginated chronological history. |
+| Chat | `POST /conversations/{conversation_id}/messages` and versioned alias | Core ChatService; idempotent request ID, immutable project scope and persisted user/assistant messages. |
+| Chat stream | `POST /conversations/{conversation_id}/messages/stream` and versioned alias | Server-sent event deltas and persisted completion. |
+| Provider discovery | `GET /providers`, `GET /api/v1/providers` | Gemini, DeepSeek, OpenAI and configured custom OpenAI-compatible providers. |
 
-Exact status codes, validation rules and schemas are owned by the private backend repository. Do not duplicate server-side business rules in Kotlin. Keep client tests aligned with the backend contract.
+FastAPI/Pydantic models reject unknown fields and enforce bounded input lengths and list limits. Keep Dart DTOs and endpoint tests aligned with the server request/response models; do not duplicate Core business rules in Flutter.
 
-## Model routing and external services
+## Project and task rules
 
-The mobile app sends provider/model preferences to the backend. Provider credentials remain in the protected backend environment. Cloud fallback remains opt-in and is sent as disabled by default by the current client.
+- Project IDs and task IDs are UUID strings.
+- Project names are unique. A duplicate project name update returns HTTP 409.
+- Project status is limited to `active` or `archived`.
+- Task status is limited to `open`, `in_progress`, `done` or `cancelled`.
+- Task priority is limited to `low`, `normal`, `high` or `urgent`.
+- An empty PATCH returns HTTP 422. Unknown IDs return HTTP 404.
+- Task deletion is irreversible at the UI level and requires explicit confirmation in the API payload.
+- Project rename preserves existing conversation scope by updating matching `Conversation.project_name` values in the same SQLite transaction.
+- The pinned Core Task model does not have due date, dependency, assignment or recurrence fields. These are not accepted by the Android API.
 
-MCP calls are mediated by the backend's allowlist, Tool Gateway, schema/risk policy and audit handling. The phone UI must retain explicit confirmation before an external tool invocation.
+## Provider configuration
 
-## Android app updates
+Provider secrets do not travel through ordinary FastAPI JSON routes. Flutter stores keys in Android secure storage and supplies them to the Python process through a private Kotlin MethodChannel. Python retains keys in memory only. Provider responses, diagnostics and audit payloads must never include keys.
 
-The Android application updater is intentionally outside this authenticated API contract. It reads the latest stable release directly from the fixed public GitHub repository `HamoideAbd123/RHM-Mobile-Server`, validates the release tag and exact APK/checksum asset URLs, and downloads those assets over HTTPS. It does not send the local RHM bearer token to GitHub and does not require FastAPI to be running.
+Custom providers currently implement OpenAI-compatible `GET /models` and `POST /chat/completions`. The custom base URL must use HTTPS. Redirects are disabled, and DNS answers are checked for non-global addresses. Since the HTTP transport does not pin the checked IP, a DNS-rebinding time-of-check/time-of-use limitation remains documented.
 
-The authenticated API's `/server-update/*` endpoints continue to manage the Python/Next.js server runtime only. They are not used to update the Android APK.
+Cloud fallback is opt-in. A provider authentication error, rate limit, quota failure or network error must not silently trigger a second billable provider.
 
-For app releases, the updater validates the declared APK size, validates the checksum file format, streams to a temporary file with resumable HTTP Range support, verifies the final SHA-256 digest, and delegates installation to Android. Android's package installer enforces package-signing continuity. See [Release and signing](RELEASE_AND_SIGNING.md).
+## Native local database backup
 
-## Transport boundary
+Backup and restore are native MethodChannel operations, not public FastAPI endpoints:
+- `exportDatabaseBackup`
+- `restoreDatabaseBackup`
 
-HTTP is allowed only for the same-device loopback profile. Pairing and refresh bootstrap routes are loopback-only and do not enable LAN/public pairing. Do not reuse the URL on Wi-Fi or the public Internet. A remote profile requires HTTPS, secure session/device identity, authorization scoping, replay protection where applicable, and a separate security review.
+The native layer stops the embedded server before the snapshot/restore operation, encrypts with AES-256-GCM and PBKDF2-HMAC-SHA256, writes encrypted files to Android Downloads, and only accepts selected files materialized in the app cache. Python validates SQLite integrity and supported migration revision before replacement. A previous DB recovery snapshot is retained in app-private storage.
+
+See [Database backup and restore](DATABASE_BACKUP_AND_RESTORE.md).
+
+## Explicitly not provided by the embedded Android API
+
+No routes are currently mounted for Agent execution, Activity/Audit browsing, device administration, Notifications, MCP server/tools/resources/prompts, local file repository, or Python/Next.js server updates. Legacy client classes or full-server API contracts do not make these operations available from the embedded Android runtime. Keep these navigation destinations hidden until their services, schemas, authorization, persistence, confirmation policy, and integration tests are ported.
+
+## Transport and lifecycle boundary
+
+FastAPI binds to `127.0.0.1:8765` and runs while the app is in use. It is not a 24/7 service. Android can kill the process. The app-private SQLite database is normally retained across app process restarts but is removed by uninstall/clear-data unless separately backed up.
+
+Remote access needs a separately designed HTTPS and device-authentication architecture. Never relax loopback enforcement to make the app connect over LAN.
