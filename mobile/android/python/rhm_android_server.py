@@ -282,7 +282,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         dependencies=[Depends(require_local_token)],
     )
     def update_task(task_id: UUID, payload: TaskPatch):
-        changes = payload.model_dump(exclude_unset=True, exclude_none=True)
+        changes = payload.model_dump(exclude_unset=True)
         if not changes:
             raise HTTPException(status_code=422, detail="At least one task field is required")
         try:
