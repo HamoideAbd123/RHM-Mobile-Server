@@ -3,6 +3,10 @@ part of 'chat_screen.dart';
 extension _ChatScreenUpdates on _ChatScreenState {
   Future<void> _checkForUpdates({bool silent = false}) async {
     if (_checkingUpdate) return;
+    if (silent &&
+        !await RhmAppUpdatePreferences.instance.isAutomaticCheckEnabled()) {
+      return;
+    }
     _setState(() => _checkingUpdate = true);
     final updater = RhmUpdateService();
     try {
