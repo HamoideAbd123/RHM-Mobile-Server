@@ -229,7 +229,7 @@ object RhmEmbeddedPythonRuntime {
         }
     }
 
-    private fun encryptBackupFile(
+    internal fun encryptBackupFile(
         source: File,
         destination: File,
         passphrase: String
@@ -277,7 +277,7 @@ object RhmEmbeddedPythonRuntime {
         }
     }
 
-    private fun decryptBackupFile(
+    internal fun decryptBackupFile(
         source: File,
         destination: File,
         passphrase: String
