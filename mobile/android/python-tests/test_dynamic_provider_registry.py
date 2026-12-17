@@ -80,6 +80,22 @@ class DynamicProviderRegistryTests(unittest.TestCase):
         self.assertEqual(route.provider, "custom_acme")
         self.assertEqual(route.model, "acme-chat-latest")
 
+    def test_automatic_routing_includes_registered_custom_providers(self):
+        status = ProviderStatus(
+            "custom_acme",
+            "cloud",
+            "available",
+            True,
+            ["acme-chat-latest"],
+            display_name="Acme AI",
+        )
+        route = ModelRouter().route(
+            ModelRequest(task_type="chat", prompt="hello"),
+            statuses=[status],
+        )
+        self.assertEqual(route.provider, "custom_acme")
+        self.assertEqual(route.model, "acme-chat-latest")
+
     def test_custom_provider_rejects_private_http_and_ambiguous_identifiers(self):
         for bad_url in (
             "http://api.acme.example/v1",
