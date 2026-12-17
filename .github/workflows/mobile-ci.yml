@@ -28,9 +28,10 @@ permissions:
   contents: read
 
 concurrency:
-  # Push and pull_request for the same feature branch share one expensive ARM64 wheel build.
-  group: rhm-mobile-ci-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  # Keep one complete validation run per immutable commit. New documentation or
+  # source commits must not cancel a build that is already validating another SHA.
+  group: rhm-mobile-ci-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   flutter:
