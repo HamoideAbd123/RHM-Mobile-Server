@@ -589,3 +589,36 @@ class RhmAppUpdateNotifications {
     return true;
   }
 }
+
+
+class RhmAppUpdatePreferences {
+  RhmAppUpdatePreferences._();
+
+  static final RhmAppUpdatePreferences instance = RhmAppUpdatePreferences._();
+  static const _automaticChecksKey = 'rhm.app_update.automatic_checks_enabled';
+
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(
+      resetOnError: false,
+      migrateOnAlgorithmChange: true,
+      migrateWithBackup: true,
+    ),
+  );
+
+  Future<bool> isAutomaticCheckEnabled() async {
+    try {
+      final value = await _storage.read(key: _automaticChecksKey);
+      // Preserve the current updater behavior for existing installations.
+      return value == null || value == 'true';
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> setAutomaticCheckEnabled(bool enabled) async {
+    await _storage.write(
+      key: _automaticChecksKey,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+}
