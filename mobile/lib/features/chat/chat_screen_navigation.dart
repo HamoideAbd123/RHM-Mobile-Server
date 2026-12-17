@@ -689,6 +689,17 @@ extension _ChatScreenNavigation on _ChatScreenState {
             ),
           if (showServerModules &&
               isModuleAvailableInRuntime(
+                'files',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
+            _hubTile(
+              icon: Icons.folder_open_outlined,
+              title: 'الملفات المحلية',
+              subtitle: 'رفع وحفظ واستعراض الملفات داخل الهاتف',
+              onTap: () => _openWorkspace('files'),
+            ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
                 'agent',
                 embeddedAndroidRuntime: embeddedRuntime,
               ))
