@@ -77,5 +77,7 @@ The current branch implements the first Android delivery slice:
 
 - Custom providers must implement the OpenAI-compatible `GET /models` and `POST /chat/completions` protocol. Other protocols (Anthropic Messages, native Gemini API, etc.) require dedicated adapters and are not claimed as supported by this slice.
 - Automatic identification is best-effort: AIza and sk-proj prefixes are hints; generic sk- keys require a provider choice. Provider selection plus a successful models request is the actual confirmation.
-- Custom endpoints are restricted to HTTPS hostnames; loopback, literal IP, local suffixes, credentials in the URL, query strings, and fragments are rejected. Redirects are disabled on catalog requests.
+- Custom endpoints are restricted to HTTPS hostnames; loopback, literal IP, local suffixes, credentials in the URL, query strings, and fragments are rejected. DNS answers are checked at model discovery and provider construction; every returned address must be globally routable. The configuration save path performs syntax checks only, so the Android local runtime can still start while offline.
+- The DNS check reduces private-network SSRF exposure but does not pin resolved addresses into the HTTP transport. A DNS-rebinding time-of-check/time-of-use window remains and must be eliminated or formally accepted before production rollout. Redirects are disabled on catalog and chat requests.
+- Dynamic model catalogs are cached for 30 seconds using provider ID, endpoint and a one-way credential fingerprint; the credential itself is not placed in the cache key.
 - CI and physical-device verification must pass before treating this as a release-ready feature. CI does not validate any user's live API key.
