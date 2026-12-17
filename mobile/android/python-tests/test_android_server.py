@@ -1086,6 +1086,168 @@ class AndroidServerTests(unittest.TestCase):
         self.assertIsNone(agent_store.get_run(run_id, owner_id="different-owner"))
         self.assertIsNone(agent_store.get_approval(approval_id, owner_id="different-owner"))
 
+    def test_multi_agent_task_plan_validates_dag_and_persists_topological_order(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "DAG planning project"},
+        ).json()
+        project_id = project["id"]
+
+        agent_ids = []
+        for name in ("Research agent", "Review agent"):
+            profile = self.client.post(
+                "/agents",
+                headers=headers,
+                json={
+                    "name": name,
+                    "role": "planner",
+                    "instructions": "Prepare a bounded plan without executing external actions.",
+                    "capabilities": ["project.read"],
+                    "allowed_tools": ["read_project"],
+                },
+            )
+            self.assertEqual(profile.status_code, 200)
+            agent_id = profile.json()["agent_id"]
+            agent_ids.append(agent_id)
+            grant = self.client.post(
+                f"/agents/{agent_id}/projects/{project_id}/grant",
+                headers=headers,
+                json={
+                    "confirm": True,
+                    "capabilities": ["project.read"],
+                    "allowed_tools": ["read_project"],
+                },
+            )
+            self.assertEqual(grant.status_code, 200)
+
+        planned = self.client.post(
+            "/agent-plans",
+            headers=headers,
+            json={
+                "project_id": project_id,
+                "title": "Research then review",
+                "tasks": [
+                    {
+                        "task_id": "review",
+                        "agent_id": agent_ids[1],
+                        "description": "Review the research notes.",
+                        "depends_on": ["research"],
+                    },
+                    {
+                        "task_id": "research",
+                        "agent_id": agent_ids[0],
+                        "description": "Read project materials and prepare notes.",
+                        "depends_on": [],
+                    },
+                ],
+            },
+        )
+        self.assertEqual(planned.status_code, 200)
+        plan = planned.json()
+        self.assertEqual(plan["status"], "planned")
+        self.assertFalse(plan["execution_enabled"])
+        self.assertEqual(plan["topological_order"], ["research", "review"])
+        self.assertEqual(len(plan["tasks"]), 2)
+
+        detail = self.client.get(
+            f"/agent-plans/{plan['plan_id']}",
+            headers=headers,
+        )
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["title"], "Research then review")
+
+        filtered = self.client.get(
+            f"/agent-plans?project_id={project_id}",
+            headers=headers,
+        )
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual([item["plan_id"] for item in filtered.json()], [plan["plan_id"]])
+
+        wrong_owner = self.app.state.agent_control_plane.get_plan(
+            plan["plan_id"],
+            owner_id="another-owner",
+        )
+        self.assertIsNone(wrong_owner)
+
+    def test_multi_agent_plan_rejects_cycles_duplicate_ids_and_missing_project_grants(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Invalid DAG project"},
+        ).json()
+        profile = self.client.post(
+            "/agents",
+            headers=headers,
+            json={
+                "name": "Planner",
+                "role": "planner",
+                "instructions": "Create plans but never execute tools or actions.",
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        ).json()
+        agent_id = profile["agent_id"]
+
+        payload = {
+            "project_id": project["id"],
+            "title": "Cycle",
+            "tasks": [
+                {
+                    "task_id": "first",
+                    "agent_id": agent_id,
+                    "description": "First task",
+                    "depends_on": ["second"],
+                },
+                {
+                    "task_id": "second",
+                    "agent_id": agent_id,
+                    "description": "Second task",
+                    "depends_on": ["first"],
+                },
+            ],
+        }
+        no_grant = self.client.post("/agent-plans", headers=headers, json=payload)
+        self.assertEqual(no_grant.status_code, 422)
+
+        self.client.post(
+            f"/agents/{agent_id}/projects/{project['id']}/grant",
+            headers=headers,
+            json={
+                "confirm": True,
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        )
+        cycle = self.client.post("/agent-plans", headers=headers, json=payload)
+        self.assertEqual(cycle.status_code, 422)
+
+        duplicate = self.client.post(
+            "/agent-plans",
+            headers=headers,
+            json={
+                "project_id": project["id"],
+                "title": "Duplicate task IDs",
+                "tasks": [
+                    {
+                        "task_id": "same",
+                        "agent_id": agent_id,
+                        "description": "First",
+                        "depends_on": [],
+                    },
+                    {
+                        "task_id": "same",
+                        "agent_id": agent_id,
+                        "description": "Second",
+                        "depends_on": [],
+                    },
+                ],
+            },
+        )
+        self.assertEqual(duplicate.status_code, 422)
+
     def test_agent_approval_rejects_secrets_ungranted_tools_and_missing_confirmation(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
         project = self.client.post(
