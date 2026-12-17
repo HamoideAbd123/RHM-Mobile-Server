@@ -11,7 +11,9 @@ from rhm_android_server import (
     _RUNTIME,
     configure_cloud_providers_json,
     create_app,
+    export_application_backup,
     export_database_snapshot,
+    restore_application_backup,
     restore_database_snapshot,
 )
 
@@ -810,6 +812,111 @@ class AndroidServerTests(unittest.TestCase):
         finally:
             remote_client.close()
 
+
+    def test_complete_application_backup_restores_sqlite_and_local_file_blobs(self):
+        import json
+        import uuid
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        uploaded = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "text/plain",
+                "x-rhm-file-name": "notes.md",
+            },
+            content=b"Original local file content.",
+        )
+        self.assertEqual(uploaded.status_code, 200)
+        original_file_id = uuid.UUID(uploaded.json()["file_id"])
+        database_path = self.app.state.core_store.database_path
+        files_path = str(Path(database_path).parent / "rhm_files")
+        archive_path = str(Path(self.temp_dir.name) / "complete-backup.bundle")
+
+        metadata = json.loads(
+            export_application_backup(database_path, files_path, archive_path)
+        )
+        self.assertEqual(metadata["file_count"], 1)
+        self.assertGreater(metadata["size"], metadata["database_size"])
+        self.assertEqual(len(metadata["sha256"]), 64)
+
+        deleted = self.client.request(
+            "DELETE",
+            f"/files/{original_file_id}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(
+            self.client.get(f"/files/{original_file_id}", headers=headers).status_code,
+            404,
+        )
+
+        # Restore the whole bundle; both SQLite metadata and the file blob return.
+        restored = json.loads(
+            restore_application_backup(archive_path, database_path, files_path)
+        )
+        self.assertTrue(restored["restored"])
+        self.assertEqual(restored["file_count"], 1)
+        self.app.state.core_store.close()
+        self.app.state.core_store.initialize()
+
+        file_path, file_metadata = self.app.state.local_file_store.open_path(
+            original_file_id,
+        )
+        self.assertEqual(file_metadata["name"], "notes.md")
+        self.assertEqual(file_path.read_bytes(), b"Original local file content.")
+
+    def test_complete_application_backup_rejects_missing_or_tampered_file_blobs(self):
+        import json
+        import zipfile
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        uploaded = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "text/plain",
+                "x-rhm-file-name": "safe.txt",
+            },
+            content=b"Safe file.",
+        )
+        self.assertEqual(uploaded.status_code, 200)
+        database_path = self.app.state.core_store.database_path
+        files_path = str(Path(database_path).parent / "rhm_files")
+        archive_path = Path(self.temp_dir.name) / "complete-backup.bundle"
+        export_application_backup(database_path, files_path, archive_path)
+
+        with zipfile.ZipFile(archive_path, "r") as source:
+            names = source.namelist()
+            entries = {name: source.read(name) for name in names}
+        file_entry = next(name for name in names if name.startswith("files/"))
+        entries[file_entry] = b"tampered local file"
+
+        tampered_path = Path(self.temp_dir.name) / "tampered-backup.bundle"
+        with zipfile.ZipFile(tampered_path, "w", compression=zipfile.ZIP_STORED) as target:
+            for name, data in entries.items():
+                target.writestr(name, data)
+
+        before_files = self.app.state.local_file_store.list()
+        with self.assertRaises(ValueError):
+            restore_application_backup(
+                tampered_path,
+                database_path,
+                files_path,
+            )
+        after_files = self.app.state.local_file_store.list()
+        self.assertEqual(
+            [item["file_id"] for item in before_files],
+            [item["file_id"] for item in after_files],
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/files/{uploaded.json()['file_id']}/content",
+                headers=headers,
+            ).content,
+            b"Safe file.",
+        )
 
     def test_local_file_upload_list_download_and_confirmed_delete(self):
         import uuid
