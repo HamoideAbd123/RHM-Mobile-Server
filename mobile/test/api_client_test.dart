@@ -543,7 +543,7 @@ void main() {
       httpClient: MockClient((request) async {
         expect(request.url.path, endsWith('/messages/stream'));
         return http.Response(
-          'event: error\ndata: {"detail":"No configured cloud AI provider is available."}\n\n',
+          'event: error\ndata: {"detail":"provider_not_configured"}\n\n',
           200,
           headers: {'content-type': 'text/event-stream'},
         );
@@ -561,7 +561,7 @@ void main() {
             .having(
               (error) => error.message,
               'message',
-              contains('No configured cloud AI provider'),
+              contains('لم يُحفظ مفتاح هذا المزوّد'),
             )
             .having(
               (error) => error.message,
