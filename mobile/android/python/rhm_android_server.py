@@ -751,6 +751,8 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         Path(database_path).expanduser().resolve().parent / "rhm_files",
     )
 
+    local_file_store.reconcile_orphaned_blobs(owner_id=ANDROID_LOCAL_OWNER_ID)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         try:
