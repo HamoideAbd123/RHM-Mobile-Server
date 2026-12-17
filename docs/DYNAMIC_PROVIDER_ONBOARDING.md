@@ -40,8 +40,8 @@ Replace the Android-only three-field credential dialog (Gemini, DeepSeek, OpenAI
 - Recognized OpenAI key: one OpenAI-only validation call, successful model discovery, key redacted.
 - Ambiguous `sk-` key: no network call until user selects a provider.
 - Unknown key: no network call until user selects a built-in provider or supplies a custom endpoint.
-- Invalid key, insufficient balance, rate limit, timeout, malformed catalog, and offline mode return safe actionable states.
-- Add/update/remove provider updates the Chat picker without restarting the app.
+- Invalid credentials, rate limits, timeouts, malformed catalogs, and offline mode return safe status categories; account billing limits may require an additional provider-specific diagnostic.
+- Adding a validated provider updates the Chat picker without restarting the app. Editing and removing saved provider profiles remain follow-up work.
 - App restart restores provider metadata and credentials from secure storage.
 - Provider key never appears in SQLite, logs, diagnostics, HTTP responses, crash reports, or widget state.
 - Custom endpoint validation rejects non-HTTPS public endpoints by default, localhost/private/link-local IPs, credentials in URLs, redirects, and unsupported protocols.
@@ -56,9 +56,9 @@ Replace the Android-only three-field credential dialog (Gemini, DeepSeek, OpenAI
 5. Wire live provider/model selection into Chat, add migration only if non-secret metadata must be persisted, and test upgrade compatibility.
 6. Run Python, Flutter, Kotlin, and Android ARM64 CI; then test on the user's phone with a key they enter locally.
 
-## Current status
+## Baseline before implementation
 
-This document defines the target design only. It does not claim that the dynamic onboarding flow has been implemented yet. The current app still has fixed Gemini, DeepSeek, and OpenAI credential fields and a fixed credential bridge.
+At the time this proposal was written, the Android app used fixed Gemini, DeepSeek, and OpenAI credential fields and a fixed credential bridge. The initial implementation in this branch replaces that add-provider flow with the first dynamic registry slice described below.
 
 ## Implemented in the PR branch
 
