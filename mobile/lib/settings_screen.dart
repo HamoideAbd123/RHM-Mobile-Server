@@ -156,7 +156,7 @@ class RhmSettingsScreen extends StatelessWidget {
                       ...available.map(
                         (provider) => DropdownMenuItem<String>(
                           value: provider.provider,
-                          child: Text(provider.provider),
+                          child: Text(provider.displayName ?? provider.provider),
                         ),
                       ),
                     ],
