@@ -34,7 +34,10 @@ SERVER_PORT = 8765
 STARTUP_TIMEOUT_SECONDS = 20.0
 STOP_TIMEOUT_SECONDS = 8.0
 MAX_DATABASE_SNAPSHOT_BYTES = 128 * 1024 * 1024
-SUPPORTED_DATABASE_REVISIONS = {"0005_conversation_project_scope"}
+SUPPORTED_DATABASE_REVISIONS = {
+    "0005_conversation_project_scope",
+    "0006_android_agent_foundation",
+}
 
 
 def _is_loopback(host: str | None) -> bool:
