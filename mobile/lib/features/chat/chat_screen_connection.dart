@@ -220,7 +220,7 @@ extension _ChatScreenConnection on _ChatScreenState {
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'المزوّد',
-                    helperText: 'Google Gemini يُكتشف من بادئة AIza؛ المفاتيح sk- تحتاج اختياراً يدوياً.',
+                    helperText: 'يمكن التعرف على Gemini (AIza) وبعض مفاتيح OpenAI (sk-proj-). مفاتيح sk- العامة تحتاج اختياراً يدوياً.',
                   ),
                   items: const [
                     DropdownMenuItem(value: 'auto', child: Text('تعرّف تلقائي')),
@@ -282,7 +282,9 @@ extension _ChatScreenConnection on _ChatScreenState {
                   setDialogState(() => dialogError = 'تحقق من طول مفتاح API.');
                   return;
                 }
-                if (selectedType == 'auto' && !key.startsWith('AIza')) {
+                if (selectedType == 'auto' &&
+                    !key.startsWith('AIza') &&
+                    !key.startsWith('sk-proj-')) {
                   setDialogState(() => dialogError =
                       'لم يمكن تحديد المزوّد بثقة. اختر OpenAI أو DeepSeek أو المزوّد المناسب.');
                   return;
@@ -305,7 +307,9 @@ extension _ChatScreenConnection on _ChatScreenState {
     try {
       if (saved != true) return;
       final apiKey = keyController.text.trim();
-      final providerType = selectedType == 'auto' ? 'gemini' : selectedType;
+      final providerType = selectedType == 'auto'
+          ? (apiKey.startsWith('AIza') ? 'gemini' : 'openai')
+          : selectedType;
 
       if (providerType == 'custom') {
         final metadata = await _readDynamicProviderMetadata();
@@ -323,6 +327,7 @@ extension _ChatScreenConnection on _ChatScreenState {
           {...newMetadata, 'api_key': apiKey},
         ];
         await RhmEmbeddedPythonProbe.configureDynamicProviders(nextRuntime);
+        var credentialPersisted = false;
         try {
           final discovered = await _validateConfiguredProvider(providerId);
           await _ChatScreenState._storage.write(
@@ -333,6 +338,7 @@ extension _ChatScreenConnection on _ChatScreenState {
             key: _ChatScreenState._dynamicProviderProfilesStorageKey,
             value: jsonEncode(nextMetadata),
           );
+          credentialPersisted = true;
           await _loadProviders();
           _setState(() {
             _preferredProvider = providerId;
@@ -340,7 +346,16 @@ extension _ChatScreenConnection on _ChatScreenState {
           });
           await _persistAppPreferences();
         } catch (_) {
-          await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+          if (!credentialPersisted) {
+            await _ChatScreenState._storage.delete(
+              key: _ChatScreenState._dynamicProviderKeyPrefix + providerId,
+            );
+            await _ChatScreenState._storage.write(
+              key: _ChatScreenState._dynamicProviderProfilesStorageKey,
+              value: jsonEncode(metadata),
+            );
+            await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+          }
           rethrow;
         }
       } else {
@@ -365,12 +380,14 @@ extension _ChatScreenConnection on _ChatScreenState {
           'openai': previousValues[2] ?? '',
         };
         await RhmEmbeddedPythonProbe.configureCloudProviders(updatedValues);
+        var credentialPersisted = false;
         try {
           final discovered = await _validateConfiguredProvider(providerType);
           await _ChatScreenState._storage.write(
             key: storageKeys[providerType]!,
             value: apiKey,
           );
+          credentialPersisted = true;
           await _loadProviders();
           _setState(() {
             _preferredProvider = providerType;
@@ -378,7 +395,9 @@ extension _ChatScreenConnection on _ChatScreenState {
           });
           await _persistAppPreferences();
         } catch (_) {
-          await RhmEmbeddedPythonProbe.configureCloudProviders(oldValues);
+          if (!credentialPersisted) {
+            await RhmEmbeddedPythonProbe.configureCloudProviders(oldValues);
+          }
           rethrow;
         }
       }
