@@ -453,6 +453,53 @@ extension RhmWorkspaceApi on RhmApiClient {
     }).toList();
   }
 
+  Future<List<Map<String, dynamic>>> listAgentPlans({
+    String? projectId,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final query = <String, String>{
+      'limit': '$limit',
+      'offset': '$offset',
+      if (projectId != null && projectId.isNotEmpty) 'project_id': projectId,
+    };
+    final response = await _send(
+      http.Request('GET', _endpoint('agent-plans').replace(queryParameters: query)),
+    );
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تحميل خطط الوكلاء (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! List) throw const RhmApiException('استجابة خطط الوكلاء غير صالحة.');
+    return data.map((item) {
+      if (item is! Map) throw const RhmApiException('خطة وكيل غير صالحة.');
+      return Map<String, dynamic>.from(item);
+    }).toList();
+  }
+
+  Future<Map<String, dynamic>> createAgentPlan({
+    required String projectId,
+    required String title,
+    required List<Map<String, dynamic>> tasks,
+  }) async {
+    final request = http.Request('POST', _endpoint('agent-plans'))
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({
+        'project_id': projectId,
+        'title': title,
+        'tasks': tasks,
+      });
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر حفظ خطة الوكلاء (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic> || data['plan_id'] is! String) {
+      throw const RhmApiException('استجابة خطة الوكلاء غير صالحة.');
+    }
+    return data;
+  }
+
   Future<Map<String, dynamic>> createAgentRun({
     required String agentId,
     required String projectId,
