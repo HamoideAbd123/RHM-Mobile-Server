@@ -41,7 +41,7 @@ Replace the Android-only three-field credential dialog (Gemini, DeepSeek, OpenAI
 - Ambiguous `sk-` key: no network call until user selects a provider.
 - Unknown key: no network call until user selects a built-in provider or supplies a custom endpoint.
 - Invalid credentials, rate limits, timeouts, malformed catalogs, and offline mode return safe status categories; account billing limits may require an additional provider-specific diagnostic.
-- Adding a validated provider updates the Chat picker without restarting the app. Editing and removing saved provider profiles remain follow-up work.
+- Adding a validated provider updates the Chat picker without restarting the app. The current branch also supports renaming custom providers, rotating their API key only after successful model validation, and removing the profile/key while retaining conversation history. Each management operation updates the in-memory Python registry and secure-storage metadata with rollback on failure.
 - App restart restores provider metadata and credentials from secure storage.
 - Provider key never appears in SQLite, logs, diagnostics, HTTP responses, crash reports, or widget state.
 - Custom endpoint validation rejects non-HTTPS public endpoints by default, localhost/private/link-local IPs, credentials in URLs, redirects, and unsupported protocols.
