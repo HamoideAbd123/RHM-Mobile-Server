@@ -778,6 +778,33 @@ extension _ChatScreenConnection on _ChatScreenState {
     }
   }
 
+  Future<List<RhmProviderInfo>> _refreshProvidersForSettings() async {
+    final api = _api;
+    if (api == null) {
+      throw const RhmApiException('خادم RHM غير متصل.');
+    }
+    final values = await api.getProviders();
+    if (!mounted) return values;
+    _setState(() {
+      _providers = values;
+      final matches = values.where(
+        (provider) =>
+            provider.provider == _preferredProvider &&
+            provider.configured &&
+            provider.models.isNotEmpty,
+      );
+      if (matches.isEmpty) {
+        _preferredProvider = null;
+        _preferredModel = null;
+      } else if (_preferredModel != null &&
+          !matches.first.models.contains(_preferredModel)) {
+        _preferredModel = null;
+      }
+    });
+    await _persistAppPreferences();
+    return values;
+  }
+
   Future<void> _loadProviders() async {
     if (_api == null) return;
     _setState(() => _loadingProviders = true);
