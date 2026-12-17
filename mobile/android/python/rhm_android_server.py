@@ -581,9 +581,27 @@ class _EmbeddedServer:
             server.run()
         except Exception as exc:
             # Never surface exception text: it may contain paths or request data.
-            self.failure_code = type(exc).__name__
+            with self.lock:
+                self.failure_code = type(exc).__name__
         finally:
-            pass
+            # A worker can exit without a stop request (for example, an
+            # unexpected Uvicorn failure). Detach and close its store here so
+            # provider keys are cleared immediately and SQLite is disposed.
+            store = None
+            with self.lock:
+                if self.server is server:
+                    store = self.store
+                    self.store = None
+                    self.server = None
+                    if self.thread is threading.current_thread():
+                        self.thread = None
+            if store is not None:
+                try:
+                    store.close()
+                except Exception:
+                    # Do not leak exception details into logs or status.
+                    with self.lock:
+                        self.failure_code = self.failure_code or "RuntimeStoreCleanupFailed"
 
     def start(
         self,

@@ -87,16 +87,15 @@ Host CI proves the Python service and HTTP boundary on Linux. It does not prove 
 
 - The Flutter settings surface now stores Gemini, DeepSeek and OpenAI keys through Android secure storage and passes them to the embedded Python runtime over a private MethodChannel. The app-level chat UI is connected to Core ChatService and SSE. CI uses mocked provider adapters; live provider authentication, billing/quota behavior and real network responses still require device testing with a user-supplied key.
 - MCP, device pairing, notifications and background startup are not integrated into the embedded server.
-- The generated APK no longer packages the legacy Termux controller, boot receiver, or foreground monitor service. Reference source files remain in the repository but are excluded from the build.
+- The generated APK no longer packages the legacy Termux controller, boot receiver, or foreground monitor service. Reference source files remain in the repository but are excluded from the build. The Android Activity/More navigation surfaces show only implemented embedded modules; full-server-only destinations remain available in the full RHM server deployment.
 - No PostgreSQL code or production Core database is changed.
 - No persistent user database is migrated or touched by CI. Every Python test uses a disposable temporary SQLite database.
-- Legacy Termux implementation files remain in the repository for reference, but the Android runtime screen and chat bootstrap now use the embedded server and do not invoke those controls.
 - Physical-device verification is still required: cold start, start/stop, API authentication, SQLite write/read persistence across process restart, and safe behavior when Android kills the application.
 
 ## Acceptance checklist
 
-- [ ] Python integration tests pass in CI, including ChatService idempotency and SSE tests.
-- [ ] Flutter tests cover authenticated SSE turn completion and safe error handling.
+- [x] Python integration tests pass in CI, including ChatService idempotency and SSE tests (host-side temporary SQLite databases).
+- [ ] Flutter tests cover authenticated SSE turn completion, safe error handling, and Android embedded-module gating.
 - [ ] ARM64 APK build and Flutter/Kotlin validation pass with the Core slice.
 - [ ] Chaquopy FastAPI actually starts on the target phone.
 - [ ] Local bearer-authenticated project/task round-trip succeeds on the phone.

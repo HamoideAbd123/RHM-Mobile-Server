@@ -683,6 +683,35 @@ class AndroidServerTests(unittest.TestCase):
         self.assertEqual(status["status"], "running")
         self.assertFalse(replacement_store.closed)
 
+
+    def test_unexpected_server_worker_exit_closes_store_and_detaches_runtime(self):
+        import threading
+
+        class FakeStore:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        class FakeServer:
+            def run(self):
+                raise RuntimeError("private provider diagnostic must not escape")
+
+        store = FakeStore()
+        fake_server = FakeServer()
+        runtime = _EmbeddedServer()
+        runtime.store = store
+        runtime.server = fake_server
+        runtime.thread = threading.current_thread()
+
+        runtime._run(fake_server)
+
+        self.assertTrue(store.closed)
+        self.assertIsNone(runtime.store)
+        self.assertIsNone(runtime.server)
+        self.assertIsNone(runtime.thread)
+        self.assertEqual(runtime.failure_code, "RuntimeError")
+
     def test_non_loopback_peer_is_denied(self):
         remote_client = TestClient(
             self.app,
