@@ -816,6 +816,141 @@ class AndroidServerTests(unittest.TestCase):
                 ["description", "priority", "status"],
             )
 
+    def test_project_patch_renames_archives_and_records_audit(self):
+        from uuid import UUID
+
+        from sqlalchemy import select
+        from rhm.models.audit import Event
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        created = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Original project", "description": "Original description"},
+        )
+        self.assertEqual(created.status_code, 200)
+        project_id = created.json()["id"]
+
+        updated = self.client.patch(
+            f"/api/v1/projects/{project_id}",
+            headers=headers,
+            json={
+                "name": "Renamed project",
+                "description": "Updated description",
+                "status": "archived",
+            },
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["name"], "Renamed project")
+        self.assertEqual(updated.json()["description"], "Updated description")
+        self.assertEqual(updated.json()["status"], "archived")
+
+        with self.app.state.core_store.session() as db:
+            event = db.scalar(
+                select(Event).where(
+                    Event.entity_id == UUID(project_id),
+                    Event.action == "project.updated",
+                )
+            )
+            self.assertIsNotNone(event)
+            self.assertEqual(
+                event.payload["changed_fields"],
+                ["description", "name", "status"],
+            )
+
+    def test_project_patch_rejects_duplicate_name_invalid_status_and_missing(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        first = self.client.post(
+            "/projects", headers=headers, json={"name": "Project A"}
+        ).json()
+        self.client.post(
+            "/projects", headers=headers, json={"name": "Project B"}
+        )
+        duplicate = self.client.patch(
+            f"/projects/{first['id']}",
+            headers=headers,
+            json={"name": "Project B"},
+        )
+        self.assertEqual(duplicate.status_code, 409)
+
+        invalid_status = self.client.patch(
+            f"/projects/{first['id']}",
+            headers=headers,
+            json={"status": "deleted"},
+        )
+        self.assertEqual(invalid_status.status_code, 422)
+
+        empty = self.client.patch(
+            f"/projects/{first['id']}",
+            headers=headers,
+            json={},
+        )
+        self.assertEqual(empty.status_code, 422)
+
+        missing = self.client.patch(
+            "/projects/00000000-0000-0000-0000-000000000000",
+            headers=headers,
+            json={"status": "archived"},
+        )
+        self.assertEqual(missing.status_code, 404)
+
+        unauthorized = self.client.patch(
+            f"/projects/{first['id']}",
+            json={"status": "archived"},
+        )
+        self.assertEqual(unauthorized.status_code, 401)
+
+    def test_task_delete_requires_confirmation_and_records_audit(self):
+        from uuid import UUID
+
+        from sqlalchemy import select
+        from rhm.models.audit import Event
+        from rhm.models.task import Task
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        created = self.client.post(
+            "/tasks",
+            headers=headers,
+            json={"title": "Delete me"},
+        ).json()
+        task_id = created["id"]
+
+        rejected = self.client.request(
+            "DELETE",
+            f"/tasks/{task_id}",
+            headers=headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(rejected.status_code, 400)
+
+        deleted = self.client.request(
+            "DELETE",
+            f"/api/v1/tasks/{task_id}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(deleted.json(), {"deleted": True, "id": task_id})
+
+        with self.app.state.core_store.session() as db:
+            self.assertIsNone(db.get(Task, UUID(task_id)))
+            event = db.scalar(
+                select(Event).where(
+                    Event.entity_id == UUID(task_id),
+                    Event.action == "task.deleted",
+                )
+            )
+            self.assertIsNotNone(event)
+            self.assertEqual(event.payload["title"], "Delete me")
+
+        missing = self.client.request(
+            "DELETE",
+            f"/tasks/{task_id}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(missing.status_code, 404)
+
     def test_task_patch_rejects_invalid_empty_and_missing_updates(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
         created = self.client.post(
