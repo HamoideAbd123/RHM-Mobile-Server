@@ -185,6 +185,335 @@ extension _ChatScreenConnection on _ChatScreenState {
       return;
     }
 
+    final metadata = await _readDynamicProviderMetadata();
+    if (!mounted) return;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إدارة مزوّدي الذكاء الاصطناعي'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (metadata.isEmpty)
+                  const ListTile(
+                    leading: Icon(Icons.info_outline),
+                    title: Text('لا توجد مزوّدات مخصصة محفوظة.'),
+                    subtitle: Text('يمكنك إضافة مزوّد متوافق مع OpenAI.'),
+                  ),
+                ...metadata.map((profile) {
+                  final id = profile['provider_id'] ?? '';
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.hub_outlined),
+                    title: Text(profile['display_name'] ?? id),
+                    subtitle: Text(
+                      profile['base_url'] ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: TextDirection.ltr,
+                    ),
+                    trailing: PopupMenuButton<String>(
+                      tooltip: 'إجراءات المزوّد',
+                      onSelected: (value) {
+                        Navigator.pop(dialogContext, '$value:$id');
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'rename',
+                          child: Text('إعادة تسمية'),
+                        ),
+                        PopupMenuItem(
+                          value: 'rotate',
+                          child: Text('تغيير مفتاح API'),
+                        ),
+                        PopupMenuItem(
+                          value: 'remove',
+                          child: Text('حذف المزوّد'),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إغلاق'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, 'add'),
+            icon: const Icon(Icons.add),
+            label: const Text('إضافة مزوّد'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted || action == null) return;
+    if (action == 'add') {
+      await _addCloudProviderCredentials();
+      return;
+    }
+
+    final separator = action.indexOf(':');
+    if (separator <= 0 || separator == action.length - 1) return;
+    final operation = action.substring(0, separator);
+    final providerId = action.substring(separator + 1);
+    switch (operation) {
+      case 'rename':
+        await _renameDynamicProvider(providerId);
+      case 'rotate':
+        await _rotateDynamicProviderKey(providerId);
+      case 'remove':
+        await _removeDynamicProvider(providerId);
+    }
+  }
+
+  Future<void> _renameDynamicProvider(String providerId) async {
+    final metadata = await _readDynamicProviderMetadata();
+    final index = metadata.indexWhere(
+      (profile) => profile['provider_id'] == providerId,
+    );
+    if (index < 0) return;
+    final controller = TextEditingController(
+      text: metadata[index]['display_name'] ?? '',
+    );
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إعادة تسمية المزوّد'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 48,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'اسم المزوّد'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final name = controller.text.trim();
+              if (name.length < 2 || name.length > 48) return;
+              Navigator.pop(dialogContext, name);
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+
+    final previousRuntime = await _runtimeDynamicProviderProfiles(metadata);
+    final updatedMetadata = metadata
+        .map((profile) => Map<String, String>.from(profile))
+        .toList(growable: false);
+    updatedMetadata[index] = {
+      ...updatedMetadata[index],
+      'display_name': value,
+    };
+    try {
+      final nextRuntime = await _runtimeDynamicProviderProfiles(updatedMetadata);
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(nextRuntime);
+      try {
+        await _ChatScreenState._storage.write(
+          key: _ChatScreenState._dynamicProviderProfilesStorageKey,
+          value: jsonEncode(updatedMetadata),
+        );
+      } catch (_) {
+        await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+        rethrow;
+      }
+      await _loadProviders();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم تحديث اسم المزوّد.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر تحديث المزوّد. لم تُغيّر بيانات الاعتماد.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _rotateDynamicProviderKey(String providerId) async {
+    final metadata = await _readDynamicProviderMetadata();
+    if (!metadata.any((profile) => profile['provider_id'] == providerId)) {
+      return;
+    }
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تغيير مفتاح API'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: 'المفتاح الجديد',
+            helperText: 'لن يُستبدل المفتاح الحالي إلا بعد نجاح التحقق من النماذج.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final key = controller.text.trim();
+              if (key.length < 8 || key.length > 4096) return;
+              Navigator.pop(dialogContext, key);
+            },
+            child: const Text('تحقق واستبدل'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+
+    final storageKey = _ChatScreenState._dynamicProviderKeyPrefix + providerId;
+    final previousKey = await _ChatScreenState._storage.read(key: storageKey);
+    if (previousKey == null || previousKey.isEmpty) {
+      throw const RhmApiException('لم يتم العثور على مفتاح محفوظ لهذا المزوّد.');
+    }
+    final previousRuntime = await _runtimeDynamicProviderProfiles(metadata);
+    final nextRuntime = [
+      for (final profile in previousRuntime)
+        if (profile['provider_id'] == providerId)
+          {...profile, 'api_key': value}
+        else
+          profile,
+    ];
+    try {
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(nextRuntime);
+      final discovered = await _validateConfiguredProvider(providerId);
+      try {
+        await _ChatScreenState._storage.write(key: storageKey, value: value);
+      } catch (_) {
+        await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+        rethrow;
+      }
+      await _loadProviders();
+      if (_preferredProvider == providerId &&
+          !discovered.models.contains(_preferredModel)) {
+        _setState(() => _preferredModel = discovered.models.first);
+        await _persistAppPreferences();
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم التحقق من المفتاح الجديد وحفظه.')),
+        );
+      }
+    } catch (error) {
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+      if (mounted) {
+        final message = error is RhmApiException
+            ? error.message
+            : 'فشل تدوير المفتاح. احتُفظ بالمفتاح السابق.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeDynamicProvider(String providerId) async {
+    final metadata = await _readDynamicProviderMetadata();
+    if (!metadata.any((profile) => profile['provider_id'] == providerId)) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف المزوّد'),
+        content: const Text(
+          'سيُحذف إعداد المزوّد ومفتاحه المحفوظ من التخزين الآمن. لن تُحذف المحادثات السابقة.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final storageKey = _ChatScreenState._dynamicProviderKeyPrefix + providerId;
+    final previousKey = await _ChatScreenState._storage.read(key: storageKey);
+    final previousRuntime = await _runtimeDynamicProviderProfiles(metadata);
+    final nextMetadata = metadata
+        .where((profile) => profile['provider_id'] != providerId)
+        .toList(growable: false);
+    final nextRuntime = await _runtimeDynamicProviderProfiles(nextMetadata);
+    await RhmEmbeddedPythonProbe.configureDynamicProviders(nextRuntime);
+    try {
+      await _ChatScreenState._storage.write(
+        key: _ChatScreenState._dynamicProviderProfilesStorageKey,
+        value: jsonEncode(nextMetadata),
+      );
+      await _ChatScreenState._storage.delete(key: storageKey);
+    } catch (_) {
+      await _ChatScreenState._storage.write(
+        key: _ChatScreenState._dynamicProviderProfilesStorageKey,
+        value: jsonEncode(metadata),
+      );
+      if (previousKey != null) {
+        await _ChatScreenState._storage.write(
+          key: storageKey,
+          value: previousKey,
+        );
+      }
+      await RhmEmbeddedPythonProbe.configureDynamicProviders(previousRuntime);
+      rethrow;
+    }
+
+    await _loadProviders();
+    if (_preferredProvider == providerId) {
+      _setState(() {
+        _preferredProvider = null;
+        _preferredModel = null;
+      });
+      await _persistAppPreferences();
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم حذف المزوّد ومفتاحه المحفوظ.')),
+      );
+    }
+  }
+
+  Future<void> _addCloudProviderCredentials() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    if (!_connectionReady || _api == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('شغّل خادم RHM المحلي أولاً.')),
+      );
+      return;
+    }
+
     final keyController = TextEditingController();
     final nameController = TextEditingController();
     final urlController = TextEditingController();
