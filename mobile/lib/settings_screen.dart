@@ -43,7 +43,7 @@ class RhmSettingsScreen extends StatelessWidget {
   final VoidCallback onOpenVoiceDiagnostics;
   final VoidCallback onOpenAudioLibrary;
   final VoidCallback onCheckAppUpdates;
-  final VoidCallback? onRefreshProviders;
+  final Future<List<RhmProviderInfo>> Function()? onRefreshProviders;
   final VoidCallback onConfigureCloudProviders;
   final bool testingProvider;
   final Future<void> Function() onTestProvider;
@@ -56,21 +56,10 @@ class RhmSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     var selectedThemeMode = themeMode;
-    final available = <RhmProviderInfo>[];
-    final seenProviders = <String>{};
-    for (final provider in providers) {
-      if (provider.configured &&
-          provider.models.isNotEmpty &&
-          seenProviders.add(provider.provider)) {
-        available.add(provider);
-      }
-    }
-    var selectedProvider = available.any(
-      (provider) => provider.provider == preferredProvider,
-    )
-        ? preferredProvider
-        : null;
+    var providerCatalog = List<RhmProviderInfo>.of(providers);
+    var selectedProvider = preferredProvider;
     var selectedModel = preferredModel;
+    var providerRefreshRunning = false;
     var providerTestRunning = testingProvider;
 
     return Scaffold(
@@ -148,6 +137,21 @@ class RhmSettingsScreen extends StatelessWidget {
               padding: const EdgeInsets.all(14),
               child: StatefulBuilder(
                 builder: (context, setProviderState) {
+                  final available = <RhmProviderInfo>[];
+                  final seenProviders = <String>{};
+                  for (final provider in providerCatalog) {
+                    if (provider.configured &&
+                        provider.models.isNotEmpty &&
+                        seenProviders.add(provider.provider)) {
+                      available.add(provider);
+                    }
+                  }
+                  if (!available.any(
+                    (provider) => provider.provider == selectedProvider,
+                  )) {
+                    selectedProvider = null;
+                    selectedModel = null;
+                  }
                   final selected = available.where(
                     (provider) => provider.provider == selectedProvider,
                   );
@@ -220,9 +224,54 @@ class RhmSettingsScreen extends StatelessWidget {
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
                     child: TextButton.icon(
-                      onPressed: onRefreshProviders,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('تحديث قائمة المزوّدين والنماذج'),
+                      onPressed: onRefreshProviders == null || providerRefreshRunning
+                          ? null
+                          : () async {
+                              setProviderState(
+                                () => providerRefreshRunning = true,
+                              );
+                              try {
+                                final refreshed = await onRefreshProviders!();
+                                if (!context.mounted) return;
+                                setProviderState(() {
+                                  providerCatalog = refreshed;
+                                  if (!refreshed.any(
+                                    (provider) =>
+                                        provider.provider == selectedProvider &&
+                                        provider.configured &&
+                                        provider.models.isNotEmpty,
+                                  )) {
+                                    selectedProvider = null;
+                                    selectedModel = null;
+                                  }
+                                });
+                              } catch (_) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('تعذر تحديث قائمة المزوّدين. تحقق من اتصال الخادم ثم أعد المحاولة.'),
+                                    ),
+                                  );
+                                }
+                              } finally {
+                                if (context.mounted) {
+                                  setProviderState(
+                                    () => providerRefreshRunning = false,
+                                  );
+                                }
+                              }
+                            },
+                      icon: providerRefreshRunning
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh),
+                      label: Text(
+                        providerRefreshRunning
+                            ? 'جارٍ تحديث المزوّدين والنماذج…'
+                            : 'تحديث قائمة المزوّدين والنماذج',
+                      ),
                     ),
                   ),
                   Align(
