@@ -811,6 +811,154 @@ class AndroidServerTests(unittest.TestCase):
             remote_client.close()
 
 
+    def test_local_file_upload_list_download_and_confirmed_delete(self):
+        import uuid
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "File project"},
+        )
+        self.assertEqual(project.status_code, 200)
+        project_id = project.json()["id"]
+        payload = b"%PDF-1.7\nRHM local document fixture\n"
+
+        uploaded = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "application/pdf",
+                "x-rhm-file-name": "research-notes.pdf",
+                "x-rhm-project-id": project_id,
+            },
+            content=payload,
+        )
+        self.assertEqual(uploaded.status_code, 200)
+        record = uploaded.json()
+        file_id = record["file_id"]
+        self.assertEqual(record["name"], "research-notes.pdf")
+        self.assertEqual(record["media_type"], "application/pdf")
+        self.assertEqual(record["size_bytes"], len(payload))
+        self.assertEqual(len(record["sha256"]), 64)
+        self.assertNotIn("storage_key", record)
+
+        listed = self.client.get(
+            f"/files?project_id={project_id}",
+            headers=headers,
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual([item["file_id"] for item in listed.json()], [file_id])
+
+        downloaded = self.client.get(
+            f"/files/{file_id}/content",
+            headers=headers,
+        )
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(downloaded.content, payload)
+        self.assertEqual(downloaded.headers["content-type"], "application/pdf")
+
+        self.assertIsNone(
+            self.app.state.local_file_store.get(
+                uuid.UUID(file_id),
+                owner_id="another-owner",
+            )
+        )
+
+        rejected = self.client.request(
+            "DELETE",
+            f"/files/{file_id}",
+            headers=headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(rejected.status_code, 400)
+
+        deleted = self.client.request(
+            "DELETE",
+            f"/files/{file_id}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertTrue(deleted.json()["deleted"])
+        self.assertEqual(
+            self.client.get(
+                f"/files/{file_id}/content",
+                headers=headers,
+            ).status_code,
+            404,
+        )
+
+    def test_local_files_reject_wrong_signatures_paths_and_active_content(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        wrong_signature = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "application/pdf",
+                "x-rhm-file-name": "fake.pdf",
+            },
+            content=b"<html><script>alert(1)</script></html>",
+        )
+        self.assertEqual(wrong_signature.status_code, 422)
+
+        wrong_extension = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "image/png",
+                "x-rhm-file-name": "image.svg",
+            },
+            content=b"\x89PNG\r\n\x1a\n" + b"safe-bytes",
+        )
+        self.assertEqual(wrong_extension.status_code, 422)
+
+        path_traversal = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "text/plain",
+                "x-rhm-file-name": "../escape.txt",
+            },
+            content=b"plain text",
+        )
+        self.assertEqual(path_traversal.status_code, 422)
+
+        active_text = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "text/plain",
+                "x-rhm-file-name": "active.txt",
+            },
+            content=b"<!DOCTYPE html><script>alert(1)</script>",
+        )
+        self.assertEqual(active_text.status_code, 422)
+
+        unsupported = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "application/x-msdownload",
+                "x-rhm-file-name": "program.exe",
+            },
+            content=b"MZ\x00\x00",
+        )
+        self.assertEqual(unsupported.status_code, 415)
+
+        too_large = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "text/plain",
+                "x-rhm-file-name": "large.txt",
+            },
+            content=b"x" * (10 * 1024 * 1024 + 1),
+        )
+        self.assertEqual(too_large.status_code, 413)
+
+        self.assertEqual(self.client.get("/files").status_code, 401)
+
     def test_project_context_route_uses_core_context_compiler(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
         project = self.client.post(
