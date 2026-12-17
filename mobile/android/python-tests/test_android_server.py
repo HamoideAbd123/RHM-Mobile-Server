@@ -575,6 +575,50 @@ class AndroidServerTests(unittest.TestCase):
             ["user", "assistant"],
         )
 
+    def test_chat_stream_returns_normalized_provider_failure_without_secret(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        conversation = self.client.post(
+            "/conversations",
+            headers=headers,
+            json={"title": "Provider failure"},
+        ).json()
+        url = f"/conversations/{conversation['id']}/messages/stream"
+        payload = {
+            "prompt": "Test the provider failure path",
+            "request_id": "12cf03f7-2fa9-4a23-8cd5-bf55f0d6a124",
+            "preferred_provider": "gemini",
+            "preferred_model": "gemini-3.8-flash",
+        }
+
+        class FakeProvider:
+            def stream_chat(self, messages, model):
+                raise ProviderError(
+                    "gemini",
+                    "authentication_or_permission",
+                    401,
+                )
+                yield ""
+
+        class FakeRouter:
+            def fallback_routes(self, request):
+                return [
+                    SimpleNamespace(
+                        provider="gemini",
+                        model="gemini-3.8-flash",
+                        reason="test provider",
+                    )
+                ]
+
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=FakeProvider()
+        ):
+            response = self.client.post(url, headers=headers, json=payload)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("event: error", response.text)
+        self.assertIn('"detail": "authentication_or_permission"', response.text)
+        self.assertNotIn(TOKEN, response.text)
+
     def test_embedded_provider_catalog_is_cloud_only_and_credentials_are_not_returned(self):
         providers = self.app.state.core_store.list_providers()
         self.assertEqual(
