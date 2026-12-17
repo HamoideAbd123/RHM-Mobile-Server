@@ -59,3 +59,23 @@ Replace the Android-only three-field credential dialog (Gemini, DeepSeek, OpenAI
 ## Current status
 
 This document defines the target design only. It does not claim that the dynamic onboarding flow has been implemented yet. The current app still has fixed Gemini, DeepSeek, and OpenAI credential fields and a fixed credential bridge.
+
+## Implemented in the PR branch
+
+The current branch implements the first Android delivery slice:
+
+- One API-key entry flow replaces the fixed three-field dialog for adding credentials.
+- Local format hints recognize Google API keys beginning with `AIza` and OpenAI project keys beginning with `sk-proj-`. Generic `sk-` keys remain ambiguous and require explicit provider selection; the key is never tried against multiple vendors.
+- Built-in Gemini, OpenAI, and DeepSeek credentials are validated through their configured model-list endpoint before the secure-storage value is replaced.
+- Custom OpenAI-compatible providers can be added with a display name, API key, and HTTPS base URL. Custom profiles are limited to eight and have stable IDs.
+- Credentials are stored separately in Android secure storage, passed to Python through the private Kotlin bridge, and held only in the Python process memory. Profile metadata is stored without credentials.
+- Provider discovery returns a display name and model catalog. The Core ModelRouter and OpenAI-compatible adapter accept registered custom provider IDs.
+- The chat and settings provider pickers show provider display names and select the first discovered model after a successful add.
+- Python and Flutter tests cover registry validation, routing, bridge redaction, and the credential bridge contract.
+
+## Current limitations / acceptance gates
+
+- Custom providers must implement the OpenAI-compatible `GET /models` and `POST /chat/completions` protocol. Other protocols (Anthropic Messages, native Gemini API, etc.) require dedicated adapters and are not claimed as supported by this slice.
+- Automatic identification is best-effort: AIza and sk-proj prefixes are hints; generic sk- keys require a provider choice. Provider selection plus a successful models request is the actual confirmation.
+- Custom endpoints are restricted to HTTPS hostnames; loopback, literal IP, local suffixes, credentials in the URL, query strings, and fragments are rejected. Redirects are disabled on catalog requests.
+- CI and physical-device verification must pass before treating this as a release-ready feature. CI does not validate any user's live API key.
