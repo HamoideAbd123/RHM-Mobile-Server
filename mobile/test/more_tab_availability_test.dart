@@ -33,20 +33,49 @@ void main() {
       );
     });
   });
-}
 
   test('embedded Android exposes only implemented workspace modules', () {
     const embedded = true;
-    expect(isModuleAvailableInRuntime('projects', embeddedAndroidRuntime: embedded), isTrue);
-    expect(isModuleAvailableInRuntime('tasks', embeddedAndroidRuntime: embedded), isTrue);
-    expect(isModuleAvailableInRuntime('memories', embeddedAndroidRuntime: embedded), isTrue);
-    expect(isModuleAvailableInRuntime('voice', embeddedAndroidRuntime: embedded), isTrue);
-    expect(isModuleAvailableInRuntime('agent', embeddedAndroidRuntime: embedded), isFalse);
-    expect(isModuleAvailableInRuntime('devices', embeddedAndroidRuntime: embedded), isFalse);
-    expect(isModuleAvailableInRuntime('mcp', embeddedAndroidRuntime: embedded), isFalse);
-    expect(isModuleAvailableInRuntime('audit', embeddedAndroidRuntime: embedded), isFalse);
-    expect(isModuleAvailableInRuntime('notifications', embeddedAndroidRuntime: embedded), isFalse);
-    expect(isModuleAvailableInRuntime('server-update', embeddedAndroidRuntime: embedded), isFalse);
+    expect(
+      isModuleAvailableInRuntime('projects', embeddedAndroidRuntime: embedded),
+      isTrue,
+    );
+    expect(
+      isModuleAvailableInRuntime('tasks', embeddedAndroidRuntime: embedded),
+      isTrue,
+    );
+    expect(
+      isModuleAvailableInRuntime('memories', embeddedAndroidRuntime: embedded),
+      isTrue,
+    );
+    expect(
+      isModuleAvailableInRuntime('voice', embeddedAndroidRuntime: embedded),
+      isTrue,
+    );
+    expect(
+      isModuleAvailableInRuntime('agent', embeddedAndroidRuntime: embedded),
+      isFalse,
+    );
+    expect(
+      isModuleAvailableInRuntime('devices', embeddedAndroidRuntime: embedded),
+      isFalse,
+    );
+    expect(
+      isModuleAvailableInRuntime('mcp', embeddedAndroidRuntime: embedded),
+      isFalse,
+    );
+    expect(
+      isModuleAvailableInRuntime('audit', embeddedAndroidRuntime: embedded),
+      isFalse,
+    );
+    expect(
+      isModuleAvailableInRuntime('notifications', embeddedAndroidRuntime: embedded),
+      isFalse,
+    );
+    expect(
+      isModuleAvailableInRuntime('server-update', embeddedAndroidRuntime: embedded),
+      isFalse,
+    );
   });
 
   test('full RHM server retains access to advanced modules', () {
@@ -55,3 +84,4 @@ void main() {
     expect(isModuleAvailableInRuntime('devices', embeddedAndroidRuntime: false), isTrue);
     expect(isModuleAvailableInRuntime('audit', embeddedAndroidRuntime: false), isTrue);
   });
+}
