@@ -1,57 +1,75 @@
-# RHM Android database backup and restore
+# RHM Android full application backup and restore
 
 **Implementation branch:** `feature/notion-spec-completion-2026-12-17`  
-**Embedded database:** app-private SQLite (`rhm_mobile_core.sqlite`)  
-**Format version:** `RHMBKP01`
+**Database:** app-private SQLite (`rhm_mobile_core.sqlite`)  
+**Bundle format:** `rhm-application-backup-v1` inside encrypted `.rhmbak`  
+**Supported schema:** `0007_android_local_files`
 
-## Design
+## What is included
 
-The backup contains the app's SQLite database only. AI provider credentials are deliberately excluded because they are stored separately in Android secure storage, not in SQLite. The backup file is encrypted before it is written to shared storage.
+A backup contains the complete local RHM data set needed by the standalone app:
 
-1. The Kotlin host checks whether the embedded server is running and stops it before a restore or database-file snapshot.
-2. Python uses SQLite's online backup API to create a consistent snapshot rather than copying a live database file.
-3. The snapshot is checked with `PRAGMA integrity_check`, the supported Alembic revision, and the required RHM tables. The current backup compatibility allowlist is `0005_conversation_project_scope`.
-4. Kotlin encrypts the snapshot using AES-256-GCM. The key is derived from the user-entered passphrase with PBKDF2-HMAC-SHA256 (600,000 iterations), a fresh 16-byte salt, and a fresh 12-byte nonce. The header and salt are authenticated as additional data.
-5. Android 10+ stores the encrypted `.rhmbak` file in `Downloads/RHM` through MediaStore. Older Android versions use the app-specific Documents directory.
-6. On restore, the selected file is copied by Android's document picker to the app cache. Kotlin validates the format and decrypts to a private temporary file. Python revalidates the SQLite snapshot before replacing the app database.
-7. Before replacing a current database, Python creates a validated rollback copy using SQLite's online backup API (including committed WAL data). The actual replacement is performed using temporary files and atomic rename operations.
+- SQLite data: projects, tasks, Memory, conversations/messages, audit events, agent profiles, project grants, planned runs, approvals, multi-agent DAG plans and local file metadata.
+- The binary contents of every file registered in the app-private local file repository.
+- A manifest containing the schema revision, database SHA-256, file count, opaque storage keys, each file size and SHA-256.
 
-## File format
+Provider API keys and app Bearer tokens are deliberately excluded. Provider credentials remain in Android secure storage, outside SQLite. Signing keys, APK downloads, temporary picker files and transient runtime secrets are also excluded.
 
-- 8-byte magic/version: `RHMBKP01`
-- 16-byte random salt
-- 12-byte random AES-GCM nonce
-- Ciphertext followed by the 16-byte GCM authentication tag
+## Export flow
 
-The AES-GCM authenticated data is the magic/version header followed by the salt. Wrong passwords, altered headers, altered ciphertext and truncated files fail authentication and do not replace the current database.
+1. Kotlin checks the embedded server state and stops it before snapshotting.
+2. Python uses SQLite's online backup API to create a consistent database snapshot.
+3. The snapshot is checked using `PRAGMA integrity_check`, the complete required table set and the supported Alembic revision.
+4. Python verifies every local file registered in `local_files`: generated storage key, existence, size and SHA-256.
+5. Python packages `database.sqlite`, `manifest.json` and `files/<opaque-storage-key>` entries into a bounded ZIP bundle. User filenames are not archive paths.
+6. Kotlin encrypts the entire bundle with AES-256-GCM. The key is derived from the user-entered passphrase using PBKDF2-HMAC-SHA256 (600,000 iterations), a fresh 16-byte salt and a fresh 12-byte nonce. The format header and salt are authenticated data.
+7. Android 10+ saves the encrypted file to `Downloads/RHM` with MediaStore. Older Android versions use the app-specific Documents directory.
 
-## Limits and safety
+## Restore flow
 
-- Maximum plaintext database snapshot: 128 MiB.
-- Passphrase: 12–1024 characters. The app does not save it.
-- The restore selector accepts the `.rhmbak` extension, but the backend also verifies the file magic, authenticated tag, database integrity, table set and Alembic revision.
-- Only files materialized in the app's import cache are accepted by the native bridge; the bridge does not accept arbitrary filesystem paths.
-- The server is stopped before the database file is replaced and the UI requests runtime reconnection afterwards.
-- A failed decrypt or validation leaves the current database untouched. A successful restore keeps a private pre-restore recovery copy.
-- Provider API keys, bearer tokens, Android signing material, notifications and downloaded APKs are not included.
-- No cross-device synchronization is implemented by this feature. Users must transfer the encrypted file themselves and supply the passphrase on the target device.
-- Backups from a different, unknown or newer schema revision are rejected rather than opened speculatively. Each intentional migration must update the compatibility policy and its tests.
+1. The user chooses a `.rhmbak` file with Android's document picker and supplies the passphrase.
+2. Kotlin accepts only a selected file materialized in the app cache, validates the container header and decrypts into app-private temporary storage.
+3. Python validates the ZIP structure, entry paths, entry count, total size, CRCs, manifest, database integrity, current migration revision, required table set and exact metadata/file-set correspondence.
+4. Each file is written to a private staging directory with an opaque generated name and checked against its expected byte count and SHA-256.
+5. Before replacing data, Python creates a consistent rollback snapshot of the current SQLite database and stages the previous local file directory.
+6. The new file directory and database are swapped only after all bundle content has passed validation. If a replacement step fails, the previous database/file tree is restored.
+7. The previous file directory is retained privately after successful restore as a recovery copy. The existing SQLite restore adapter also retains its pre-restore database recovery copy.
 
-## Current implementation files
+## File format and limits
 
-- Python snapshot validation/export/restore: `mobile/android/python/rhm_android_server.py`
-- Android encryption and MediaStore export/import: `mobile/android/kotlin/RhmEmbeddedPythonRuntime.kt.template`
-- Private platform channel: `mobile/android/kotlin/MainActivity.kt.template`
-- Flutter bridge: `mobile/lib/embedded_python_probe.dart`
-- Settings screen: `mobile/lib/database_backup_screen.dart`
-- Python integration tests: `mobile/android/python-tests/test_android_server.py`
+- 8-byte encrypted container magic/version: `RHMBKP01`
+- 16-byte PBKDF2 salt
+- 12-byte AES-GCM nonce
+- Ciphertext and 16-byte GCM authentication tag
+- Inner ZIP format: `rhm-application-backup-v1`
+- Maximum SQLite snapshot: 128 MiB
+- Maximum full application bundle: 256 MiB
+- Maximum individual local file: 10 MiB
+- Maximum local files per bundle: 2,000
+- Passphrase: 12–1,024 characters; not stored by the app
+
+Wrong passwords, altered ciphertext, unknown format revisions, unsafe ZIP paths, duplicate entries, missing/extra files, inconsistent metadata, failed CRCs or SHA-256 mismatches must be rejected without changing current application data.
+
+## Implementation files
+
+- SQLite snapshot and full application package: `mobile/android/python/rhm_android_server.py`
+- Local file repository and metadata: `mobile/android/python/rhm_android_files.py`
+- Native AES-GCM/PBKDF2 and MediaStore: `mobile/android/kotlin/RhmEmbeddedPythonRuntime.kt.template`
+- Private MethodChannel: `mobile/android/kotlin/MainActivity.kt.template`
+- Flutter bridge and settings screen: `mobile/lib/embedded_python_probe.dart`, `mobile/lib/database_backup_screen.dart`
+- Python tests: `mobile/android/python-tests/test_android_server.py`
 - Kotlin crypto tests: `mobile/android/kotlin-test/RhmDatabaseBackupCryptoTest.kt.template`
-- Flutter UI smoke test: `mobile/test/database_backup_screen_test.dart`
+- Flutter screen tests: `mobile/test/database_backup_screen_test.dart`
 
-## Acceptance still required
+## Acceptance checklist
 
-- [ ] CI passes on the exact merge candidate, including Python integration, Flutter tests/analyze, Kotlin unit tests, and ARM64 debug packaging.
-- [ ] Physical Android 10+ test confirms file creation in Downloads/RHM, export after an active chat, valid restore, wrong-password rejection, tampered-file rejection and recovery-copy preservation.
-- [ ] Process death during export/restore leaves either the previous database or the fully restored database, not a partially written database.
-- [ ] Test a near-limit 128 MiB backup on a low-memory device and monitor peak memory, duration and disk usage.
-- [ ] Test restore from a document provider (Downloads / cloud document provider) on the target phone.
+- [ ] Exact implementation branch passes Python integration, Flutter tests/analyze, Kotlin unit tests and ARM64 debug packaging.
+- [ ] Android 10+ phone test confirms full backup contains the SQLite records and local file blobs.
+- [ ] Restore on the same phone recovers projects, conversations, agent data and file contents.
+- [ ] Restore onto a second clean app installation/device recovers the same app data without provider keys.
+- [ ] Wrong passphrase, altered encrypted bytes, missing ZIP file, wrong file hash and unsupported schema are rejected before replacement.
+- [ ] Process death during export/restore leaves the previous data or the fully restored data, never a half-written state.
+- [ ] Near-limit bundle and low-memory testing is performed on the target device.
+- [ ] The user saves the passphrase separately; support cannot recover an encrypted backup without it.
+
+The feature remains proposed until CI passes on the exact final branch SHA and physical Android acceptance is complete.
