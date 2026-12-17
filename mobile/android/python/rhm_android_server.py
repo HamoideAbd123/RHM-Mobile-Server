@@ -432,6 +432,19 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         title: str = Field(min_length=1, max_length=200)
         prompt: str = Field(min_length=1, max_length=20_000)
 
+    class AgentPlanTaskIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        task_id: str = Field(min_length=1, max_length=128)
+        agent_id: str = Field(min_length=1, max_length=128)
+        description: str = Field(min_length=1, max_length=4000)
+        depends_on: list[str] = Field(default_factory=list, max_length=19)
+
+    class AgentPlanIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        project_id: UUID
+        title: str = Field(min_length=1, max_length=200)
+        tasks: list[AgentPlanTaskIn] = Field(min_length=1, max_length=20)
+
     class AgentApprovalIn(BaseModel):
         model_config = ConfigDict(extra="forbid")
         run_id: str = Field(min_length=1, max_length=128)
@@ -566,6 +579,45 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         if not deleted:
             raise HTTPException(status_code=404, detail="Agent project grant not found")
         return {"revoked": True, "agent_id": agent_id, "project_id": str(project_id)}
+
+    @app.get("/agent-plans", dependencies=[Depends(require_local_token)])
+    def list_agent_plans(
+        project_id: UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=100_000),
+    ):
+        return agent_control_plane.list_plans(
+            owner_id=ANDROID_LOCAL_OWNER_ID,
+            project_id=project_id,
+            limit=limit,
+            offset=offset,
+        )
+
+    @app.post("/agent-plans", dependencies=[Depends(require_local_token)])
+    def create_agent_plan(payload: AgentPlanIn):
+        try:
+            return agent_control_plane.create_plan(
+                plan_id=str(uuid.uuid4()),
+                project_id=payload.project_id,
+                title=payload.title,
+                tasks=[task.model_dump() for task in payload.tasks],
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+            )
+        except ValueError:
+            raise HTTPException(
+                status_code=422,
+                detail="Agent task plan is invalid or references an unauthorized agent",
+            ) from None
+
+    @app.get("/agent-plans/{plan_id}", dependencies=[Depends(require_local_token)])
+    def get_agent_plan(plan_id: str):
+        item = agent_control_plane.get_plan(
+            plan_id,
+            owner_id=ANDROID_LOCAL_OWNER_ID,
+        )
+        if item is None:
+            raise HTTPException(status_code=404, detail="Agent plan not found")
+        return item
 
     @app.get("/agent-runs", dependencies=[Depends(require_local_token)])
     def list_agent_runs(
