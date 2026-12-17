@@ -284,6 +284,31 @@ extension RhmWorkspaceApi on RhmApiClient {
     }
   }
 
+  Future<List<RhmAuditEvent>> listActivityEvents({
+    int limit = 50,
+    int offset = 0,
+    String? eventType,
+    String? entityType,
+  }) async {
+    if (limit < 1 || limit > 100 || offset < 0 || offset > 100000) {
+      throw const RhmApiException('معاملات صفحة النشاط غير صالحة.');
+    }
+    final query = <String, String>{
+      'limit': '$limit',
+      'offset': '$offset',
+      if (eventType != null && eventType.isNotEmpty) 'event_type': eventType,
+      if (entityType != null && entityType.isNotEmpty) 'entity_type': entityType,
+    };
+    final uri = _endpoint('activity').replace(queryParameters: query);
+    final response = await _send(http.Request('GET', uri));
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تحميل النشاط (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! List) throw const RhmApiException('استجابة النشاط غير صالحة.');
+    return data.map(RhmAuditEvent.fromJson).toList();
+  }
+
   Future<List<RhmAuditEvent>> listAuditEvents({
     int limit = 50,
     int offset = 0,
