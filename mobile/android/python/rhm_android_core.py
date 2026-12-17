@@ -208,6 +208,73 @@ class AndroidCoreStore:
                 for item in list_tasks(db, project_name=project_name, limit=limit)
             ]
 
+    def list_activity_events(
+        self,
+        *,
+        event_type: str | None = None,
+        entity_type: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[dict]:
+        """Return bounded, redacted local activity events for the current app owner."""
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError("Activity pagination is invalid")
+        if event_type is not None and not 1 <= len(event_type) <= 64:
+            raise ValueError("Activity event type is invalid")
+        if entity_type is not None and not 1 <= len(entity_type) <= 64:
+            raise ValueError("Activity entity type is invalid")
+
+        with self.session() as db:
+            statement = select(Event)
+            if event_type:
+                statement = statement.where(Event.event_type == event_type)
+            if entity_type:
+                statement = statement.where(Event.entity_type == entity_type)
+            events = list(
+                db.scalars(
+                    statement
+                    .order_by(desc(Event.created_at), desc(Event.id))
+                    .offset(offset)
+                    .limit(limit)
+                )
+            )
+            result = []
+            for item in events:
+                payload = item.payload if isinstance(item.payload, dict) else {}
+                safe_payload = {}
+                changed_fields = payload.get("changed_fields")
+                if (
+                    isinstance(changed_fields, list)
+                    and len(changed_fields) <= 16
+                    and all(
+                        isinstance(field, str)
+                        and field in {
+                            "name", "description", "status", "priority", "title"
+                        }
+                        for field in changed_fields
+                    )
+                ):
+                    safe_payload["changed_fields"] = sorted(set(changed_fields))
+                scope_count = payload.get("conversation_scopes_updated")
+                if (
+                    isinstance(scope_count, int)
+                    and not isinstance(scope_count, bool)
+                    and 0 <= scope_count <= 1000000
+                ):
+                    safe_payload["conversation_scopes_updated"] = scope_count
+
+                result.append({
+                    "id": str(item.id),
+                    "event_type": item.event_type,
+                    "actor": item.actor,
+                    "action": item.action,
+                    "entity_type": item.entity_type,
+                    "entity_id": str(item.entity_id) if item.entity_id else None,
+                    "created_at": item.created_at.isoformat(),
+                    "payload": safe_payload,
+                })
+            return result
+
     def update_project(self, project_id: uuid.UUID, changes: dict) -> dict | None:
         """Update existing Core project fields with validation and audit history."""
         allowed_fields = {"name", "description", "status"}
