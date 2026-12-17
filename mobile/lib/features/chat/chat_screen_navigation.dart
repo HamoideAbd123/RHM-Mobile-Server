@@ -321,11 +321,12 @@ extension _ChatScreenNavigation on _ChatScreenState {
                     (provider) => DropdownMenuItem<String>(
                       value: provider.provider,
                       child: Text(
-                        provider.provider == 'gemini'
-                            ? 'Google Gemini'
-                            : provider.provider == 'ollama'
-                                ? 'Ollama محلي'
-                                : provider.provider,
+                        provider.displayName ??
+                            (provider.provider == 'gemini'
+                                ? 'Google Gemini'
+                                : provider.provider == 'ollama'
+                                    ? 'Ollama محلي'
+                                    : provider.provider),
                       ),
                     ),
                   ),
