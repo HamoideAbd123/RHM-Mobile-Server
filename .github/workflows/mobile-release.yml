@@ -1,0 +1,168 @@
+name: RHM Android Production Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rhm-android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build, sign and publish Android release
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Validate release tag and app version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "${TAG}" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+            echo "Release tags must use vMAJOR.MINOR.PATCH (for example v0.1.14)." >&2
+            exit 1
+          fi
+          APP_VERSION="$(sed -n 's/^version: *\\([^+ ]*\\).*/\\1/p' mobile/pubspec.yaml)"
+          if [[ "v${APP_VERSION}" != "${TAG}" ]]; then
+            echo "Tag ${TAG} does not match mobile/pubspec.yaml version ${APP_VERSION}." >&2
+            exit 1
+          fi
+          echo "Building RHM ${APP_VERSION}."
+
+      - name: Require persistent Android signing secrets
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing GitHub Actions secret: ${name}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Set up Python for Chaquopy
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Prepare vendored Core source
+        run: bash ./scripts/prepare_android_core_source.sh
+
+      - name: Build Android pydantic-core wheel
+        run: bash ./scripts/build_android_pydantic_core_wheel.sh
+
+      - name: Prepare generated Android host
+        run: bash ./scripts/prepare_android_project.sh
+
+      - name: Resolve Flutter dependencies
+        working-directory: mobile/build/rhm_mobile
+        run: flutter pub get
+
+      - name: Run Flutter tests and static analysis
+        working-directory: mobile/build/rhm_mobile
+        run: |
+          flutter test --reporter expanded
+          flutter analyze
+
+      - name: Run Kotlin runtime tests
+        working-directory: mobile/build/rhm_mobile/android
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Configure persistent Android signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ANDROID_DIR="mobile/build/rhm_mobile/android"
+          APP_DIR="${ANDROID_DIR}/app"
+          umask 077
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${APP_DIR}/rhm-upload-key.jks"
+          cat > "${ANDROID_DIR}/key.properties" <<EOF
+          storeFile=rhm-upload-key.jks
+          storePassword=${ANDROID_KEYSTORE_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          EOF
+          python3 scripts/configure_android_release_signing.py "${APP_DIR}/build.gradle.kts"
+          test -s "${APP_DIR}/rhm-upload-key.jks"
+          test -s "${ANDROID_DIR}/key.properties"
+
+      - name: Build signed ARM64 production APK
+        working-directory: mobile/build/rhm_mobile
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: Verify package identity and APK signature
+        working-directory: mobile/build/rhm_mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          AAPT="$(find "${ANDROID_HOME}/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -s "${APK}"
+          test -n "${AAPT}"
+          test -n "${APKSIGNER}"
+          "${AAPT}" dump badging "${APK}" | grep -F "package: name='com.rhm.rhm_mobile'"
+          if "${AAPT}" dump badging "${APK}" | grep -F "package: name='com.rhm.rhm_mobile.debug'"; then
+            echo "A debug package cannot be published as a production update." >&2
+            exit 1
+          fi
+          "${APKSIGNER}" verify --verbose "${APK}"
+
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp mobile/build/rhm_mobile/build/app/outputs/flutter-apk/app-release.apk dist/app-release.apk
+          cd dist
+          sha256sum app-release.apk > app-release.apk.sha256
+          test -s app-release.apk
+          test -s app-release.apk.sha256
+          cat app-release.apk.sha256
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: RHM ${{ github.ref_name }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: |
+            dist/app-release.apk
+            dist/app-release.apk.sha256
