@@ -81,7 +81,7 @@ void main() {
                 'role': 'assistant',
                 'content': 'Saved reply',
                 'provider': 'gemini',
-                'model': 'gemini-3.6-flash',
+                'model': 'gemini-3.8-flash',
                 'created_at': '2026-11-07T00:01:00Z',
               },
             ],
@@ -119,7 +119,7 @@ void main() {
           jsonEncode({
             'conversation_id': 'conversation-1',
             'provider': 'gemini',
-            'model': 'gemini-3.6-flash',
+            'model': 'gemini-3.8-flash',
             'routing_reason': 'test',
             'replayed': false,
             'user_message': {
@@ -137,7 +137,7 @@ void main() {
               'role': 'assistant',
               'content': 'Hello.',
               'provider': 'gemini',
-              'model': 'gemini-3.6-flash',
+              'model': 'gemini-3.8-flash',
               'created_at': '2026-11-07T00:00:01Z',
             },
           }),
@@ -245,7 +245,7 @@ void main() {
         jsonEncode({
           'content': 'There is one open task.',
           'provider': 'gemini',
-          'model': 'gemini-3.6-flash',
+          'model': 'gemini-3.8-flash',
           'tool_calls': 1,
         }),
         200,
