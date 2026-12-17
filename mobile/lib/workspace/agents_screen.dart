@@ -126,7 +126,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
               ),
               const SizedBox(height: 8),
               const Text(
-                'سيُنشأ الوكيل دون صلاحيات أدوات. امنحه صلاحية مشروع محددة لاحقاً. '
+                'سيُنشأ الوكيل بتعريف قراءة فقط. لن يصل إلى أي مشروع حتى تمنحه صلاحية صريحة. '
                 'لا يوجد تنفيذ أو تشغيل أدوات في هذه النسخة.',
                 style: TextStyle(fontSize: 12),
               ),
@@ -170,6 +170,8 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
         role: role.text.trim(),
         instructions: instructions.text.trim(),
         description: description.text.trim(),
+        capabilities: const ['project.read'],
+        allowedTools: const ['read_project'],
       );
       _selectedAgentId = created['agent_id'] as String;
       await _load();
@@ -655,6 +657,10 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
         'approved' => 'مقبول للمراجعة',
         'rejected' => 'مرفوض',
         'cancelled' => 'ملغى',
+        'completed' => 'مكتمل',
+        'failed' => 'فشل',
+        'running' => 'قيد التنفيذ',
+        'blocked' => 'محظور',
         _ => status ?? 'غير معروف',
       };
 
