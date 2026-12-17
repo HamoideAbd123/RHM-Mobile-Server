@@ -57,4 +57,4 @@ After the release workflow is merged and the four Actions secrets are configured
 3. Create and push the matching tag, for example `git tag v0.1.14 && git push origin v0.1.14`.
 4. Wait for the **RHM Android Production Release** workflow to publish the stable release.
 
-The installed app then discovers it automatically. The user reviews the release notes and confirms the Android installation.
+The installed app then discovers it automatically. In Settings → Updates, the dedicated update page shows the installed version, automatic-check preference, last manual check, release notes, download progress, and a notification test. The user reviews the release notes and confirms the Android installation. Automatic checks default to enabled for existing installations; turning them off disables both foreground silent checks and the periodic background release check, while manual checks remain available.

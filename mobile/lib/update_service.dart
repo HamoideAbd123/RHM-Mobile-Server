@@ -564,6 +564,25 @@ class RhmAppUpdateNotifications {
     }
   }
 
+  Future<void> showTestNotification() async {
+    await initialize(requestPermission: true);
+    await _plugin.show(
+      _notificationId + 1,
+      'اختبار إشعارات تحديث RHM',
+      'إشعارات التحديث تعمل على هذا الهاتف.',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          'RHM App Updates',
+          channelDescription: 'Notifications about new RHM Android app releases.',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+    );
+  }
+
   Future<bool> notifyIfNew(RhmUpdate update) async {
     final lastNotified = await _storage.read(key: _notifiedVersionKey);
     if (lastNotified == update.version) return false;
@@ -587,5 +606,38 @@ class RhmAppUpdateNotifications {
     );
     await _storage.write(key: _notifiedVersionKey, value: update.version);
     return true;
+  }
+}
+
+
+class RhmAppUpdatePreferences {
+  RhmAppUpdatePreferences._();
+
+  static final RhmAppUpdatePreferences instance = RhmAppUpdatePreferences._();
+  static const _automaticChecksKey = 'rhm.app_update.automatic_checks_enabled';
+
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(
+      resetOnError: false,
+      migrateOnAlgorithmChange: true,
+      migrateWithBackup: true,
+    ),
+  );
+
+  Future<bool> isAutomaticCheckEnabled() async {
+    try {
+      final value = await _storage.read(key: _automaticChecksKey);
+      // Preserve the current updater behavior for existing installations.
+      return value == null || value == 'true';
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> setAutomaticCheckEnabled(bool enabled) async {
+    await _storage.write(
+      key: _automaticChecksKey,
+      value: enabled ? 'true' : 'false',
+    );
   }
 }

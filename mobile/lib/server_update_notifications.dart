@@ -51,6 +51,9 @@ void rhmServerUpdateCallbackDispatcher() {
       // App release discovery is deliberately independent of the local RHM
       // backend URL and bearer token. It must still work when the server is off.
       if (task == _appUpdateTaskName) {
+        if (!await RhmAppUpdatePreferences.instance.isAutomaticCheckEnabled()) {
+          return true;
+        }
         final updater = RhmUpdateService();
         try {
           final update = await updater.checkForUpdate();

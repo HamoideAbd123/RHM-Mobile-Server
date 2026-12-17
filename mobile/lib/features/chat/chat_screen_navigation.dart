@@ -35,7 +35,13 @@ extension _ChatScreenNavigation on _ChatScreenState {
             onOpenAndroidRuntime: () => _openWorkspace('android-runtime'),
             onOpenVoiceDiagnostics: () => _openWorkspace('voice'),
             onOpenAudioLibrary: () => _openWorkspace('audio-library'),
-            onCheckAppUpdates: () => _checkForUpdates(),
+            onOpenAppUpdates: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const RhmAppUpdateScreen(),
+                ),
+              );
+            },
             onRefreshProviders: _connectionReady ? _loadProviders : null,
             onConfigureCloudProviders: _showCloudProviderCredentials,
             onProviderChanged: (value) {
