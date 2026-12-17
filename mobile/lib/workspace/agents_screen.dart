@@ -20,6 +20,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
   List<Map<String, dynamic>> _profiles = [];
   List<RhmProject> _projects = [];
   List<Map<String, dynamic>> _runs = [];
+  List<Map<String, dynamic>> _plans = [];
   List<Map<String, dynamic>> _approvals = [];
   String? _selectedAgentId;
   String? _selectedProjectId;
@@ -54,6 +55,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
         widget.api.listProjects(),
         widget.api.listAgentRuns(),
         widget.api.listAgentApprovals(),
+        widget.api.listAgentPlans(),
       ]);
       if (!mounted) return;
       final profiles = results[0] as List<Map<String, dynamic>>;
@@ -63,6 +65,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
         _projects = projects;
         _runs = results[2] as List<Map<String, dynamic>>;
         _approvals = results[3] as List<Map<String, dynamic>>;
+        _plans = results[4] as List<Map<String, dynamic>>;
         if (!_profiles.any((item) => item['agent_id'] == _selectedAgentId)) {
           _selectedAgentId = _profiles.isEmpty
               ? null
@@ -200,13 +203,19 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
       setState(() => _error = 'أنشئ مشروعاً واختره أولاً.');
       return;
     }
-    final project = _projects.where((item) => item.id == projectId).firstOrNull;
+    String projectName = projectId;
+    for (final item in _projects) {
+      if (item.id == projectId) {
+        projectName = item.name;
+        break;
+      }
+    }
     final approved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('منح صلاحية قراءة مشروع'),
         content: Text(
-          'سيُسمح للوكيل «${profile['name']}» بطلب صلاحية قراءة «${project?.name ?? projectId}». '
+          'سيُسمح للوكيل «${profile['name']}» بطلب صلاحية قراءة «${projectName}». '
           'هذا لا ينفّذ أدوات أو إجراءات خارجية.',
         ),
         actions: [
@@ -238,6 +247,254 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
     } catch (error) {
       if (mounted) setState(() => _error = workspaceErrorText(error));
     }
+  }
+
+  Future<void> _createMultiAgentPlan() async {
+    final projectId = _selectedProjectId;
+    if (projectId == null || _profiles.isEmpty) {
+      setState(() => _error = 'اختر مشروعاً وأنشئ ملف وكيل واحداً على الأقل.');
+      return;
+    }
+    final title = TextEditingController(text: 'خطة عمل متعددة الوكلاء');
+    final taskDrafts = <Map<String, dynamic>>[
+      {
+        'taskId': TextEditingController(text: 'research'),
+        'description': TextEditingController(),
+        'dependsOn': TextEditingController(),
+        'agentId': _selectedAgentId,
+      },
+      {
+        'taskId': TextEditingController(text: 'review'),
+        'description': TextEditingController(),
+        'dependsOn': TextEditingController(text: 'research'),
+        'agentId': _selectedAgentId,
+      },
+    ];
+    void disposeDrafts() {
+      title.dispose();
+      for (final draft in taskDrafts) {
+        (draft['taskId'] as TextEditingController).dispose();
+        (draft['description'] as TextEditingController).dispose();
+        (draft['dependsOn'] as TextEditingController).dispose();
+      }
+    }
+
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, updateDialog) => AlertDialog(
+          title: const Text('خطة متعددة الوكلاء'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: title,
+                    maxLength: 200,
+                    decoration: const InputDecoration(labelText: 'عنوان الخطة'),
+                  ),
+                  const SizedBox(height: 12),
+                  for (var index = 0; index < taskDrafts.length; index++) ...[
+                    Card(
+                      elevation: 0,
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'المهمة ${index + 1}',
+                                    style: const TextStyle(fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                                if (taskDrafts.length > 1)
+                                  IconButton(
+                                    tooltip: 'إزالة المهمة',
+                                    onPressed: () => updateDialog(() {
+                                      final removed = taskDrafts.removeAt(index);
+                                      (removed['taskId'] as TextEditingController).dispose();
+                                      (removed['description'] as TextEditingController).dispose();
+                                      (removed['dependsOn'] as TextEditingController).dispose();
+                                    }),
+                                    icon: const Icon(Icons.delete_outline),
+                                  ),
+                              ],
+                            ),
+                            TextField(
+                              controller: taskDrafts[index]['taskId'] as TextEditingController,
+                              maxLength: 128,
+                              decoration: const InputDecoration(labelText: 'معرّف المهمة'),
+                            ),
+                            DropdownButtonFormField<String>(
+                              initialValue: taskDrafts[index]['agentId'] as String?,
+                              isExpanded: true,
+                              decoration: const InputDecoration(labelText: 'الوكيل المسؤول'),
+                              items: _profiles.map((profile) => DropdownMenuItem<String>(
+                                value: profile['agent_id'] as String?,
+                                child: Text(profile['name']?.toString() ?? ''),
+                              )).toList(),
+                              onChanged: (value) => updateDialog(
+                                () => taskDrafts[index]['agentId'] = value,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: taskDrafts[index]['description'] as TextEditingController,
+                              minLines: 2,
+                              maxLines: 4,
+                              maxLength: 4000,
+                              decoration: const InputDecoration(
+                                labelText: 'وصف المهمة',
+                                alignLabelWithHint: true,
+                              ),
+                            ),
+                            TextField(
+                              controller: taskDrafts[index]['dependsOn'] as TextEditingController,
+                              decoration: const InputDecoration(
+                                labelText: 'تعتمد على (معرّفات مفصولة بفواصل)',
+                                helperText: 'اتركها فارغة إذا لم توجد تبعيات.',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  OutlinedButton.icon(
+                    onPressed: taskDrafts.length >= 20
+                        ? null
+                        : () => updateDialog(() {
+                              final index = taskDrafts.length + 1;
+                              taskDrafts.add({
+                                'taskId': TextEditingController(text: 'task-$index'),
+                                'description': TextEditingController(),
+                                'dependsOn': TextEditingController(),
+                                'agentId': _selectedAgentId,
+                              });
+                            }),
+                    icon: const Icon(Icons.add),
+                    label: const Text('إضافة مهمة'),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'سيتم التحقق من التبعيات والدورات وترخيص كل وكيل للمشروع قبل حفظ الخطة. لا يتم جدولة التنفيذ.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (title.text.trim().isEmpty ||
+                    taskDrafts.isEmpty ||
+                    taskDrafts.any((draft) =>
+                        (draft['taskId'] as TextEditingController).text.trim().isEmpty ||
+                        (draft['description'] as TextEditingController).text.trim().isEmpty ||
+                        draft['agentId'] == null)) {
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('التحقق وحفظ الخطة'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!mounted || accepted != true) {
+      disposeDrafts();
+      return;
+    }
+
+    final tasks = taskDrafts.map((draft) {
+      final dependencies = (draft['dependsOn'] as TextEditingController)
+          .text
+          .split(',')
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty)
+          .toList();
+      return <String, dynamic>{
+        'task_id': (draft['taskId'] as TextEditingController).text.trim(),
+        'agent_id': draft['agentId'] as String,
+        'description': (draft['description'] as TextEditingController).text.trim(),
+        'depends_on': dependencies,
+      };
+    }).toList();
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final plan = await widget.api.createAgentPlan(
+        projectId: projectId,
+        title: title.text.trim(),
+        tasks: tasks,
+      );
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تم حفظ الخطة ${plan['plan_id']} بترتيب ${(plan['topological_order'] as List).join(' ← ')}. لا يوجد تنفيذ تلقائي.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = workspaceErrorText(error));
+    } finally {
+      disposeDrafts();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _planCard(Map<String, dynamic> plan) {
+    final tasks = (plan['tasks'] as List? ?? const []).whereType<Map>().toList();
+    final order = (plan['topological_order'] as List? ?? const []).join(' → ');
+    return Card(
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(plan['title']?.toString() ?? 'خطة متعددة الوكلاء',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text('الحالة: ${_statusLabel(plan['status']?.toString())}'),
+            Text('ترتيب الاعتماديات: $order',
+                textDirection: TextDirection.ltr),
+            for (final task in tasks)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.account_tree_outlined),
+                title: Text(task['task_id']?.toString() ?? ''),
+                subtitle: Text(
+                  '${task['description']}\nالوكيل: ${task['agent_id']}'
+                  '${(task['depends_on'] as List?)?.isEmpty == true ? '' : '\nتعتمد على: ${(task['depends_on'] as List).join(', ')}'}',
+                ),
+              ),
+            const Text(
+              'الخطة محفوظة ولم يتم تشغيل أي مهمة.',
+              style: TextStyle(fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _createRun() async {
@@ -599,8 +856,17 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
             icon: const Icon(Icons.playlist_add),
             label: const Text('حفظ خطة وكيل'),
           ),
+          FilledButton.icon(
+            onPressed: _busy ? null : _createMultiAgentPlan,
+            icon: const Icon(Icons.account_tree_outlined),
+            label: const Text('إنشاء خطة متعددة الوكلاء'),
+          ),
+          const SizedBox(height: 16),
+          Text('خطط توزيع المهام (${_plans.length})',
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+          for (final plan in _plans) _planCard(plan),
           const SizedBox(height: 18),
-          Text('الخطط المحفوظة (${_runs.length})',
+          Text('خطط تشغيل وكيل منفرد (${_runs.length})',
               style: const TextStyle(fontWeight: FontWeight.bold)),
           for (final run in _runs) _runCard(run),
         ],
