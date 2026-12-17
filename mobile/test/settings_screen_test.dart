@@ -37,7 +37,7 @@ void main() {
 
     expect(find.text('إعدادات RHM'), findsOneWidget);
     expect(find.text('الخادم غير متصل'), findsOneWidget);
-    expect(find.text('http://127.0.0.1:8000'), findsOneWidget);
+    expect(find.text('http://127.0.0.1:8765'), findsOneWidget);
     expect(find.text('سمة التطبيق'), findsOneWidget);
     expect(find.text('تتطابق ألوان الهاتف مع نظام RHM على الويب.'), findsOneWidget);
     expect(find.text('داكن'), findsOneWidget);
