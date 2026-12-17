@@ -38,6 +38,8 @@ extension _ChatScreenNavigation on _ChatScreenState {
             onCheckAppUpdates: () => _checkForUpdates(),
             onRefreshProviders: _connectionReady ? _loadProviders : null,
             onConfigureCloudProviders: _showCloudProviderCredentials,
+            testingProvider: _testingProvider,
+            onTestProvider: _testSelectedProvider,
             onProviderChanged: (value) {
               _setState(() {
                 _preferredProvider = value;
