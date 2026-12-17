@@ -504,6 +504,50 @@ void main() {
     client.close();
   });
 
+  test('loads filtered and paginated redacted local activity events', () async {
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: testToken,
+      httpClient: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/activity');
+        expect(request.headers['authorization'], 'Bearer $testToken');
+        expect(request.url.queryParameters, {
+          'limit': '20',
+          'offset': '40',
+          'event_type': 'task',
+          'entity_type': 'task',
+        });
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'event-1',
+              'event_type': 'task',
+              'actor': 'user',
+              'action': 'task.updated',
+              'entity_type': 'task',
+              'entity_id': 'task-1',
+              'created_at': '2026-12-17T12:00:00Z',
+              'payload': {'changed_fields': ['priority', 'status']},
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+
+    final events = await client.listActivityEvents(
+      limit: 20,
+      offset: 40,
+      eventType: 'task',
+      entityType: 'task',
+    );
+    expect(events, hasLength(1));
+    expect(events.single.action, 'task.updated');
+    expect(events.single.payload['changed_fields'], ['priority', 'status']);
+    client.close();
+  });
+
   test('deletes conversations and revokes devices only through explicit calls', () async {
     final client = RhmApiClient(
       serverUrl: 'http://127.0.0.1:8000',
