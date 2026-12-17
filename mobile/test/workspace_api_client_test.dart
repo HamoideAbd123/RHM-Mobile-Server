@@ -294,6 +294,95 @@ void main() {
     client.close();
   });
 
+  test('updates and archives a project through the authenticated PATCH route', () async {
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: testToken,
+      httpClient: MockClient((request) async {
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/projects/project-1');
+        expect(request.headers['authorization'], 'Bearer $testToken');
+        expect(jsonDecode(request.body), {
+          'name': 'RHM Mobile',
+          'description': null,
+          'status': 'archived',
+        });
+        return http.Response(
+          jsonEncode({
+            'id': 'project-1',
+            'name': 'RHM Mobile',
+            'description': null,
+            'status': 'archived',
+            'created_at': '2026-12-17T10:00:00Z',
+            'updated_at': '2026-12-17T11:00:00Z',
+          }),
+          200,
+        );
+      }),
+    );
+
+    final project = await client.updateProject(
+      'project-1',
+      name: 'RHM Mobile',
+      clearDescription: true,
+      status: 'archived',
+    );
+    expect(project.name, 'RHM Mobile');
+    expect(project.status, 'archived');
+    expect(project.description, isNull);
+    client.close();
+  });
+
+  test('clears a task description through explicit null PATCH', () async {
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: testToken,
+      httpClient: MockClient((request) async {
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/tasks/task-1');
+        expect(jsonDecode(request.body), {'description': null});
+        return http.Response(
+          jsonEncode({
+            'id': 'task-1',
+            'title': 'Review app',
+            'description': null,
+            'status': 'open',
+            'priority': 'normal',
+            'project_id': null,
+          }),
+          200,
+        );
+      }),
+    );
+
+    final task = await client.updateTask(
+      'task-1',
+      clearDescription: true,
+    );
+    expect(task.description, isNull);
+    client.close();
+  });
+
+  test('deletes a task only through the explicit confirmed API', () async {
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: testToken,
+      httpClient: MockClient((request) async {
+        expect(request.method, 'DELETE');
+        expect(request.url.path, '/tasks/task-1');
+        expect(request.headers['authorization'], 'Bearer $testToken');
+        expect(jsonDecode(request.body), {'confirm': true});
+        return http.Response(
+          jsonEncode({'deleted': true, 'id': 'task-1'}),
+          200,
+        );
+      }),
+    );
+
+    await client.deleteTask('task-1');
+    client.close();
+  });
+
   test('supports project-scoped memory reads and creation', () async {
     var readChecked = false;
     var createChecked = false;
