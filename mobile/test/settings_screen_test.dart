@@ -22,6 +22,8 @@ void main() {
           themeMode: ThemeMode.dark,
           onOpenConnectionSettings: () => connectionOpened = true,
           onConfigureCloudProviders: () {},
+          testingProvider: false,
+          onTestProvider: () {},
           onOpenAndroidRuntime: () {},
           onOpenVoiceDiagnostics: () => voiceDiagnosticsOpened = true,
           onOpenAudioLibrary: () => audioLibraryOpened = true,
