@@ -616,7 +616,7 @@ class AndroidServerTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("event: error", response.text)
-        self.assertIn('"detail":"authentication_or_permission"', response.text)
+        self.assertIn('"detail": "authentication_or_permission"', response.text)
         self.assertNotIn(TOKEN, response.text)
 
     def test_embedded_provider_catalog_is_cloud_only_and_credentials_are_not_returned(self):
