@@ -35,7 +35,7 @@ The embedded API provides authenticated Projects, Tasks, Memory, Conversation CR
 
 Provider keys are entered in the Flutter settings UI, stored through Android secure storage, and handed to Python through a private Kotlin MethodChannel. They are held in Python process memory only, not in SQLite or API responses. Android routing exposes Gemini, DeepSeek and OpenAI only.
 
-See [embedded FastAPI/Core integration](docs/ANDROID_LOCAL_FASTAPI_CORE_INTEGRATION.md) and [current architecture](docs/ARCHITECTURE.md).
+See [embedded FastAPI/Core integration](docs/ANDROID_LOCAL_FASTAPI_CORE_INTEGRATION.md), [current architecture](docs/ARCHITECTURE.md), and [automatic Android updates](docs/ANDROID_AUTO_UPDATES.md).
 
 ## Build and test
 
