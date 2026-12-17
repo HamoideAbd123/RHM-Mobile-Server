@@ -212,6 +212,55 @@ extension _ChatScreenConnection on _ChatScreenState {
     }
   }
 
+  Future<void> _testSelectedProvider() async {
+    final api = _api;
+    final provider = _preferredProvider;
+    if (api == null || provider == null || _testingProvider) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('اتصل بخادم RHM واختر مزوّداً سحابياً أولاً.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    _setState(() {
+      _testingProvider = true;
+      _error = null;
+    });
+    try {
+      final model = await api.testProvider(
+        provider,
+        model: _preferredModel,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('نجح الاتصال بـ $provider باستخدام النموذج $model.'),
+        ),
+      );
+    } on RhmApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.message),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تعذر اختبار المزوّد. تحقق من الإنترنت ثم أعد المحاولة.'),
+        ),
+      );
+    } finally {
+      if (mounted) _setState(() => _testingProvider = false);
+    }
+  }
+
   Future<void> _restoreConnection() async {
     if (defaultTargetPlatform == TargetPlatform.android) {
       await _restoreEmbeddedConnection();
