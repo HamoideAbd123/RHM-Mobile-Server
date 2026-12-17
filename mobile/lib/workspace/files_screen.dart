@@ -84,7 +84,7 @@ class _RhmFilesScreenState extends State<RhmFilesScreen> {
     if (_uploading) return;
     FilePickerResult? selection;
     try {
-      selection = await FilePicker.platform.pickFiles(
+      selection = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: _fileExtensions,
         allowMultiple: false,
@@ -129,7 +129,7 @@ class _RhmFilesScreenState extends State<RhmFilesScreen> {
       if (mounted) setState(() => _error = workspaceErrorText(error));
     } finally {
       try {
-        await FilePicker.platform.clearTemporaryFiles();
+        await FilePicker.clearTemporaryFiles();
       } catch (_) {
         // Picker cleanup is best-effort; it does not change upload state.
       }
