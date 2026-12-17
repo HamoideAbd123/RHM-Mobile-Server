@@ -255,6 +255,7 @@ class RhmAuditEvent {
     required this.entityType,
     this.entityId,
     this.createdAt,
+    this.payload = const {},
   });
 
   final String id;
@@ -264,6 +265,7 @@ class RhmAuditEvent {
   final String? entityType;
   final String? entityId;
   final DateTime? createdAt;
+  final Map<String, dynamic> payload;
 
   factory RhmAuditEvent.fromJson(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -282,6 +284,9 @@ class RhmAuditEvent {
       entityType: value['entity_type'] as String?,
       entityId: value['entity_id'] as String?,
       createdAt: DateTime.tryParse(value['created_at']?.toString() ?? ''),
+      payload: value['payload'] is Map
+          ? Map<String, dynamic>.from(value['payload'] as Map)
+          : const {},
     );
   }
 }
