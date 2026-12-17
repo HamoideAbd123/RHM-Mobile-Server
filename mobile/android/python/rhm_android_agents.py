@@ -400,7 +400,7 @@ class AndroidAgentControlPlane:
                 return None
             return {
                 "owner_id": owner_id,
-                "project_id": str(row["project_id"]),
+                "project_id": _uuid_string(row["project_id"]),
                 "agent_id": agent_id,
                 "capabilities": json.loads(row["capabilities_json"]),
                 "allowed_tools": json.loads(row["allowed_tools_json"]),
@@ -707,16 +707,18 @@ class AndroidAgentControlPlane:
                 capabilities=frozenset(json.loads(grant_row["capabilities_json"])),
                 allowed_tools=frozenset(json.loads(grant_row["allowed_tools_json"])),
             )
-            # Approval is a request to review a capability not executed in this build.
-            # Profile and grant checks still apply; the decision does not run the tool.
-            if not tools <= frozenset(json.loads(profile_row["allowed_tools_json"])):
-                raise ValueError("Requested tool is not in the agent profile allowlist")
-            if not capabilities <= frozenset(json.loads(profile_row["capabilities_json"])):
-                raise ValueError("Requested capability is not in the agent profile capabilities")
+            profile_capabilities = frozenset(json.loads(profile_row["capabilities_json"]))
+            profile_tools = frozenset(json.loads(profile_row["allowed_tools_json"]))
+            effective_capabilities = profile_capabilities & grant.capabilities
+            effective_tools = profile_tools & grant.allowed_tools
+            if not capabilities <= effective_capabilities:
+                raise ValueError("Requested capability is not granted to this project")
+            if not tools <= effective_tools:
+                raise ValueError("Requested tool is not granted to this project")
             request = AgentApprovalRequest(
                 approval_id=approval_id,
                 owner_id=owner_id,
-                project_id=str(run_row["project_id"]),
+                project_id=_uuid_string(run_row["project_id"]) or "",
                 agent_id=run_row["agent_id"],
                 run_id=run_id,
                 summary=summary.strip(),
