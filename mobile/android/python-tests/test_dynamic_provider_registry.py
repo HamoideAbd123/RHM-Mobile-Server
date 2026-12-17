@@ -1,4 +1,5 @@
 import json
+import socket
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -9,6 +10,7 @@ from rhm.core.provider_registry import (
     discover_openai_compatible,
     get_dynamic_provider_config,
 )
+import rhm.core.provider_registry as provider_registry_module
 from rhm.core.providers import OpenAICompatibleProvider, build_provider
 from rhm.core.router import ModelRequest, ModelRouter
 from rhm_android_server import _RUNTIME, configure_dynamic_providers_json
@@ -24,6 +26,20 @@ PROFILE = {
 
 
 class DynamicProviderRegistryTests(unittest.TestCase):
+    def setUp(self):
+        # Custom test domains deliberately use reserved .example names. Resolve
+        # them to a documentation-free public address instead of real DNS.
+        resolver = patch(
+            "rhm.core.provider_registry.socket.getaddrinfo",
+            return_value=[
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))
+            ],
+        )
+        resolver.start()
+        self.addCleanup(resolver.stop)
+        with provider_registry_module._catalog_cache_lock:
+            provider_registry_module._catalog_cache.clear()
+
     def tearDown(self):
         configure_dynamic_providers([])
  
@@ -111,6 +127,43 @@ class DynamicProviderRegistryTests(unittest.TestCase):
         bad_id = dict(PROFILE, provider_id="openai")
         with self.assertRaises(ValueError):
             configure_dynamic_providers([bad_id])
+
+    def test_custom_provider_rejects_dns_answers_that_target_private_networks(self):
+        private_answers = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 443))
+        ]
+        with patch(
+            "rhm.core.provider_registry.socket.getaddrinfo",
+            return_value=private_answers,
+        ), self.assertRaises(ValueError):
+            configure_dynamic_providers([PROFILE])
+
+        with patch(
+            "rhm.core.provider_registry.socket.getaddrinfo",
+            side_effect=socket.gaierror("name resolution failed"),
+        ), self.assertRaises(ValueError):
+            configure_dynamic_providers([PROFILE])
+
+    def test_dynamic_provider_catalog_is_cached_for_the_short_ttl(self):
+        configure_dynamic_providers([PROFILE])
+        response = SimpleNamespace(
+            json=lambda: {"data": [{"id": "acme-chat-latest"}]},
+        )
+        response.raise_for_status = lambda: None
+        with patch(
+            "rhm.core.provider_registry.httpx.get",
+            return_value=response,
+        ) as request:
+            first = provider_registry_module._cached_dynamic_provider_discovery(
+                "custom_acme"
+            )
+            second = provider_registry_module._cached_dynamic_provider_discovery(
+                "custom_acme"
+            )
+
+        self.assertEqual(first.models, ["acme-chat-latest"])
+        self.assertEqual(second.models, ["acme-chat-latest"])
+        self.assertEqual(request.call_count, 1)
 
     def test_dynamic_registry_replaces_profiles_and_clears_credentials(self):
         configure_dynamic_providers([PROFILE])
