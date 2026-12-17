@@ -81,6 +81,7 @@ class _RhmActivityScreenState extends State<RhmActivityScreen> {
         'memory' => 'الذاكرة',
         'conversation' => 'المحادثات',
         'agent' => 'الوكلاء',
+        'file' => 'الملفات',
         'tool' => 'الأدوات',
         _ => value,
       };
@@ -91,6 +92,7 @@ class _RhmActivityScreenState extends State<RhmActivityScreen> {
         'memory' => 'ذاكرة',
         'conversation' => 'محادثة',
         'agent_run' => 'تشغيل وكيل',
+        'file' => 'ملف',
         _ => value ?? 'عام',
       };
 
@@ -163,6 +165,7 @@ class _RhmActivityScreenState extends State<RhmActivityScreen> {
                         DropdownMenuItem(value: 'task', child: Text('المهام')),
                         DropdownMenuItem(value: 'memory', child: Text('الذاكرة')),
                         DropdownMenuItem(value: 'conversation', child: Text('المحادثات')),
+                        DropdownMenuItem(value: 'file', child: Text('الملفات')),
                       ],
                       onChanged: (value) {
                         setState(() => _eventType = value);
@@ -182,6 +185,7 @@ class _RhmActivityScreenState extends State<RhmActivityScreen> {
                         DropdownMenuItem(value: 'task', child: Text('مهمة')),
                         DropdownMenuItem(value: 'memory', child: Text('ذاكرة')),
                         DropdownMenuItem(value: 'conversation', child: Text('محادثة')),
+                        DropdownMenuItem(value: 'file', child: Text('ملف')),
                       ],
                       onChanged: (value) {
                         setState(() => _entityType = value);
