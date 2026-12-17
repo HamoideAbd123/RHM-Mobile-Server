@@ -161,7 +161,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         prompt: str = Field(min_length=1, max_length=20_000)
         request_id: UUID
         project_name: str | None = Field(default=None, max_length=200)
-        preferred_provider: Literal["gemini", "deepseek", "openai"] | None = None
+        preferred_provider: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")
         preferred_model: str | None = Field(default=None, min_length=1, max_length=128)
         allow_cloud_fallback: bool = False
 
