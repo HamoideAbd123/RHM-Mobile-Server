@@ -116,7 +116,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
 
     if (selection == null || selection.files.isEmpty || !mounted) return;
     final file = selection.files.single;
-    final sourcePath = file.path ?? file.xFile.path;
+    final sourcePath = file.path ?? '';
     if (sourcePath.isEmpty) {
       setState(() => _error = 'تعذر الحصول على مسار الملف المختار. انسخه إلى ذاكرة الهاتف ثم اختره مجدداً.');
       return;
