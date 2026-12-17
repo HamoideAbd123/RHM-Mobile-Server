@@ -169,7 +169,7 @@ class RhmSettingsScreen extends StatelessWidget {
                     child: TextButton.icon(
                       onPressed: onConfigureCloudProviders,
                       icon: const Icon(Icons.key_outlined),
-                      label: const Text('إدارة مفاتيح المزوّدين السحابيين'),
+                      label: const Text('إضافة مزوّد وإدارة المفاتيح'),
                     ),
                   ),
                   DropdownButtonFormField<String>(
