@@ -677,6 +677,17 @@ extension _ChatScreenNavigation on _ChatScreenState {
             ),
           if (showServerModules &&
               isModuleAvailableInRuntime(
+                'agents',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
+            _hubTile(
+              icon: Icons.smart_toy_outlined,
+              title: 'الوكلاء والموافقات',
+              subtitle: 'ملفات الوكلاء والخطط والموافقات المحفوظة',
+              onTap: () => _openWorkspace('agents'),
+            ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
                 'agent',
                 embeddedAndroidRuntime: embeddedRuntime,
               ))
