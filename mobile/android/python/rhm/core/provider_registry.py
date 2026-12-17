@@ -137,7 +137,7 @@ def _assert_public_dns_resolution(hostname: str, port: int) -> None:
         raise ValueError("Custom provider hostname has no usable DNS addresses")
 
 
-def validate_custom_base_url(value: str) -> str:
+def validate_custom_base_url(value: str, *, resolve_dns: bool = True) -> str:
     if not isinstance(value, str) or len(value) > 512:
         raise ValueError("Custom provider URL is invalid")
     normalized = value.strip()
@@ -163,7 +163,8 @@ def validate_custom_base_url(value: str) -> str:
         or address is not None
     ):
         raise ValueError("Custom provider URL must be a public HTTPS hostname without credentials, query, or fragment")
-    _assert_public_dns_resolution(hostname, port)
+    if resolve_dns:
+        _assert_public_dns_resolution(hostname, port)
     return normalized.rstrip("/")
 
 
@@ -199,7 +200,7 @@ def configure_dynamic_providers(profiles: list[dict]) -> list[dict]:
             raise ValueError("Custom provider API key length is invalid")
         replacement[provider_id] = {
             "display_name": display_name.strip(),
-            "base_url": _validate_custom_base_url(profile["base_url"]),
+            "base_url": validate_custom_base_url(profile["base_url"], resolve_dns=False),
             "api_key": api_key.strip(),
         }
     with _DYNAMIC_PROVIDERS_LOCK:
@@ -303,7 +304,7 @@ def discover_openai_compatible(provider: str) -> ProviderStatus:
 
     try:
         base_url = (
-            validate_custom_base_url(raw_base_url)
+            validate_custom_base_url(raw_base_url, resolve_dns=True)
             if dynamic is not None
             else _compatible_base_url(raw_base_url)
         )
