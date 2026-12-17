@@ -7,7 +7,7 @@ void main() {
     var connectionOpened = false;
     var voiceDiagnosticsOpened = false;
     var audioLibraryOpened = false;
-    var updateCheckRequested = false;
+    var appUpdateSettingsOpened = false;
     ThemeMode? selectedThemeMode;
 
     await tester.pumpWidget(
@@ -26,7 +26,7 @@ void main() {
           onOpenAndroidRuntime: () {},
           onOpenVoiceDiagnostics: () => voiceDiagnosticsOpened = true,
           onOpenAudioLibrary: () => audioLibraryOpened = true,
-          onCheckAppUpdates: () => updateCheckRequested = true,
+          onOpenAppUpdates: () => appUpdateSettingsOpened = true,
           onProviderChanged: (_) {},
           onModelChanged: (_) {},
           onLocaleChanged: (_) {},
@@ -81,13 +81,13 @@ void main() {
     expect(audioLibraryOpened, isTrue);
 
     await tester.scrollUntilVisible(
-      find.text('فحص تحديثات تطبيق RHM'),
+      find.text('التحديثات التلقائية والاختبار'),
       180,
       scrollable: settingsScrollable,
     );
     await tester.ensureVisible(find.text('فحص تحديثات تطبيق RHM'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('فحص تحديثات تطبيق RHM'));
-    expect(updateCheckRequested, isTrue);
+    expect(appUpdateSettingsOpened, isTrue);
   });
 }
