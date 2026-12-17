@@ -256,9 +256,9 @@ class RhmSettingsScreen extends StatelessWidget {
             child: ListTile(
               leading: const Icon(Icons.system_update_alt),
               title: const Text('فحص تحديثات تطبيق RHM'),
-              subtitle: const Text('يتطلب اتصال التطبيق بخادم RHM.'),
+              subtitle: const Text('يفحص التطبيق الإصدارات الجديدة تلقائياً عند التشغيل ودورياً في الخلفية. لا يتطلب تشغيل خادم RHM المحلي؛ يحتاج إلى الإنترنت فقط.'),
               trailing: const Icon(Icons.chevron_left),
-              onTap: connectionReady ? onCheckAppUpdates : null,
+              onTap: onCheckAppUpdates,
             ),
           ),
           const SizedBox(height: 12),
