@@ -19,6 +19,7 @@ class RhmSettingsScreen extends StatelessWidget {
     required this.onOpenVoiceDiagnostics,
     required this.onOpenAudioLibrary,
     required this.onOpenAppUpdates,
+    required this.onOpenDatabaseBackup,
     required this.onProviderChanged,
     required this.onModelChanged,
     required this.onLocaleChanged,
@@ -41,6 +42,7 @@ class RhmSettingsScreen extends StatelessWidget {
   final VoidCallback onOpenVoiceDiagnostics;
   final VoidCallback onOpenAudioLibrary;
   final VoidCallback onOpenAppUpdates;
+  final VoidCallback onOpenDatabaseBackup;
   final VoidCallback? onRefreshProviders;
   final VoidCallback onConfigureCloudProviders;
   final ValueChanged<String?> onProviderChanged;
@@ -248,6 +250,17 @@ class RhmSettingsScreen extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Text('البيانات والنسخ الاحتياطي', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.enhanced_encryption_outlined),
+              title: const Text('النسخ الاحتياطي والاستعادة'),
+              subtitle: const Text('تصدير SQLite واستعادتها من ملف مشفّر بكلمة مرور.'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: onOpenDatabaseBackup,
             ),
           ),
           const SizedBox(height: 18),
