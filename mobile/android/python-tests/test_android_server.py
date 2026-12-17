@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from rhm.core.providers import ProviderError
 from rhm_android_server import _EmbeddedServer, _RUNTIME, configure_cloud_providers_json, create_app
 
 TOKEN = "rhm-test-token-" + ("x" * 48)
@@ -589,6 +590,106 @@ class AndroidServerTests(unittest.TestCase):
         self.assertEqual(configured, {"openai": True})
         cleared = store.configure_cloud_providers({"openai": ""})
         self.assertEqual(cleared, {"openai": False})
+
+
+    def test_authenticated_provider_test_uses_live_adapter_without_creating_chat(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        secret = "test-gemini-provider-key-123"
+        store = self.app.state.core_store
+        store.configure_cloud_providers({"gemini": secret})
+
+        class FakeProvider:
+            def __init__(self):
+                self.calls = []
+
+            def chat(self, messages, model):
+                self.calls.append((messages, model))
+                return SimpleNamespace(
+                    provider="gemini",
+                    model=model,
+                    content="RHM_OK",
+                )
+
+        provider = FakeProvider()
+        status = SimpleNamespace(
+            configured=True,
+            status="configured_unverified",
+            error=None,
+            models=["gemini-3.8-flash"],
+        )
+        with patch("rhm_android_core.discover_gemini", return_value=status), patch(
+            "rhm_android_core.build_provider", return_value=provider
+        ):
+            denied = self.client.post(
+                "/providers/test",
+                json={"provider": "gemini", "model": "gemini-3.8-flash"},
+            )
+            self.assertEqual(denied.status_code, 401)
+
+            before = store.list_conversations()
+            response = self.client.post(
+                "/api/v1/providers/test",
+                headers=headers,
+                json={"provider": "gemini", "model": "gemini-3.8-flash"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "status": "ok",
+                "provider": "gemini",
+                "model": "gemini-3.8-flash",
+            },
+        )
+        self.assertNotIn(secret, response.text)
+        self.assertEqual(len(provider.calls), 1)
+        messages, model = provider.calls[0]
+        self.assertEqual(model, "gemini-3.8-flash")
+        self.assertEqual(messages[0].role, "user")
+        self.assertEqual(messages[0].content, "Reply with exactly: RHM_OK.")
+        self.assertEqual(store.list_conversations(), before)
+
+    def test_provider_test_returns_normalized_authentication_failure(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        store = self.app.state.core_store
+        store.configure_cloud_providers({"openai": "test-openai-provider-key-123"})
+        status = SimpleNamespace(
+            configured=True,
+            status="available",
+            error=None,
+            models=["gpt-test-model"],
+        )
+        with patch("rhm_android_core.discover_openai", return_value=status), patch(
+            "rhm_android_core.build_provider",
+            side_effect=ProviderError("openai", "authentication_or_permission", 401),
+        ):
+            response = self.client.post(
+                "/providers/test",
+                headers=headers,
+                json={"provider": "openai", "model": "gpt-test-model"},
+            )
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json()["detail"], "authentication_or_permission")
+        self.assertNotIn("test-openai-provider-key-123", response.text)
+
+    def test_provider_test_rejects_unconfigured_provider_and_invalid_payload(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        unconfigured = self.client.post(
+            "/providers/test",
+            headers=headers,
+            json={"provider": "deepseek"},
+        )
+        self.assertEqual(unconfigured.status_code, 400)
+        self.assertEqual(unconfigured.json()["detail"], "provider_not_configured")
+
+        invalid = self.client.post(
+            "/providers/test",
+            headers=headers,
+            json={"provider": "ollama"},
+        )
+        self.assertEqual(invalid.status_code, 422)
 
 
     def test_cloud_credential_bridge_requires_running_server_and_never_returns_keys(self):
