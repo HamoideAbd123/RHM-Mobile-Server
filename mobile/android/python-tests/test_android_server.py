@@ -811,7 +811,7 @@ class AndroidServerTests(unittest.TestCase):
                 )
             )
             self.assertIsNotNone(event)
-            self.assertEqual(event.payload["changed_fields"], ["priority", "status"])
+            self.assertEqual(event.payload["changed_fields"], ["description", "priority", "status"])
 
     def test_task_patch_rejects_invalid_empty_and_missing_updates(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
