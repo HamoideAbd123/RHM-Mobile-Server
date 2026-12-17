@@ -74,6 +74,7 @@ class AndroidCoreStore:
             "0003_android_conversation_merge.py",
             "0004_conversation_idempotency.py",
             "0005_conversation_project_scope.py",
+            "0006_android_agent_foundation.py",
         )
         env_file = migration_dir / "env.py"
         if not version_file.is_file() or not env_file.is_file() or any(
@@ -85,7 +86,7 @@ class AndroidCoreStore:
         config = Config()
         config.set_main_option("script_location", str(migration_dir))
         config.set_main_option("sqlalchemy.url", self.database_url.replace("%", "%%"))
-        command.upgrade(config, "0005_conversation_project_scope")
+        command.upgrade(config, "0006_android_agent_foundation")
 
         engine = create_engine(
             self.database_url,
