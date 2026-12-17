@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
+from urllib.parse import unquote
 
 import fastapi
 import uvicorn
@@ -498,7 +499,8 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
 
     @app.post("/files", dependencies=[Depends(require_local_token)])
     async def upload_local_file(request: Request):
-        file_name = request.headers.get("x-rhm-file-name")
+        encoded_file_name = request.headers.get("x-rhm-file-name")
+        file_name = unquote(encoded_file_name) if encoded_file_name else None
         media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
         if not file_name or len(file_name) > 500:
             raise HTTPException(status_code=422, detail="File name is invalid")
