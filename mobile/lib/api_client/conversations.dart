@@ -186,7 +186,9 @@ extension RhmConversationsApi on RhmApiClient {
         case 'error':
           final detail = payload['detail'];
           throw RhmApiException(
-            detail is String ? detail : 'تعذر إكمال الرد الصوتي.',
+            detail is String
+                ? _providerTestError(detail)
+                : 'تعذر إكمال الرد المتدفق من RHM.',
           );
       }
       eventName = 'message';
