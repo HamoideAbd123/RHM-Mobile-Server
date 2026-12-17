@@ -1,6 +1,6 @@
 # RHM Mobile Server
 
-RHM Android client and the embedded local runtime integration. The active implementation is being developed on `feature/android-python-dependency-poc-v2`; Draft PR [#16](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/16) targets `main` and has not been merged.
+RHM Android client and embedded local runtime integration. The current `main` baseline includes the embedded FastAPI/SQLite runtime and release pipeline (baseline commit `a106e00214637679513cb92e20108f78d2d82e39`). Current follow-up work is tracked separately in Draft PRs [#17](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/17), [#19](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/19), and this API-parity audit branch; none of those changes should be treated as shipped until merged and released.
 
 ## Active Android architecture
 
@@ -33,7 +33,7 @@ The Android repository vendors a narrow Core source subset pinned to `fc9b9ff907
 
 The embedded API provides authenticated Projects, Tasks, Memory, Conversation CRUD/history, ChatService message generation, SSE streaming, and cloud-provider discovery. Conversation request IDs are idempotent; the conversation project scope is immutable after it is initialized; per-conversation serialization compensates for SQLite not implementing PostgreSQL row-level locks.
 
-Provider keys are entered in the Flutter settings UI, stored through Android secure storage, and handed to Python through a private Kotlin MethodChannel. They are held in Python process memory only, not in SQLite or API responses. Android routing exposes Gemini, DeepSeek and OpenAI only.
+Provider keys for the built-in Gemini, DeepSeek and OpenAI providers are entered in Flutter Settings, stored with Android secure storage and passed to Python over a private Kotlin MethodChannel. They remain in Python process memory only, not SQLite or API responses. Custom OpenAI-compatible provider onboarding is proposed separately in Draft PR [#17](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/17) and is not part of the current `main` build.
 
 See [embedded FastAPI/Core integration](docs/ANDROID_LOCAL_FASTAPI_CORE_INTEGRATION.md), [current architecture](docs/ARCHITECTURE.md), and [automatic Android updates](docs/ANDROID_AUTO_UPDATES.md).
 
