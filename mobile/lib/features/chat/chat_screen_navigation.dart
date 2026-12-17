@@ -654,6 +654,17 @@ extension _ChatScreenNavigation on _ChatScreenState {
           ),
           if (showServerModules &&
               isModuleAvailableInRuntime(
+                'activity',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
+            _hubTile(
+              icon: Icons.history,
+              title: 'سجل النشاط',
+              subtitle: 'تغييرات المشاريع والمهام والذاكرة',
+              onTap: () => _openWorkspace('activity'),
+            ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
                 'memories',
                 embeddedAndroidRuntime: embeddedRuntime,
               ))
