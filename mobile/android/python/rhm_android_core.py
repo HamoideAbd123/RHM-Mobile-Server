@@ -218,6 +218,7 @@ class AndroidCoreStore:
             item = db.get(Project, project_id)
             if item is None:
                 return None
+            previous_name = item.name
 
             if "name" in changes:
                 name = changes["name"]
@@ -246,6 +247,19 @@ class AndroidCoreStore:
                     raise ValueError("Project status is invalid")
                 item.status = status
 
+            renamed_conversation_count = 0
+            if item.name != previous_name:
+                conversations = list(
+                    db.scalars(
+                        select(Conversation).where(
+                            Conversation.project_name == previous_name
+                        )
+                    )
+                )
+                for conversation in conversations:
+                    conversation.project_name = item.name
+                renamed_conversation_count = len(conversations)
+
             record_event(
                 db,
                 event_type="project",
@@ -253,7 +267,10 @@ class AndroidCoreStore:
                 action="project.updated",
                 entity_type="project",
                 entity_id=item.id,
-                payload={"changed_fields": sorted(changes)},
+                payload={
+                    "changed_fields": sorted(changes),
+                    "conversation_scopes_updated": renamed_conversation_count,
+                },
             )
             db.commit()
             db.refresh(item)
