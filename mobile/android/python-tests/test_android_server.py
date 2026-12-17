@@ -957,6 +957,243 @@ class AndroidServerTests(unittest.TestCase):
         )
         self.assertEqual(invalid_limit.status_code, 422)
 
+    def test_agent_profiles_project_grants_planned_runs_and_approvals_are_durable(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Agent project"},
+        )
+        self.assertEqual(project.status_code, 200)
+        project_id = project.json()["id"]
+
+        profile_response = self.client.post(
+            "/agents",
+            headers=headers,
+            json={
+                "name": "Research Planner",
+                "role": "research_planner",
+                "instructions": "Plan research and summarize approved local context.",
+                "description": "Plans work without executing external tools.",
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+                "max_steps": 8,
+                "timeout_seconds": 120,
+                "max_delegation_depth": 0,
+            },
+        )
+        self.assertEqual(profile_response.status_code, 200)
+        profile = profile_response.json()
+        agent_id = profile["agent_id"]
+        self.assertTrue(profile["enabled"])
+
+        ungranted_run = self.client.post(
+            "/agent-runs",
+            headers=headers,
+            json={
+                "agent_id": agent_id,
+                "project_id": project_id,
+                "title": "Unapproved plan",
+                "prompt": "Read the project context.",
+            },
+        )
+        self.assertEqual(ungranted_run.status_code, 422)
+
+        grant = self.client.post(
+            f"/agents/{agent_id}/projects/{project_id}/grant",
+            headers=headers,
+            json={
+                "confirm": True,
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        )
+        self.assertEqual(grant.status_code, 200)
+        self.assertEqual(grant.json()["allowed_tools"], ["read_project"])
+
+        run_response = self.client.post(
+            "/agent-runs",
+            headers=headers,
+            json={
+                "agent_id": agent_id,
+                "project_id": project_id,
+                "title": "Review project context",
+                "prompt": "Read the project context and prepare a plan.",
+            },
+        )
+        self.assertEqual(run_response.status_code, 200)
+        run = run_response.json()
+        run_id = run["run_id"]
+        self.assertEqual(run["status"], "planned")
+        self.assertFalse(run["execution_enabled"])
+
+        approval_response = self.client.post(
+            "/agent-approvals",
+            headers=headers,
+            json={
+                "run_id": run_id,
+                "summary": "Read the current project summary.",
+                "operation_name": "read_project",
+                "operation_arguments": {"project_id": project_id},
+                "requested_capabilities": ["project.read"],
+                "requested_tools": ["read_project"],
+            },
+        )
+        self.assertEqual(approval_response.status_code, 200)
+        approval = approval_response.json()
+        approval_id = approval["approval_id"]
+        self.assertEqual(approval["status"], "pending")
+        self.assertFalse(approval["execution_enabled"])
+        self.assertEqual(approval["operation_arguments"]["project_id"], project_id)
+
+        pending = self.client.get(
+            "/agent-approvals?status=pending",
+            headers=headers,
+        )
+        self.assertEqual(pending.status_code, 200)
+        self.assertEqual([item["approval_id"] for item in pending.json()], [approval_id])
+
+        decided = self.client.post(
+            f"/agent-approvals/{approval_id}/decision",
+            headers=headers,
+            json={
+                "decision": "approved",
+                "note": "Read-only action accepted for review.",
+                "confirm": True,
+            },
+        )
+        self.assertEqual(decided.status_code, 200)
+        self.assertEqual(decided.json()["status"], "approved")
+        self.assertFalse(decided.json()["execution_enabled"])
+
+        repeated_decision = self.client.post(
+            f"/agent-approvals/{approval_id}/decision",
+            headers=headers,
+            json={"decision": "rejected", "confirm": True},
+        )
+        self.assertEqual(repeated_decision.status_code, 409)
+
+        filtered_runs = self.client.get(
+            f"/agent-runs?project_id={project_id}",
+            headers=headers,
+        )
+        self.assertEqual(filtered_runs.status_code, 200)
+        self.assertEqual([item["run_id"] for item in filtered_runs.json()], [run_id])
+
+        # Profiles, runs and approvals cannot be fetched by a different owner scope.
+        agent_store = self.app.state.agent_control_plane
+        self.assertIsNone(agent_store.get_profile(agent_id, owner_id="different-owner"))
+        self.assertIsNone(agent_store.get_run(run_id, owner_id="different-owner"))
+        self.assertIsNone(agent_store.get_approval(approval_id, owner_id="different-owner"))
+
+    def test_agent_approval_rejects_secrets_ungranted_tools_and_missing_confirmation(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Agent security project"},
+        ).json()
+        profile = self.client.post(
+            "/agents",
+            headers=headers,
+            json={
+                "name": "Read-only",
+                "role": "reader",
+                "instructions": "Read the authorized project and plan a summary.",
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        ).json()
+        agent_id = profile["agent_id"]
+        project_id = project["id"]
+
+        run = self.client.post(
+            "/agent-runs",
+            headers=headers,
+            json={
+                "agent_id": agent_id,
+                "project_id": project_id,
+                "title": "Read-only plan",
+                "prompt": "Prepare a read-only plan.",
+            },
+        )
+        self.assertEqual(run.status_code, 422)
+
+        grant_without_confirmation = self.client.post(
+            f"/agents/{agent_id}/projects/{project_id}/grant",
+            headers=headers,
+            json={
+                "confirm": False,
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        )
+        self.assertEqual(grant_without_confirmation.status_code, 400)
+
+        self.client.post(
+            f"/agents/{agent_id}/projects/{project_id}/grant",
+            headers=headers,
+            json={
+                "confirm": True,
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        )
+        run = self.client.post(
+            "/agent-runs",
+            headers=headers,
+            json={
+                "agent_id": agent_id,
+                "project_id": project_id,
+                "title": "Read-only plan",
+                "prompt": "Prepare a read-only plan.",
+            },
+        ).json()
+
+        secret_arguments = self.client.post(
+            "/agent-approvals",
+            headers=headers,
+            json={
+                "run_id": run["run_id"],
+                "summary": "Unsafe credential payload.",
+                "operation_name": "read_project",
+                "operation_arguments": {"api_key": "must-not-persist"},
+                "requested_tools": ["read_project"],
+            },
+        )
+        self.assertEqual(secret_arguments.status_code, 422)
+        self.assertNotIn("must-not-persist", secret_arguments.text)
+
+        ungranted_tool = self.client.post(
+            "/agent-approvals",
+            headers=headers,
+            json={
+                "run_id": run["run_id"],
+                "summary": "Attempt to call an ungranted tool.",
+                "operation_name": "write_file",
+                "operation_arguments": {"path": "report.txt"},
+                "requested_tools": ["write_file"],
+            },
+        )
+        self.assertEqual(ungranted_tool.status_code, 422)
+
+        cancel_without_confirmation = self.client.post(
+            f"/agent-runs/{run['run_id']}/cancel",
+            headers=headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(cancel_without_confirmation.status_code, 409)
+
+        cancelled = self.client.post(
+            f"/agent-runs/{run['run_id']}/cancel",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(cancelled.status_code, 200)
+        self.assertEqual(cancelled.json()["status"], "cancelled")
+        self.assertFalse(cancelled.json()["execution_enabled"])
+
+
     def test_project_patch_renames_archives_and_records_audit(self):
         from uuid import UUID
 
