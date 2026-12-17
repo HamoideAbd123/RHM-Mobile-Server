@@ -1,6 +1,7 @@
 import hashlib
 import ipaddress
 import re
+import socket
 from dataclasses import asdict, dataclass
 from threading import Lock
 from time import monotonic
@@ -109,12 +110,40 @@ _DYNAMIC_PROVIDERS_LOCK = Lock()
 _DYNAMIC_PROVIDER_ID = re.compile(r"^custom_[a-z0-9][a-z0-9_-]{2,47}$")
 
 
-def _validate_custom_base_url(value: str) -> str:
+def _assert_public_dns_resolution(hostname: str, port: int) -> None:
+    """Reject custom endpoints whose DNS answers include non-global addresses.
+
+    This validation is repeated at configuration, discovery and provider
+    construction time. It reduces accidental/private-network SSRF exposure;
+    a DNS rebinding race between resolution and the HTTP client's connection
+    remains a limitation unless the transport pins the resolved address.
+    """
+    try:
+        answers = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    except OSError:
+        raise ValueError("Custom provider hostname could not be resolved") from None
+
+    addresses: set[str] = set()
+    for answer in answers:
+        try:
+            address = ipaddress.ip_address(answer[4][0].split("%", 1)[0])
+        except (IndexError, ValueError, TypeError):
+            raise ValueError("Custom provider hostname returned an invalid address") from None
+        addresses.add(str(address))
+        if not address.is_global:
+            raise ValueError("Custom provider hostname must resolve only to public IP addresses")
+
+    if not addresses:
+        raise ValueError("Custom provider hostname has no usable DNS addresses")
+
+
+def validate_custom_base_url(value: str) -> str:
     if not isinstance(value, str) or len(value) > 512:
         raise ValueError("Custom provider URL is invalid")
-    parsed = urlsplit(value.strip())
+    normalized = value.strip()
+    parsed = urlsplit(normalized)
     try:
-        parsed.port
+        port = parsed.port or 443
     except ValueError:
         raise ValueError("Custom provider URL contains an invalid port") from None
     try:
@@ -134,7 +163,12 @@ def _validate_custom_base_url(value: str) -> str:
         or address is not None
     ):
         raise ValueError("Custom provider URL must be a public HTTPS hostname without credentials, query, or fragment")
-    return value.strip().rstrip("/")
+    _assert_public_dns_resolution(hostname, port)
+    return normalized.rstrip("/")
+
+
+# Backward-private alias retained for callers and older tests.
+_validate_custom_base_url = validate_custom_base_url
 
 
 def configure_dynamic_providers(profiles: list[dict]) -> list[dict]:
@@ -268,7 +302,11 @@ def discover_openai_compatible(provider: str) -> ProviderStatus:
         return ProviderStatus(provider, "cloud", "not_configured", False, [], display_name=display_name)
 
     try:
-        base_url = _compatible_base_url(raw_base_url)
+        base_url = (
+            validate_custom_base_url(raw_base_url)
+            if dynamic is not None
+            else _compatible_base_url(raw_base_url)
+        )
     except (AttributeError, TypeError, ValueError):
         return ProviderStatus(
             provider, "cloud", "error", True, [], "invalid_configuration"
@@ -333,17 +371,23 @@ _catalog_cache: dict[tuple[str, str, str], tuple[float, ProviderStatus]] = {}
 _catalog_cache_lock = Lock()
 
 
-def _cached_openai_compatible_discovery(provider: str) -> ProviderStatus:
-    configuration = _OPENAI_COMPATIBLE_PROVIDERS.get(provider)
-    if configuration is None:
-        return discover_openai_compatible(provider)
+def _copy_status(status: ProviderStatus) -> ProviderStatus:
+    return ProviderStatus(
+        status.provider,
+        status.kind,
+        status.status,
+        status.configured,
+        list(status.models),
+        status.error,
+        status.display_name,
+    )
 
-    key_name, url_name, default_url = configuration
-    api_key = getattr(settings, key_name, None)
-    if not isinstance(api_key, str) or not api_key.strip():
-        return ProviderStatus(provider, "cloud", "not_configured", False, [])
 
-    base_url = getattr(settings, url_name, None) or default_url
+def _cached_catalog_status(
+    provider: str,
+    base_url: str,
+    api_key: str,
+) -> ProviderStatus:
     credential_fingerprint = hashlib.sha256(
         api_key.strip().encode("utf-8")
     ).hexdigest()
@@ -353,16 +397,7 @@ def _cached_openai_compatible_discovery(provider: str) -> ProviderStatus:
     with _catalog_cache_lock:
         cached = _catalog_cache.get(cache_key)
         if cached is not None and cached[0] > now:
-            status = cached[1]
-            return ProviderStatus(
-                status.provider,
-                status.kind,
-                status.status,
-                status.configured,
-                list(status.models),
-                status.error,
-                status.display_name,
-            )
+            return _copy_status(cached[1])
 
     status = discover_openai_compatible(provider)
     expires_at = monotonic() + _CATALOG_CACHE_TTL_SECONDS
@@ -375,15 +410,28 @@ def _cached_openai_compatible_discovery(provider: str) -> ProviderStatus:
             _catalog_cache.pop(key, None)
         _catalog_cache[cache_key] = (expires_at, status)
 
-    return ProviderStatus(
-        status.provider,
-        status.kind,
-        status.status,
-        status.configured,
-        list(status.models),
-        status.error,
-        status.display_name,
-    )
+    return _copy_status(status)
+
+
+def _cached_openai_compatible_discovery(provider: str) -> ProviderStatus:
+    configuration = _OPENAI_COMPATIBLE_PROVIDERS.get(provider)
+    if configuration is None:
+        return discover_openai_compatible(provider)
+
+    key_name, url_name, default_url = configuration
+    api_key = getattr(settings, key_name, None)
+    if not isinstance(api_key, str) or not api_key.strip():
+        return ProviderStatus(provider, "cloud", "not_configured", False, [])
+
+    base_url = getattr(settings, url_name, None) or default_url
+    return _cached_catalog_status(provider, str(base_url), api_key)
+
+
+def _cached_dynamic_provider_discovery(provider: str) -> ProviderStatus:
+    profile = get_dynamic_provider_config(provider)
+    if profile is None:
+        return ProviderStatus(provider, "cloud", "error", False, [], "unsupported_provider")
+    return _cached_catalog_status(provider, profile["base_url"], profile["api_key"])
 
 
 def discover_providers() -> list[ProviderStatus]:
@@ -394,5 +442,5 @@ def discover_providers() -> list[ProviderStatus]:
         discover_gemini(),
         _cached_openai_compatible_discovery("deepseek"),
         _cached_openai_compatible_discovery("openai"),
-        *[discover_openai_compatible(provider_id) for provider_id in dynamic_ids],
+        *[_cached_dynamic_provider_discovery(provider_id) for provider_id in dynamic_ids],
     ]
