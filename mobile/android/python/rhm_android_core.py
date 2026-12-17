@@ -25,7 +25,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from rhm.config import settings
 from rhm.core.chat import ChatService, ConversationStreamDelta, ConversationTurn
-from rhm.core.provider_registry import discover_providers
+from rhm.core.provider_registry import (
+    configure_dynamic_providers as register_dynamic_providers,
+    discover_providers,
+)
 from rhm.core.projects import create_project, list_projects
 from rhm.core.tasks import create_task, list_tasks
 from rhm.models.conversation import Conversation, ConversationMessage
@@ -518,6 +521,10 @@ class AndroidCoreStore:
         return configured
 
     @staticmethod
+    def configure_dynamic_providers(profiles: list[dict]) -> list[dict]:
+        return register_dynamic_providers(profiles)
+
+    @staticmethod
     def list_providers() -> list[dict]:
         return [status.as_dict() for status in discover_providers()]
 
@@ -535,6 +542,7 @@ class AndroidCoreStore:
             "deepseek": "",
             "openai": "",
         })
+        self.configure_dynamic_providers([])
         if self.engine is not None:
             self.engine.dispose()
         self.engine = None
