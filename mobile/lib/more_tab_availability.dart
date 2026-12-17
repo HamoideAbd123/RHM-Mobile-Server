@@ -26,6 +26,7 @@ bool isModuleAvailableInRuntime(
     'android-runtime',
     'data-backup',
     'activity',
+    'agents',
   };
   return embeddedModules.contains(module);
 }
