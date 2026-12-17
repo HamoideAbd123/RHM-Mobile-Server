@@ -42,6 +42,15 @@ extension _ChatScreenNavigation on _ChatScreenState {
                 ),
               );
             },
+            onOpenDatabaseBackup: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => RhmDatabaseBackupScreen(
+                    onRuntimeRecovered: _restoreEmbeddedConnection,
+                  ),
+                ),
+              );
+            },
             onRefreshProviders: _connectionReady ? _loadProviders : null,
             onConfigureCloudProviders: _showCloudProviderCredentials,
             onProviderChanged: (value) {
