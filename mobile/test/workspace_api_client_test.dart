@@ -607,15 +607,18 @@ void main() {
         expect(request.headers['content-type'], 'text/plain');
         expect(request.headers['x-rhm-project-id'], 'project-1');
         expect(request.bodyBytes, [104, 101, 108, 108, 111]);
-        return http.Response(
-          jsonEncode({
-            'file_id': 'file-2',
-            'name': 'بحث عربي.txt',
-            'media_type': 'text/plain',
-            'size_bytes': 5,
-            'sha256': 'b' * 64,
-          }),
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'file_id': 'file-2',
+              'name': 'بحث عربي.txt',
+              'media_type': 'text/plain',
+              'size_bytes': 5,
+              'sha256': 'b' * 64,
+            }),
+          ),
           200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
         );
       }),
     );
