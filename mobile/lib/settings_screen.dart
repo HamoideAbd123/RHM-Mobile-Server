@@ -46,7 +46,7 @@ class RhmSettingsScreen extends StatelessWidget {
   final VoidCallback? onRefreshProviders;
   final VoidCallback onConfigureCloudProviders;
   final bool testingProvider;
-  final VoidCallback onTestProvider;
+  final Future<void> Function() onTestProvider;
   final ValueChanged<String?> onProviderChanged;
   final ValueChanged<String?> onModelChanged;
   final ValueChanged<String> onLocaleChanged;
@@ -71,6 +71,7 @@ class RhmSettingsScreen extends StatelessWidget {
         ? preferredProvider
         : null;
     var selectedModel = preferredModel;
+    var providerTestRunning = testingProvider;
 
     return Scaffold(
       appBar: AppBar(title: const Text('إعدادات RHM')),
@@ -228,17 +229,28 @@ class RhmSettingsScreen extends StatelessWidget {
                     child: TextButton.icon(
                       onPressed: connectionReady &&
                               selectedProvider != null &&
-                              !testingProvider
-                          ? onTestProvider
+                              !providerTestRunning
+                          ? () async {
+                              setProviderState(() => providerTestRunning = true);
+                              try {
+                                await onTestProvider();
+                              } finally {
+                                if (context.mounted) {
+                                  setProviderState(
+                                    () => providerTestRunning = false,
+                                  );
+                                }
+                              }
+                            }
                           : null,
-                      icon: testingProvider
+                      icon: providerTestRunning
                           ? const SizedBox.square(
                               dimension: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.verified_user_outlined),
                       label: Text(
-                        testingProvider
+                        providerTestRunning
                             ? 'جارٍ اختبار اتصال المزوّد…'
                             : 'اختبار اتصال المزوّد المحدد',
                       ),
