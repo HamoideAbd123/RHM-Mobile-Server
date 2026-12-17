@@ -34,6 +34,7 @@ from rhm.core.provider_registry import (
 from rhm.core.projects import create_project, list_projects
 from rhm.core.tasks import create_task, list_tasks
 from rhm.models.conversation import Conversation, ConversationMessage
+from rhm.models.project import Project
 from rhm.models.task import Task
 from rhm.core.memory import (
     add_memory as core_add_memory,
@@ -206,6 +207,86 @@ class AndroidCoreStore:
                 }
                 for item in list_tasks(db, project_name=project_name, limit=limit)
             ]
+
+    def update_project(self, project_id: uuid.UUID, changes: dict) -> dict | None:
+        """Update existing Core project fields with validation and audit history."""
+        allowed_fields = {"name", "description", "status"}
+        if not isinstance(changes, dict) or not changes or set(changes) - allowed_fields:
+            raise ValueError("Project update fields are invalid")
+
+        with self.session() as db:
+            item = db.get(Project, project_id)
+            if item is None:
+                return None
+
+            if "name" in changes:
+                name = changes["name"]
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError("Project name is invalid")
+                normalized_name = name.strip()
+                existing = db.scalar(
+                    select(Project).where(
+                        Project.name == normalized_name,
+                        Project.id != project_id,
+                    )
+                )
+                if existing is not None:
+                    raise ValueError("Project name already exists")
+                item.name = normalized_name
+
+            if "description" in changes:
+                description = changes["description"]
+                if description is not None and not isinstance(description, str):
+                    raise ValueError("Project description is invalid")
+                item.description = description.strip() if description else None
+
+            if "status" in changes:
+                status = changes["status"]
+                if status not in {"active", "archived"}:
+                    raise ValueError("Project status is invalid")
+                item.status = status
+
+            record_event(
+                db,
+                event_type="project",
+                actor="user",
+                action="project.updated",
+                entity_type="project",
+                entity_id=item.id,
+                payload={"changed_fields": sorted(changes)},
+            )
+            db.commit()
+            db.refresh(item)
+            return {
+                "id": str(item.id),
+                "name": item.name,
+                "description": item.description,
+                "status": item.status,
+                "created_at": item.created_at.isoformat(),
+                "updated_at": item.updated_at.isoformat(),
+            }
+
+    def delete_task(self, task_id: uuid.UUID) -> bool:
+        """Delete one task after the API has enforced explicit confirmation."""
+        with self.session() as db:
+            item = db.get(Task, task_id)
+            if item is None:
+                return False
+            record_event(
+                db,
+                event_type="task",
+                actor="user",
+                action="task.deleted",
+                entity_type="task",
+                entity_id=item.id,
+                payload={
+                    "title": item.title,
+                    "project_id": str(item.project_id) if item.project_id else None,
+                },
+            )
+            db.delete(item)
+            db.commit()
+            return True
 
     def update_task(self, task_id: uuid.UUID, changes: dict) -> dict | None:
         """Apply a validated, audited task update in the Android SQLite store."""
