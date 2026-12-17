@@ -5,10 +5,14 @@ liveness; all Core routes require a per-process bearer token.
 """
 
 import asyncio
+import hashlib
 import hmac
 import ipaddress
 import json
+import os
+import sqlite3
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 import time
 from contextlib import asynccontextmanager
@@ -29,6 +33,165 @@ SERVER_HOST = "127.0.0.1"
 SERVER_PORT = 8765
 STARTUP_TIMEOUT_SECONDS = 20.0
 STOP_TIMEOUT_SECONDS = 8.0
+MAX_DATABASE_SNAPSHOT_BYTES = 128 * 1024 * 1024
+SUPPORTED_DATABASE_REVISIONS = {"0005_conversation_project_scope"}
+
+
+def _inspect_database_snapshot(path: str | os.PathLike[str]) -> dict:
+    snapshot = __import__("pathlib").Path(path)
+    if not snapshot.is_file() or snapshot.stat().st_size <= 0:
+        raise ValueError("Database backup file is missing or empty")
+    if snapshot.stat().st_size > MAX_DATABASE_SNAPSHOT_BYTES:
+        raise ValueError("Database backup exceeds the configured size limit")
+
+    try:
+        connection = sqlite3.connect(
+            f"file:{snapshot.resolve().as_posix()}?mode=ro",
+            uri=True,
+            timeout=5,
+        )
+        try:
+            integrity = connection.execute("PRAGMA integrity_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise ValueError("Database backup integrity check failed")
+            revision = connection.execute(
+                "SELECT version_num FROM alembic_version LIMIT 1"
+            ).fetchone()
+            revision_value = str(revision[0]) if revision else ""
+            if revision_value not in SUPPORTED_DATABASE_REVISIONS:
+                raise ValueError("Database backup schema revision is not supported")
+            required_tables = {
+                "projects",
+                "tasks",
+                "memories",
+                "conversations",
+                "conversation_messages",
+                "audit_events",
+                "alembic_version",
+            }
+            existing_tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            if not required_tables.issubset(existing_tables):
+                raise ValueError("Database backup is missing required RHM tables")
+        finally:
+            connection.close()
+    except sqlite3.DatabaseError:
+        raise ValueError("Database backup is not a valid RHM SQLite database") from None
+
+    digest = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+    return {
+        "size": snapshot.stat().st_size,
+        "sha256": digest,
+        "schema_revision": revision_value,
+    }
+
+
+def export_database_snapshot(
+    database_path: str | os.PathLike[str],
+    snapshot_path: str | os.PathLike[str],
+) -> str:
+    """Create a consistent SQLite snapshot using SQLite's online backup API."""
+    source_path = __import__("pathlib").Path(database_path).expanduser().resolve()
+    target_path = __import__("pathlib").Path(snapshot_path).expanduser().resolve()
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = target_path.with_name(
+        f".{target_path.name}.{uuid.uuid4().hex}.tmp"
+    )
+    if not source_path.is_file():
+        raise ValueError("RHM database does not exist")
+
+    source = None
+    target = None
+    try:
+        source = sqlite3.connect(
+            f"file:{source_path.as_posix()}?mode=ro",
+            uri=True,
+            timeout=5,
+        )
+        target = sqlite3.connect(str(temporary_path), timeout=5)
+        source.backup(target, pages=256, sleep=0.01)
+        target.commit()
+        target.close()
+        target = None
+        source.close()
+        source = None
+
+        metadata = _inspect_database_snapshot(temporary_path)
+        os.chmod(temporary_path, 0o600)
+        with temporary_path.open("rb") as handle:
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, target_path)
+        directory_fd = os.open(target_path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+        return json.dumps(metadata, separators=(",", ":"))
+    except Exception:
+        if target is not None:
+            target.close()
+        if source is not None:
+            source.close()
+        temporary_path.unlink(missing_ok=True)
+        raise
+
+
+def restore_database_snapshot(
+    snapshot_path: str | os.PathLike[str],
+    database_path: str | os.PathLike[str],
+) -> str:
+    """Validate a SQLite backup then atomically replace the stopped app database."""
+    source_path = __import__("pathlib").Path(snapshot_path).expanduser().resolve()
+    database = __import__("pathlib").Path(database_path).expanduser().resolve()
+    metadata = _inspect_database_snapshot(source_path)
+    database.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = database.with_name(
+        f".{database.name}.{uuid.uuid4().hex}.restore"
+    )
+    previous_path = database.with_name(
+        f"{database.name}.pre-restore-{uuid.uuid4().hex[:12]}"
+    )
+
+    try:
+        with source_path.open("rb") as source, temporary_path.open("xb") as target:
+            while True:
+                chunk = source.read(1024 * 1024)
+                if not chunk:
+                    break
+                target.write(chunk)
+            target.flush()
+            os.fsync(target.fileno())
+        os.chmod(temporary_path, 0o600)
+        _inspect_database_snapshot(temporary_path)
+
+        for suffix in ("-wal", "-shm"):
+            sidecar = __import__("pathlib").Path(f"{database}{suffix}")
+            if sidecar.exists():
+                sidecar.unlink()
+
+        if database.exists():
+            os.replace(database, previous_path)
+        try:
+            os.replace(temporary_path, database)
+        except Exception:
+            if previous_path.exists():
+                os.replace(previous_path, database)
+            raise
+
+        directory_fd = os.open(database.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+        metadata["recovery_copy_created"] = previous_path.exists()
+        return json.dumps(metadata, separators=(",", ":"))
+    except Exception:
+        temporary_path.unlink(missing_ok=True)
+        raise
 
 
 def _is_loopback(host: str | None) -> bool:
