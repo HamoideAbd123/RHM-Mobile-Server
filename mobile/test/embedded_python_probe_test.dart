@@ -82,6 +82,30 @@ void main() {
     expect(configured.toString(), isNot(contains(key)));
   });
 
+  test('passes custom provider credentials through the private bridge without echoing them', () async {
+    const key = 'test-custom-provider-secret-that-must-not-return';
+    final profile = <String, String>{
+      'provider_id': 'custom_acme',
+      'display_name': 'Acme AI',
+      'base_url': 'https://api.acme.example/v1',
+      'protocol': 'openai_compatible',
+      'api_key': key,
+    };
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'configureDynamicProviders');
+      expect(call.arguments, [profile]);
+      return 1;
+    });
+
+    final configured = await RhmEmbeddedPythonProbe.configureDynamicProviders(
+      [profile],
+    );
+
+    expect(configured, 1);
+    expect(configured.toString(), isNot(contains(key)));
+  });
+
   test('stops embedded FastAPI through the dedicated method channel', () async {
     var called = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
