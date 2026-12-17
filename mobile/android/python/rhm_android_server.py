@@ -744,6 +744,20 @@ def configure_cloud_providers_json(credentials_json: str) -> str:
     return json.dumps(configured, separators=(",", ":"))
 
 
+def configure_dynamic_providers_json(profiles_json: str) -> str:
+    if _RUNTIME.store is None:
+        raise RuntimeError("AndroidServerNotRunning")
+    try:
+        payload = json.loads(profiles_json)
+        profiles = payload.get("providers") if isinstance(payload, dict) else None
+    except (TypeError, ValueError):
+        raise ValueError("InvalidDynamicProviderConfiguration") from None
+    if not isinstance(profiles, list):
+        raise ValueError("InvalidDynamicProviderConfiguration")
+    configured = _RUNTIME.store.configure_dynamic_providers(profiles)
+    return json.dumps({"providers": configured}, separators=(",", ":"))
+
+
 def start_server(database_path: str, auth_token: str, migrations_path: str) -> str:
     return json.dumps(
         _RUNTIME.start(database_path, auth_token, migrations_path),
