@@ -85,9 +85,9 @@ void main() {
       180,
       scrollable: settingsScrollable,
     );
-    await tester.ensureVisible(find.text('فحص تحديثات تطبيق RHM'));
+    await tester.ensureVisible(find.text('التحديثات التلقائية والاختبار'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('فحص تحديثات تطبيق RHM'));
+    await tester.tap(find.text('التحديثات التلقائية والاختبار'));
     expect(appUpdateSettingsOpened, isTrue);
   });
 }
