@@ -28,8 +28,45 @@ extension RhmWorkspaceApi on RhmApiClient {
     return RhmProject(
       id: data['id'] as String,
       name: data['name'] as String,
+      description: data['description'] as String?,
       status: data['status'] as String? ?? 'active',
     );
+  }
+
+  Future<RhmProject> updateProject(
+    String id, {
+    String? name,
+    String? description,
+    bool clearDescription = false,
+    String? status,
+  }) async {
+    final changes = <String, dynamic>{
+      if (name != null) 'name': name,
+      if (description != null) 'description': description,
+      if (clearDescription) 'description': null,
+      if (status != null) 'status': status,
+    };
+    if (changes.isEmpty) {
+      throw const RhmApiException('حدد تعديلاً واحداً على الأقل للمشروع.');
+    }
+    final request = http.Request(
+      'PATCH',
+      _endpoint('projects/${Uri.encodeComponent(id)}'),
+    )
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode(changes);
+    final response = await _send(request);
+    if (response.statusCode == 409) {
+      throw const RhmApiException('يوجد مشروع آخر بهذا الاسم بالفعل.');
+    }
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تحديث المشروع (HTTP ${response.statusCode}).');
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic> || data['id'] is! String || data['name'] is! String) {
+      throw const RhmApiException('استجابة تحديث المشروع غير صالحة.');
+    }
+    return RhmProject.fromJson(data);
   }
 
   Future<Map<String, dynamic>> getProjectContext(String projectName) async {
@@ -87,12 +124,14 @@ extension RhmWorkspaceApi on RhmApiClient {
     String? priority,
     String? title,
     String? description,
+    bool clearDescription = false,
   }) async {
     final changes = <String, dynamic>{
       if (status != null) 'status': status,
       if (priority != null) 'priority': priority,
       if (title != null) 'title': title,
       if (description != null) 'description': description,
+      if (clearDescription) 'description': null,
     };
     if (changes.isEmpty) {
       throw const RhmApiException('حدد تغييرًا واحدًا على الأقل للمهمة.');
@@ -108,6 +147,19 @@ extension RhmWorkspaceApi on RhmApiClient {
       throw RhmApiException('تعذر تحديث المهمة (HTTP ${response.statusCode}).');
     }
     return RhmTask.fromJson(_decode(response));
+  }
+
+  Future<void> deleteTask(String id) async {
+    final request = http.Request(
+      'DELETE',
+      _endpoint('tasks/${Uri.encodeComponent(id)}'),
+    )
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({'confirm': true});
+    final response = await _send(request);
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر حذف المهمة (HTTP ${response.statusCode}).');
+    }
   }
 
   Future<List<RhmMemory>> listMemories({
