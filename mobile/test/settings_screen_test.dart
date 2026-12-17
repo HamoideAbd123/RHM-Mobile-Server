@@ -13,14 +13,7 @@ void main() {
         home: RhmSettingsScreen(
           serverUrl: 'http://127.0.0.1:8765',
           connectionReady: true,
-          providers: const [
-            RhmProviderInfo(
-              'gemini',
-              'configured_unverified',
-              true,
-              ['gemini-3.8-flash'],
-            ),
-          ],
+          providers: const [],
           preferredProvider: null,
           preferredModel: null,
           locale: 'ar-SA',
@@ -28,6 +21,14 @@ void main() {
           themeMode: ThemeMode.dark,
           onOpenConnectionSettings: () {},
           onConfigureCloudProviders: () {},
+          onRefreshProviders: () async => const [
+            RhmProviderInfo(
+              'gemini',
+              'configured_unverified',
+              true,
+              ['gemini-3.8-flash'],
+            ),
+          ],
           testingProvider: false,
           onTestProvider: () async {
             testCalls++;
@@ -46,6 +47,13 @@ void main() {
     );
 
     final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.text('تحديث قائمة المزوّدين والنماذج'),
+      200,
+      scrollable: scrollable,
+    );
+    await tester.tap(find.text('تحديث قائمة المزوّدين والنماذج'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.byType(DropdownButtonFormField<String>).first,
       200,
