@@ -62,7 +62,7 @@ class AndroidServerTests(unittest.TestCase):
         self.assertGreater(metadata["size"], 0)
         self.assertEqual(
             metadata["schema_revision"],
-            "0006_android_agent_foundation",
+            "0007_android_local_files",
         )
         self.assertEqual(len(metadata["sha256"]), 64)
 
