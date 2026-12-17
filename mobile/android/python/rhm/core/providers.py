@@ -7,7 +7,10 @@ from urllib.parse import urlsplit
 import httpx
 
 from rhm.config import settings
-from rhm.core.provider_registry import get_dynamic_provider_config
+from rhm.core.provider_registry import (
+    get_dynamic_provider_config,
+    validate_custom_base_url,
+)
 
 
 @dataclass(frozen=True)
@@ -129,6 +132,7 @@ class OpenAICompatibleProvider:
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 json=payload,
                 timeout=60,
+                follow_redirects=False,
             )
             response.raise_for_status()
             data = response.json()
@@ -367,10 +371,13 @@ def build_provider(provider: str) -> LLMProvider:
 
     dynamic = get_dynamic_provider_config(provider)
     if dynamic is not None:
+        # Re-check the custom hostname immediately before creating a provider;
+        # redirects are disabled on each request as an additional boundary.
+        base_url = validate_custom_base_url(dynamic["base_url"])
         return OpenAICompatibleProvider(
             provider,
             dynamic["api_key"],
-            dynamic["base_url"],
+            base_url,
         )
 
     raise ValueError(f"Provider is not supported yet: {provider}")
