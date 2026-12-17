@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -376,7 +377,7 @@ class RhmImageFilePreviewScreen extends StatelessWidget {
         body: Center(
           child: InteractiveViewer(
             child: Image.memory(
-              bytes is List<int> ? Uint8List.fromList(bytes) : bytes,
+              Uint8List.fromList(bytes),
               errorBuilder: (_, __, ___) => const Text('تعذر عرض الصورة.'),
             ),
           ),
