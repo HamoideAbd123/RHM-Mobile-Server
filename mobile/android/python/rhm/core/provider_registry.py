@@ -115,6 +115,9 @@ def _validate_custom_base_url(value: str) -> str:
     parsed = urlsplit(value.strip())
     try:
         parsed.port
+    except ValueError:
+        raise ValueError("Custom provider URL contains an invalid port") from None
+    try:
         address = ipaddress.ip_address(parsed.hostname or "")
     except ValueError:
         address = None
