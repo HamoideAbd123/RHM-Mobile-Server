@@ -779,7 +779,11 @@ class AndroidServerTests(unittest.TestCase):
         created = self.client.post(
             "/api/v1/tasks",
             headers=headers,
-            json={"title": "Initial task", "priority": "normal"},
+            json={
+                "title": "Initial task",
+                "description": "Remove this description",
+                "priority": "normal",
+            },
         )
         self.assertEqual(created.status_code, 200)
         task_id = created.json()["id"]
@@ -787,12 +791,17 @@ class AndroidServerTests(unittest.TestCase):
         updated = self.client.patch(
             f"/tasks/{task_id}",
             headers=headers,
-            json={"status": "in_progress", "priority": "high"},
+            json={
+                "status": "in_progress",
+                "priority": "high",
+                "description": None,
+            },
         )
         self.assertEqual(updated.status_code, 200)
         self.assertEqual(updated.json()["status"], "in_progress")
         self.assertEqual(updated.json()["priority"], "high")
         self.assertEqual(updated.json()["title"], "Initial task")
+        self.assertIsNone(updated.json()["description"])
 
         with self.app.state.core_store.session() as db:
             event = db.scalar(
