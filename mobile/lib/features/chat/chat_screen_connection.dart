@@ -265,13 +265,24 @@ extension _ChatScreenConnection on _ChatScreenState {
     if (separator <= 0 || separator == action.length - 1) return;
     final operation = action.substring(0, separator);
     final providerId = action.substring(separator + 1);
-    switch (operation) {
-      case 'rename':
-        await _renameDynamicProvider(providerId);
-      case 'rotate':
-        await _rotateDynamicProviderKey(providerId);
-      case 'remove':
-        await _removeDynamicProvider(providerId);
+    try {
+      switch (operation) {
+        case 'rename':
+          await _renameDynamicProvider(providerId);
+          return;
+        case 'rotate':
+          await _rotateDynamicProviderKey(providerId);
+          return;
+        case 'remove':
+          await _removeDynamicProvider(providerId);
+          return;
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر إكمال عملية إدارة المزوّد. لم تُعرض بيانات الاعتماد.')),
+        );
+      }
     }
   }
 
