@@ -8,7 +8,7 @@ import httpx
 
 from rhm.config import settings
 
-GEMINI_MODEL = "gemini-3.6-flash"
+GEMINI_MODEL = "gemini-3.8-flash"
 
 
 @dataclass(frozen=True)
