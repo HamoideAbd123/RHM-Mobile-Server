@@ -1,7 +1,8 @@
 # Android local FastAPI and Core integration
 
 **Status:** Experimental integration slice; not a production release.  
-**Mobile branch:** `feature/android-python-dependency-poc-v2`  
+**Current baseline:** `main` at `a106e00214637679513cb92e20108f78d2d82e39`  
+**Proposed API-parity work:** `feature/runtime-api-parity-audit-2026-12-17` (not merged)  
 **Core source pin:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
 ## Purpose
@@ -55,7 +56,9 @@ The Android database upgrades through the Android-only revision `0005_conversati
 | GET | `/api/v1/runtime` | Bearer | Runtime and migration revision |
 | GET | `/api/v1/storage/health` | Bearer | SQLite read check |
 | GET/POST | `/api/v1/projects` | Bearer | List/create projects |
+| GET | `/projects/{name}/context` and `/api/v1/projects/{name}/context` | Bearer | Core project context compiler: project summary, open tasks and active project memories. Added on the API-parity audit branch; unavailable on current `main` until merged. |
 | GET/POST | `/api/v1/tasks` | Bearer | List/create tasks |
+| PATCH | `/tasks/{id}` and `/api/v1/tasks/{id}` | Bearer | Validate task field updates, persist to SQLite, and record `task.updated` audit events. Added on the API-parity audit branch; unavailable on current `main` until merged. |
 | GET/POST | `/api/v1/memories` | Bearer | List/create saved memories |
 | GET | `/api/v1/memories/search` | Bearer | Search non-expired memories |
 | GET/PATCH/DELETE | `/api/v1/memories/{id}` | Bearer; DELETE additionally requires explicit confirmation | Retrieve, edit, and delete a memory |
@@ -75,7 +78,7 @@ The mobile CI pipeline now:
 - Verifies the recorded Core source pin and required vendored files.
 - Installs host test dependencies and runs Python integration tests against temporary SQLite files.
 - Starts a real Uvicorn server on an ephemeral loopback port, checks the public health route, confirms unauthenticated Core access is rejected, and verifies an authenticated runtime request.
-- Exercises Core project creation, repeat-create idempotency, task creation/listing, and rejection of unknown project names.
+- Exercises Core project creation, repeat-create idempotency, task creation/listing, task status/priority patching with audit events, project-context aggregation, and rejection of unknown project names.
 - Exercises Memory creation, project scoping, deduplication, search, retrieval, update, confirmed deletion and invalid input against the actual pinned Core Memory service.
 - Exercises authenticated Conversations create/list/rename/delete, explicit delete confirmation, history pagination, invalid cursors, and conversation isolation against temporary SQLite databases.
 - Exercises Core ChatService success with mocked provider adapters, durable user/assistant turns, request replay, idempotency conflicts, project-scope conflicts, streaming deltas/completion, and cloud-only provider discovery.
@@ -85,7 +88,7 @@ Host CI proves the Python service and HTTP boundary on Linux. It does not prove 
 
 ## Explicit exclusions and remaining work
 
-- The Flutter settings surface now stores Gemini, DeepSeek and OpenAI keys through Android secure storage and passes them to the embedded Python runtime over a private MethodChannel. The app-level chat UI is connected to Core ChatService and SSE. CI uses mocked provider adapters; live provider authentication, billing/quota behavior and real network responses still require device testing with a user-supplied key.
+- The current `main` settings surface stores Gemini, DeepSeek and OpenAI keys through Android secure storage and passes them to the embedded Python runtime over a private MethodChannel. Dynamic custom-provider onboarding is proposed in Draft PR #17, which currently has a Flutter static-analysis failure. The app-level chat UI is connected to Core ChatService and SSE. CI uses mocked provider adapters; live provider authentication, billing/quota behavior and real network responses still require device testing with a user-supplied key.
 - MCP, device pairing, notifications and background startup are not integrated into the embedded server.
 - The generated APK no longer packages the legacy Termux controller, boot receiver, or foreground monitor service. Reference source files remain in the repository but are excluded from the build. The Android Activity/More navigation surfaces show only implemented embedded modules; full-server-only destinations remain available in the full RHM server deployment.
 - No PostgreSQL code or production Core database is changed.
@@ -98,7 +101,7 @@ Host CI proves the Python service and HTTP boundary on Linux. It does not prove 
 - [ ] Flutter tests cover authenticated SSE turn completion, safe error handling, and Android embedded-module gating.
 - [ ] ARM64 APK build and Flutter/Kotlin validation pass with the Core slice.
 - [ ] Chaquopy FastAPI actually starts on the target phone.
-- [ ] Local bearer-authenticated project/task round-trip succeeds on the phone.
+- [ ] Local bearer-authenticated project/task round-trip succeeds on the phone (including project context and task status updates after the API-parity branch is merged).
 - [ ] Local bearer-authenticated Memory create/search/update/delete round-trip succeeds on the phone.\n- [ ] Local bearer-authenticated Conversations create/list/rename/delete and paginated history round-trip succeeds on the phone.
 - [ ] SQLite data persists across an app process restart on the phone.
 - [ ] No service listens on Wi-Fi/LAN, and no automatic boot service is introduced.
