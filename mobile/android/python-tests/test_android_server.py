@@ -824,15 +824,14 @@ class AndroidServerTests(unittest.TestCase):
         (file_root / "old-file").write_bytes(b"previous files")
         staging = file_root.parent / ".rhm_files.restore-test.staging"
         previous = file_root.parent / ".rhm_files.restore-test.previous"
-        rollback = Path(database_path).with_name(".rhm_mobile_core.sqlite.test.rollback")
+        database = Path(database_path)
+        rollback = database.with_name(f".{database.name}.test.rollback")
         export_database_snapshot(database_path, rollback)
         staging.mkdir()
         (staging / "new-file").write_bytes(b"new files")
         os.replace(file_root, previous)
         os.replace(staging, file_root)
-        journal = Path(database_path).with_name(
-            ".rhm_mobile_core.sqlite.app-restore-journal.json"
-        )
+        journal = database.with_name(f".{database.name}.app-restore-journal.json")
         _write_application_restore_journal(
             journal,
             {
@@ -854,6 +853,7 @@ class AndroidServerTests(unittest.TestCase):
         self.assertFalse(rollback.exists())
 
     def test_interrupted_application_restore_keeps_new_data_when_db_commit_completed(self):
+        import json
         import os
 
         headers = {"Authorization": f"Bearer {TOKEN}"}
@@ -867,13 +867,13 @@ class AndroidServerTests(unittest.TestCase):
         file_root.mkdir(mode=0o700, exist_ok=True)
         (file_root / "old-file").write_bytes(b"previous files")
         target_snapshot = Path(self.temp_dir.name) / "target.sqlite"
-        export_database_snapshot(database_path, target_snapshot)
         target_metadata = json.loads(
             export_database_snapshot(database_path, str(target_snapshot))
         )
         staging = file_root.parent / ".rhm_files.restore-new.staging"
         previous = file_root.parent / ".rhm_files.restore-new.previous"
-        rollback = Path(database_path).with_name(".rhm_mobile_core.sqlite.restore.rollback")
+        database = Path(database_path)
+        rollback = database.with_name(f".{database.name}.restore.rollback")
         export_database_snapshot(database_path, rollback)
         staging.mkdir()
         (staging / "new-file").write_bytes(b"new files")
@@ -883,9 +883,7 @@ class AndroidServerTests(unittest.TestCase):
         # Simulate the database atomic replacement completing before journal cleanup.
         self.app.state.core_store.close()
         restore_database_snapshot(target_snapshot, database_path)
-        journal = Path(database_path).with_name(
-            ".rhm_mobile_core.sqlite.app-restore-journal.json"
-        )
+        journal = database.with_name(f".{database.name}.app-restore-journal.json")
         _write_application_restore_journal(
             journal,
             {
