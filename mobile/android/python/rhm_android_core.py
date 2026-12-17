@@ -34,6 +34,7 @@ from rhm.core.provider_registry import (
 from rhm.core.projects import create_project, list_projects
 from rhm.core.tasks import create_task, list_tasks
 from rhm.models.conversation import Conversation, ConversationMessage
+from rhm.models.task import Task
 from rhm.core.memory import (
     add_memory as core_add_memory,
     delete_memory as core_delete_memory,
