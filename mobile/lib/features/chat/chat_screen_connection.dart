@@ -288,6 +288,7 @@ extension _ChatScreenConnection on _ChatScreenState {
 
   Future<void> _renameDynamicProvider(String providerId) async {
     final metadata = await _readDynamicProviderMetadata();
+    if (!mounted) return;
     final index = metadata.indexWhere(
       (profile) => profile['provider_id'] == providerId,
     );
@@ -362,6 +363,7 @@ extension _ChatScreenConnection on _ChatScreenState {
 
   Future<void> _rotateDynamicProviderKey(String providerId) async {
     final metadata = await _readDynamicProviderMetadata();
+    if (!mounted) return;
     if (!metadata.any((profile) => profile['provider_id'] == providerId)) {
       return;
     }
@@ -465,6 +467,7 @@ extension _ChatScreenConnection on _ChatScreenState {
 
   Future<void> _removeDynamicProvider(String providerId) async {
     final metadata = await _readDynamicProviderMetadata();
+    if (!mounted) return;
     if (!metadata.any((profile) => profile['provider_id'] == providerId)) {
       return;
     }
