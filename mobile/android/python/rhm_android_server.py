@@ -304,12 +304,147 @@ def export_application_backup(
         snapshot.unlink(missing_ok=True)
 
 
+def _write_application_restore_journal(journal_path, payload: dict) -> None:
+    temporary = journal_path.with_name(
+        f".{journal_path.name}.{uuid.uuid4().hex}.tmp"
+    )
+    try:
+        encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        if len(encoded) > 16 * 1024:
+            raise ValueError("Application restore journal is too large")
+        with temporary.open("xb") as handle:
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, journal_path)
+        directory_fd = os.open(journal_path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def recover_interrupted_application_restore(
+    database_path: str | os.PathLike[str],
+    files_directory: str | os.PathLike[str],
+) -> bool:
+    """Resolve a DB/files restore interrupted between its two atomic renames."""
+    database = __import__("pathlib").Path(database_path).expanduser().resolve()
+    file_root = __import__("pathlib").Path(files_directory).expanduser().resolve()
+    parent = file_root.parent
+    journal_path = database.with_name(f".{database.name}.app-restore-journal.json")
+    if not journal_path.is_file():
+        return False
+    if journal_path.is_symlink() or journal_path.stat().st_size > 16 * 1024:
+        raise RuntimeError("ApplicationRestoreJournalInvalid")
+
+    payload = json.loads(journal_path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(payload, dict)
+        or payload.get("version") != 1
+        or not isinstance(payload.get("had_previous_files"), bool)
+        or not isinstance(payload.get("target_database_sha256"), str)
+        or not __import__("re").fullmatch(r"[a-f0-9]{64}", payload["target_database_sha256"])
+    ):
+        raise RuntimeError("ApplicationRestoreJournalInvalid")
+
+    def safe_child(name: object, prefix: str, suffix: str):
+        if (
+            not isinstance(name, str)
+            or name != __import__("pathlib").Path(name).name
+            or not name.startswith(prefix)
+            or not name.endswith(suffix)
+        ):
+            raise RuntimeError("ApplicationRestoreJournalPathInvalid")
+        result = (parent / name).resolve()
+        if result.parent != parent:
+            raise RuntimeError("ApplicationRestoreJournalPathInvalid")
+        return result
+
+    staging = safe_child(
+        payload.get("staging_name"),
+        f".{file_root.name}.",
+        ".staging",
+    )
+    previous_files = safe_child(
+        payload.get("previous_files_name"),
+        f".{file_root.name}.",
+        ".previous",
+    )
+    rollback_snapshot = safe_child(
+        payload.get("rollback_snapshot_name"),
+        f".{database.name}.",
+        ".rollback",
+    )
+
+    target_database_is_active = False
+    try:
+        current = _inspect_database_snapshot(database)
+        target_database_is_active = (
+            current["sha256"] == payload["target_database_sha256"]
+        )
+    except Exception:
+        target_database_is_active = False
+
+    if target_database_is_active:
+        # The DB swap completed, so the new file tree must also be active.
+        if not file_root.is_dir() or file_root.is_symlink():
+            raise RuntimeError("ApplicationRestoreFileTreeMissing")
+    else:
+        # The DB is still old (or was interrupted); restore the previous file
+        # tree and use the DB rollback snapshot if the current DB is invalid.
+        database_is_valid = False
+        try:
+            _inspect_database_snapshot(database)
+            database_is_valid = True
+        except Exception:
+            database_is_valid = False
+        if not database_is_valid and rollback_snapshot.is_file():
+            restore_database_snapshot(rollback_snapshot, database)
+        if payload["had_previous_files"]:
+            if previous_files.is_dir() and not previous_files.is_symlink():
+                if file_root.exists():
+                    import shutil
+                    if file_root.is_dir() and not file_root.is_symlink():
+                        shutil.rmtree(file_root)
+                    else:
+                        file_root.unlink()
+                os.replace(previous_files, file_root)
+            elif not file_root.is_dir():
+                raise RuntimeError("ApplicationRestorePreviousFilesMissing")
+        elif file_root.exists():
+            import shutil
+            if file_root.is_dir() and not file_root.is_symlink():
+                shutil.rmtree(file_root)
+            else:
+                file_root.unlink()
+
+    if staging.exists():
+        import shutil
+        if staging.is_dir() and not staging.is_symlink():
+            shutil.rmtree(staging)
+        else:
+            staging.unlink()
+    rollback_snapshot.unlink(missing_ok=True)
+    journal_path.unlink(missing_ok=True)
+    directory_fd = os.open(parent, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+    return True
+
+
 def restore_application_backup(
     archive_path: str | os.PathLike[str],
     database_path: str | os.PathLike[str],
     files_directory: str | os.PathLike[str],
 ) -> str:
-    """Validate the complete app bundle, then restore SQLite and private files."""
+    """Validate the complete app bundle, then journal and restore SQLite/files."""
     archive = __import__("pathlib").Path(archive_path).expanduser().resolve()
     database = __import__("pathlib").Path(database_path).expanduser().resolve()
     file_root = __import__("pathlib").Path(files_directory).expanduser().resolve()
@@ -319,9 +454,12 @@ def restore_application_backup(
     snapshot = parent / f".{database.name}.{uuid.uuid4().hex}.snapshot"
     rollback_snapshot = parent / f".{database.name}.{uuid.uuid4().hex}.rollback"
     previous_files = parent / f".{file_root.name}.{uuid.uuid4().hex}.previous"
-    temporary_swap = parent / f".{file_root.name}.{uuid.uuid4().hex}.swap"
+    journal_path = database.with_name(f".{database.name}.app-restore-journal.json")
+    journal_written = False
 
     try:
+        if journal_path.exists():
+            raise ValueError("A previous application restore needs recovery before another restore")
         if not archive.is_file() or not 1 <= archive.stat().st_size <= MAX_APPLICATION_BACKUP_BYTES:
             raise ValueError("Application backup file size is invalid")
         staging.mkdir(mode=0o700)
@@ -412,10 +550,7 @@ def restore_application_backup(
                     raise ValueError("Application backup file key is invalid")
                 manifest_by_key[key] = item
 
-            database_files = {
-                key: (size, checksum)
-                for key, size, checksum in rows
-            }
+            database_files = {key: (size, checksum) for key, size, checksum in rows}
             if set(manifest_by_key) != set(database_files):
                 raise ValueError("Application backup file set does not match database metadata")
             expected_names = {"database.sqlite", "manifest.json"} | {
@@ -428,7 +563,8 @@ def restore_application_backup(
             for key, (size, checksum) in database_files.items():
                 item = manifest_by_key[key]
                 if (
-                    item.get("size_bytes") != size
+                    isinstance(item.get("size_bytes"), bool)
+                    or item.get("size_bytes") != size
                     or item.get("sha256") != checksum
                     or not 1 <= size <= 10 * 1024 * 1024
                 ):
@@ -454,27 +590,47 @@ def restore_application_backup(
                 if digest.hexdigest() != checksum:
                     raise ValueError("Application backup file checksum failed")
 
-        # All bundle entries have now been authenticated/decrypted and validated.
-        # Create a DB rollback snapshot and stage the old file tree before swapping.
-        if database.exists():
+        # The app must stop FastAPI/SQLite before this function is called.
+        database_had_previous = database.exists()
+        if database_had_previous:
             export_database_snapshot(database, rollback_snapshot)
-        if file_root.exists():
-            os.replace(file_root, previous_files)
-        try:
-            os.replace(staging, file_root)
-            restore_database_snapshot(snapshot, database)
-        except Exception:
-            if file_root.exists():
-                os.replace(file_root, staging)
-            if previous_files.exists():
-                os.replace(previous_files, file_root)
-            if rollback_snapshot.exists():
-                restore_database_snapshot(rollback_snapshot, database)
-            raise
+        had_previous_files = file_root.exists()
+        if had_previous_files and (not file_root.is_dir() or file_root.is_symlink()):
+            raise ValueError("Current local file directory is invalid")
 
-        previous_files_exists = previous_files.exists()
-        recovery_copy_created = previous_files_exists or rollback_snapshot.exists()
+        _write_application_restore_journal(
+            journal_path,
+            {
+                "version": 1,
+                "target_database_sha256": database_metadata["sha256"],
+                "had_previous_files": had_previous_files,
+                "staging_name": staging.name,
+                "previous_files_name": previous_files.name,
+                "rollback_snapshot_name": rollback_snapshot.name,
+            },
+        )
+        journal_written = True
+
+        if had_previous_files:
+            os.replace(file_root, previous_files)
+        os.replace(staging, file_root)
+        database_restore_metadata = json.loads(
+            restore_database_snapshot(snapshot, database)
+        )
+        if database_restore_metadata["sha256"] != database_metadata["sha256"]:
+            raise RuntimeError("Restored database checksum does not match the validated snapshot")
+
+        recovery_copy_created = (
+            had_previous_files
+            or database_restore_metadata.get("recovery_copy_created", False)
+        )
         rollback_snapshot.unlink(missing_ok=True)
+        journal_path.unlink(missing_ok=True)
+        directory_fd = os.open(parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
         return json.dumps({
             "restored": True,
             "schema_revision": database_metadata["schema_revision"],
@@ -484,15 +640,16 @@ def restore_application_backup(
             "recovery_copy_created": recovery_copy_created,
         }, separators=(",", ":"))
     except Exception:
-        if staging.exists():
-            import shutil
-            shutil.rmtree(staging, ignore_errors=True)
-        snapshot.unlink(missing_ok=True)
-        rollback_snapshot.unlink(missing_ok=True)
-        if previous_files.exists() and not file_root.exists():
-            os.replace(previous_files, file_root)
-        if temporary_swap.exists():
-            temporary_swap.unlink(missing_ok=True)
+        if journal_written:
+            # Resolve any interruption-like partial state using the same
+            # startup recovery procedure before returning an error.
+            recover_interrupted_application_restore(database, file_root)
+        else:
+            if staging.exists():
+                import shutil
+                shutil.rmtree(staging, ignore_errors=True)
+            snapshot.unlink(missing_ok=True)
+            rollback_snapshot.unlink(missing_ok=True)
         raise
 
 
@@ -580,6 +737,9 @@ def restore_database_snapshot(
 
 
 def create_app(database_path: str, auth_token: str, migrations_path: str) -> FastAPI:
+    resolved_database = Path(database_path).expanduser().resolve()
+    resolved_files = resolved_database.parent / "rhm_files"
+    recover_interrupted_application_restore(resolved_database, resolved_files)
     if not isinstance(auth_token, str) or len(auth_token) < 32:
         raise ValueError("AndroidLocalTokenInvalid")
 
