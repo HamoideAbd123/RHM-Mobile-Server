@@ -193,6 +193,7 @@ class RhmSettingsScreen extends StatelessWidget {
                     ),
                   ),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('model-$selectedProvider'),
                     initialValue: models.contains(selectedModel) ? selectedModel : null,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'النموذج'),
