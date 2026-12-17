@@ -116,6 +116,30 @@ class AndroidLocalFileStore:
             },
         }
 
+    def reconcile_orphaned_blobs(
+        self,
+        *,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> int:
+        """Remove completed blob files that have no committed metadata row."""
+        with self._core.session() as db:
+            rows = db.execute(
+                text("SELECT storage_key FROM local_files WHERE owner_id=:owner"),
+                {"owner": owner_id},
+            ).all()
+        referenced = {row[0] for row in rows}
+        removed = 0
+        for entry in self._root.iterdir():
+            if (
+                entry.is_file()
+                and not entry.is_symlink()
+                and re.fullmatch(r"[a-f0-9]{32}", entry.name)
+                and entry.name not in referenced
+            ):
+                entry.unlink(missing_ok=True)
+                removed += 1
+        return removed
+
     def upload(
         self,
         *,
