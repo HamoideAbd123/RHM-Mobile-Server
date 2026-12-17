@@ -1,0 +1,61 @@
+# Dynamic Cloud Provider Onboarding
+
+## Goal
+
+Replace the Android-only three-field credential dialog (Gemini, DeepSeek, OpenAI) with a provider onboarding flow. A user can paste a credential once; RHM identifies a provider only when it can do so safely, validates it against that provider, discovers models, stores the credential securely, and makes the provider selectable in Chat.
+
+## UX contract
+
+1. Settings > AI > Add provider opens one credential form, not a fixed set of provider fields.
+2. The form accepts an API key and optionally a provider/base URL when identification is ambiguous or the provider is custom.
+3. RHM performs local, non-network key-format hints first. A hint is never treated as proof of provider identity.
+4. If exactly one supported provider can be identified confidently, RHM offers a single validation request to that provider. If ambiguous (for example, generic `sk-` keys), ask the user to choose the provider rather than sending the secret to multiple vendors.
+5. After validation, discover the provider's model catalog where supported. Let the user choose a default model; retain a safe fallback model only when the provider's catalog endpoint is unavailable and the user explicitly supplies a model ID.
+6. Save a provider profile with a stable provider ID, display name, adapter/protocol, endpoint, model list/default model, and a credential reference. The API/UI receives only redacted metadata, never the secret.
+7. The chat provider/model picker refreshes immediately. New conversations use the newly selected profile; existing conversation history remains unchanged.
+8. Users can test, rename, set default, rotate the key, and remove a provider. Removing a profile must not delete conversation history.
+
+## Identification safety
+
+- Never try a pasted key against a list of vendor endpoints. That would disclose the credential to unrelated services.
+- Do not rely on a prefix alone for identity. Key formats change, and multiple providers may use similar prefixes.
+- Use local format fingerprints only as hints. For ambiguous/unknown formats, request provider selection or custom endpoint details before any network request.
+- Validation sends the credential only to the user-confirmed provider's official endpoint, with redirects disabled and strict timeouts.
+- Never log keys, include them in exceptions, return them from APIs, or put them in SQLite/plain preferences.
+
+## Architecture
+
+- Flutter owns the form, progress, redacted status, model selection, and provider picker refresh.
+- Android Keystore-backed secure storage owns credential persistence. Persist a provider profile containing a credential reference, not a credential value.
+- Kotlin MethodChannel accepts a bounded list of profile records and secret values only for the active Python process. It must validate IDs/URLs/protocols and never echo values.
+- Python owns provider validation, catalog discovery, runtime credential injection, and adapter selection. Reuse the existing Core provider/router contracts; do not create a second chat engine.
+- SQLite may store non-secret provider metadata only if the Core schema requires it; secret values remain outside SQLite.
+- The current `Literal["gemini", "deepseek", "openai"]` chat request constraint and hard-coded Android credential map are known blockers for arbitrary provider IDs. Replace them with validated stable IDs and a registry, while preserving an allowlist of supported adapters/protocols and preventing arbitrary local-network or private-address endpoints (SSRF).
+- Initial extensible protocols: existing OpenAI-compatible Chat Completions adapter. Add other protocols only with dedicated tested adapters; do not infer protocol from a key.
+- The default built-in profiles remain Gemini, DeepSeek, and OpenAI for one-tap selection, but are represented through the same registry as custom providers.
+
+## Validation and acceptance tests
+
+- Recognized Gemini key: one Google-only validation call, successful model discovery, key redacted.
+- Recognized OpenAI key: one OpenAI-only validation call, successful model discovery, key redacted.
+- Ambiguous `sk-` key: no network call until user selects a provider.
+- Unknown key: no network call until user selects a built-in provider or supplies a custom endpoint.
+- Invalid key, insufficient balance, rate limit, timeout, malformed catalog, and offline mode return safe actionable states.
+- Add/update/remove provider updates the Chat picker without restarting the app.
+- App restart restores provider metadata and credentials from secure storage.
+- Provider key never appears in SQLite, logs, diagnostics, HTTP responses, crash reports, or widget state.
+- Custom endpoint validation rejects non-HTTPS public endpoints by default, localhost/private/link-local IPs, credentials in URLs, redirects, and unsupported protocols.
+- Chat streaming and non-streaming calls route through the selected provider adapter; no implicit fallback to a different vendor.
+
+## Delivery sequence
+
+1. Introduce provider profile and credential-reference models plus a dynamic secure-storage repository.
+2. Implement safe local key hints and the single-destination validation/catalog API.
+3. Implement the Flutter add-provider flow and redacted provider cards.
+4. Extend Kotlin/Python bridge and Core provider registry to support dynamic IDs and OpenAI-compatible profiles.
+5. Wire live provider/model selection into Chat, add migration only if non-secret metadata must be persisted, and test upgrade compatibility.
+6. Run Python, Flutter, Kotlin, and Android ARM64 CI; then test on the user's phone with a key they enter locally.
+
+## Current status
+
+This document defines the target design only. It does not claim that the dynamic onboarding flow has been implemented yet. The current app still has fixed Gemini, DeepSeek, and OpenAI credential fields and a fixed credential bridge.
