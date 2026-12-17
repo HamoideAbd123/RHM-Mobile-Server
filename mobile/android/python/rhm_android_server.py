@@ -13,6 +13,7 @@ import os
 import sqlite3
 import threading
 import uuid
+import zipfile
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import time
@@ -163,6 +164,334 @@ def export_database_snapshot(
         if source is not None:
             source.close()
         temporary_path.unlink(missing_ok=True)
+        raise
+
+
+
+MAX_APPLICATION_BACKUP_BYTES = 256 * 1024 * 1024
+MAX_APPLICATION_BACKUP_FILES = 2000
+_APPLICATION_BACKUP_FORMAT = "rhm-application-backup-v1"
+
+
+def export_application_backup(
+    database_path: str | os.PathLike[str],
+    files_directory: str | os.PathLike[str],
+    archive_path: str | os.PathLike[str],
+) -> str:
+    """Package a consistent SQLite snapshot and every verified local file."""
+    database = __import__("pathlib").Path(database_path).expanduser().resolve()
+    file_root = __import__("pathlib").Path(files_directory).expanduser().resolve()
+    archive = __import__("pathlib").Path(archive_path).expanduser().resolve()
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    snapshot = archive.with_name(f".{archive.name}.{uuid.uuid4().hex}.sqlite")
+    temporary = archive.with_name(f".{archive.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        database_metadata = json.loads(
+            export_database_snapshot(database, snapshot)
+        )
+        connection = sqlite3.connect(
+            f"file:{snapshot.as_posix()}?mode=ro",
+            uri=True,
+            timeout=5,
+        )
+        try:
+            rows = connection.execute(
+                """
+                SELECT storage_key, size_bytes, sha256
+                FROM local_files
+                ORDER BY storage_key
+                """
+            ).fetchall()
+        finally:
+            connection.close()
+        if len(rows) > MAX_APPLICATION_BACKUP_FILES:
+            raise ValueError("Application backup contains too many local files")
+
+        manifest_files = []
+        total_file_bytes = 0
+        verified_files = []
+        for storage_key, size_bytes, sha256 in rows:
+            if (
+                not isinstance(storage_key, str)
+                or not __import__("re").fullmatch(r"[a-f0-9]{32}", storage_key)
+            ):
+                raise ValueError("Local file metadata contains an invalid storage key")
+            if (
+                isinstance(size_bytes, bool)
+                or not isinstance(size_bytes, int)
+                or not 1 <= size_bytes <= 10 * 1024 * 1024
+            ):
+                raise ValueError("Local file metadata contains an invalid size")
+            if not isinstance(sha256, str) or not __import__("re").fullmatch(r"[a-f0-9]{64}", sha256):
+                raise ValueError("Local file metadata contains an invalid checksum")
+            source = file_root / storage_key
+            if not source.is_file() or source.is_symlink() or source.stat().st_size != size_bytes:
+                raise ValueError("A local file is missing or has an invalid size")
+            digest = hashlib.sha256()
+            with source.open("rb") as handle:
+                while True:
+                    chunk = handle.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+            if digest.hexdigest() != sha256:
+                raise ValueError("A local file failed its integrity check")
+            total_file_bytes += size_bytes
+            if total_file_bytes + database_metadata["size"] > MAX_APPLICATION_BACKUP_BYTES:
+                raise ValueError("Application backup exceeds the configured size limit")
+            verified_files.append((storage_key, source, size_bytes, sha256))
+            manifest_files.append({
+                "storage_key": storage_key,
+                "size_bytes": size_bytes,
+                "sha256": sha256,
+            })
+
+        manifest = {
+            "format": _APPLICATION_BACKUP_FORMAT,
+            "schema_revision": database_metadata["schema_revision"],
+            "database_sha256": database_metadata["sha256"],
+            "database_size": database_metadata["size"],
+            "file_count": len(manifest_files),
+            "files": manifest_files,
+        }
+        manifest_bytes = json.dumps(
+            manifest,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        if len(manifest_bytes) > 2 * 1024 * 1024:
+            raise ValueError("Application backup manifest is too large")
+
+        with zipfile.ZipFile(
+            temporary,
+            mode="w",
+            compression=zipfile.ZIP_STORED,
+            allowZip64=False,
+        ) as bundle:
+            bundle.write(snapshot, arcname="database.sqlite")
+            bundle.writestr("manifest.json", manifest_bytes)
+            for storage_key, source, _, _ in verified_files:
+                bundle.write(source, arcname=f"files/{storage_key}")
+
+        archive_size = temporary.stat().st_size
+        if not 1 <= archive_size <= MAX_APPLICATION_BACKUP_BYTES:
+            raise ValueError("Application backup archive size is invalid")
+        digest = hashlib.sha256()
+        with temporary.open("rb") as handle:
+            while True:
+                chunk = handle.read(1024 * 1024)
+                if not chunk:
+                    break
+                digest.update(chunk)
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, archive)
+        return json.dumps({
+            "size": archive_size,
+            "sha256": digest.hexdigest(),
+            "schema_revision": database_metadata["schema_revision"],
+            "database_size": database_metadata["size"],
+            "file_count": len(manifest_files),
+            "file_bytes": total_file_bytes,
+        }, separators=(",", ":"))
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+    finally:
+        snapshot.unlink(missing_ok=True)
+
+
+def restore_application_backup(
+    archive_path: str | os.PathLike[str],
+    database_path: str | os.PathLike[str],
+    files_directory: str | os.PathLike[str],
+) -> str:
+    """Validate the complete app bundle, then restore SQLite and private files."""
+    archive = __import__("pathlib").Path(archive_path).expanduser().resolve()
+    database = __import__("pathlib").Path(database_path).expanduser().resolve()
+    file_root = __import__("pathlib").Path(files_directory).expanduser().resolve()
+    parent = file_root.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    staging = parent / f".{file_root.name}.{uuid.uuid4().hex}.staging"
+    snapshot = parent / f".{database.name}.{uuid.uuid4().hex}.snapshot"
+    rollback_snapshot = parent / f".{database.name}.{uuid.uuid4().hex}.rollback"
+    previous_files = parent / f".{file_root.name}.{uuid.uuid4().hex}.previous"
+    temporary_swap = parent / f".{file_root.name}.{uuid.uuid4().hex}.swap"
+
+    try:
+        if not archive.is_file() or not 1 <= archive.stat().st_size <= MAX_APPLICATION_BACKUP_BYTES:
+            raise ValueError("Application backup file size is invalid")
+        staging.mkdir(mode=0o700)
+        with zipfile.ZipFile(archive, mode="r") as bundle:
+            infos = bundle.infolist()
+            if len(infos) > MAX_APPLICATION_BACKUP_FILES + 2:
+                raise ValueError("Application backup contains too many entries")
+            names = [item.filename for item in infos]
+            if len(names) != len(set(names)):
+                raise ValueError("Application backup contains duplicate entries")
+            if "database.sqlite" not in names or "manifest.json" not in names:
+                raise ValueError("Application backup is missing required entries")
+            for info in infos:
+                name = info.filename
+                if (
+                    name.startswith("/")
+                    or "\\" in name
+                    or any(part in {"", ".", ".."} for part in name.split("/"))
+                    or info.is_dir()
+                ):
+                    raise ValueError("Application backup contains an unsafe path")
+                if info.file_size > MAX_APPLICATION_BACKUP_BYTES:
+                    raise ValueError("Application backup entry exceeds the size limit")
+                if info.file_size and info.compress_size == 0:
+                    raise ValueError("Application backup entry has invalid compression metadata")
+            if bundle.testzip() is not None:
+                raise ValueError("Application backup ZIP integrity check failed")
+
+            manifest_bytes = bundle.read("manifest.json")
+            if len(manifest_bytes) > 2 * 1024 * 1024:
+                raise ValueError("Application backup manifest is too large")
+            manifest = json.loads(manifest_bytes.decode("utf-8"))
+            if (
+                not isinstance(manifest, dict)
+                or manifest.get("format") != _APPLICATION_BACKUP_FORMAT
+                or not isinstance(manifest.get("files"), list)
+                or len(manifest["files"]) > MAX_APPLICATION_BACKUP_FILES
+                or manifest.get("file_count") != len(manifest["files"])
+            ):
+                raise ValueError("Application backup manifest is invalid")
+
+            database_info = next(item for item in infos if item.filename == "database.sqlite")
+            if not 1 <= database_info.file_size <= 128 * 1024 * 1024:
+                raise ValueError("Application backup database size is invalid")
+            with bundle.open("database.sqlite") as source, snapshot.open("xb") as target:
+                while True:
+                    chunk = source.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    target.write(chunk)
+                target.flush()
+                os.fsync(target.fileno())
+            os.chmod(snapshot, 0o600)
+            database_metadata = _inspect_database_snapshot(snapshot)
+            if (
+                database_metadata["sha256"] != manifest.get("database_sha256")
+                or database_metadata["schema_revision"] != manifest.get("schema_revision")
+                or database_metadata["size"] != manifest.get("database_size")
+            ):
+                raise ValueError("Application backup database does not match its manifest")
+
+            connection = sqlite3.connect(
+                f"file:{snapshot.as_posix()}?mode=ro",
+                uri=True,
+                timeout=5,
+            )
+            try:
+                rows = connection.execute(
+                    """
+                    SELECT storage_key, size_bytes, sha256
+                    FROM local_files
+                    ORDER BY storage_key
+                    """
+                ).fetchall()
+            finally:
+                connection.close()
+
+            manifest_by_key = {}
+            for item in manifest["files"]:
+                if not isinstance(item, dict):
+                    raise ValueError("Application backup file manifest entry is invalid")
+                key = item.get("storage_key")
+                if (
+                    not isinstance(key, str)
+                    or not __import__("re").fullmatch(r"[a-f0-9]{32}", key)
+                    or key in manifest_by_key
+                ):
+                    raise ValueError("Application backup file key is invalid")
+                manifest_by_key[key] = item
+
+            database_files = {
+                key: (size, checksum)
+                for key, size, checksum in rows
+            }
+            if set(manifest_by_key) != set(database_files):
+                raise ValueError("Application backup file set does not match database metadata")
+            expected_names = {"database.sqlite", "manifest.json"} | {
+                f"files/{key}" for key in database_files
+            }
+            if set(names) != expected_names:
+                raise ValueError("Application backup contains unexpected entries")
+
+            total_file_bytes = 0
+            for key, (size, checksum) in database_files.items():
+                item = manifest_by_key[key]
+                if (
+                    item.get("size_bytes") != size
+                    or item.get("sha256") != checksum
+                    or not 1 <= size <= 10 * 1024 * 1024
+                ):
+                    raise ValueError("Application backup file metadata is inconsistent")
+                info = bundle.getinfo(f"files/{key}")
+                if info.file_size != size:
+                    raise ValueError("Application backup file size is inconsistent")
+                total_file_bytes += size
+                if total_file_bytes + database_metadata["size"] > MAX_APPLICATION_BACKUP_BYTES:
+                    raise ValueError("Application backup exceeds the configured size limit")
+                digest = hashlib.sha256()
+                target_path = staging / key
+                with bundle.open(info) as source, target_path.open("xb") as target:
+                    while True:
+                        chunk = source.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        digest.update(chunk)
+                        target.write(chunk)
+                    target.flush()
+                    os.fsync(target.fileno())
+                os.chmod(target_path, 0o600)
+                if digest.hexdigest() != checksum:
+                    raise ValueError("Application backup file checksum failed")
+
+        # All bundle entries have now been authenticated/decrypted and validated.
+        # Create a DB rollback snapshot and stage the old file tree before swapping.
+        if database.exists():
+            export_database_snapshot(database, rollback_snapshot)
+        if file_root.exists():
+            os.replace(file_root, previous_files)
+        try:
+            os.replace(staging, file_root)
+            restore_database_snapshot(snapshot, database)
+        except Exception:
+            if file_root.exists():
+                os.replace(file_root, staging)
+            if previous_files.exists():
+                os.replace(previous_files, file_root)
+            if rollback_snapshot.exists():
+                restore_database_snapshot(rollback_snapshot, database)
+            raise
+
+        previous_files_exists = previous_files.exists()
+        if previous_files_exists:
+            import shutil
+            shutil.rmtree(previous_files)
+        rollback_snapshot.unlink(missing_ok=True)
+        return json.dumps({
+            "restored": True,
+            "schema_revision": database_metadata["schema_revision"],
+            "sha256": database_metadata["sha256"],
+            "file_count": len(database_files),
+            "file_bytes": total_file_bytes,
+            "recovery_copy_created": previous_files_exists or rollback_snapshot.exists(),
+        }, separators=(",", ":"))
+    except Exception:
+        if staging.exists():
+            import shutil
+            shutil.rmtree(staging, ignore_errors=True)
+        snapshot.unlink(missing_ok=True)
+        rollback_snapshot.unlink(missing_ok=True)
+        if previous_files.exists() and not file_root.exists():
+            os.replace(previous_files, file_root)
+        if temporary_swap.exists():
+            temporary_swap.unlink(missing_ok=True)
         raise
 
 
