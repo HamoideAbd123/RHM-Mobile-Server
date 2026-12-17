@@ -1,50 +1,45 @@
-# Mobile-to-RHM API contract
+# Embedded Android API contract
 
-## Connection
+**Base URL:** `http://127.0.0.1:8765`  
+**Listener:** loopback only. Do not expose this API on Wi-Fi/LAN or the public Internet.  
+**Authentication:** every application route requires the runtime Bearer token except the minimal `GET /health` liveness route. Loopback peer and Host checks still apply to `/health`.
 
-- Base URL for the current same-device profile: `http://127.0.0.1:8000`.
-- Legacy authentication remains supported with `Authorization: Bearer <RHM_API_TOKEN>`.
-- New device pairing issues a device-specific bearer access credential and rotating refresh credential; the master token is not stored by the Flutter client after successful pairing.
-- Backend loopback restrictions and authentication remain authoritative. The mobile app must not bypass them.
+## Current main routes
 
-## Current mobile feature routes
+| Capability | Method and path | Notes |
+|---|---|---|
+| Liveness | `GET /health` | Minimal status; still loopback-only. |
+| Runtime readiness | `GET /mobile/health` | Authenticated; used by the Flutter client. |
+| Runtime diagnostics | `GET /api/v1/runtime` | Versions and active SQLite migration revision. |
+| Storage health | `GET /api/v1/storage/health` | Authenticated read-only SQLite health check. |
+| Projects | `GET/POST /projects`, `GET/POST /api/v1/projects` | Core project list/create. |
+| Project context | `GET /projects/{name}/context` | Proposed in [PR #21](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/21); unavailable on current main until merged. |
+| Tasks | `GET/POST /tasks`, `GET/POST /api/v1/tasks` | Core task list/create. |
+| Task updates | `PATCH /tasks/{id}` | Proposed in PR #21 with validation, SQLite persistence and audit event; unavailable on current main until merged. |
+| Memories | `GET/POST /memories`, `GET /memories/search`, `GET/PATCH/DELETE /memories/{id}` | Pinned Core Memory service; deletion requires explicit confirmation. |
+| Conversations | `GET/POST /conversations`, `PATCH/DELETE /conversations/{id}` | Delete requires explicit confirmation. |
+| Message history | `GET /conversations/{id}/messages` | Cursor-paginated history. |
+| Chat | `POST /conversations/{id}/messages`, `POST /conversations/{id}/messages/stream` | Core ChatService, request idempotency, project scope, SSE and persisted completion. |
+| Provider discovery | `GET /providers` | Built-in and validated dynamic custom OpenAI-compatible providers. |
 
-The Flutter client uses the existing backend operations for:
+The service exposes versioned `/api/v1` aliases for the core routes where implemented. Request bounds, schemas and authorization are enforced by FastAPI/Pydantic and Core. Keep Flutter DTOs and tests aligned with the running backend rather than assuming that a legacy full-server method exists locally.
 
-| Capability | API surface |
-|---|---|
-| Connection readiness | `GET /mobile/health` |
-| Pairing request | `POST /mobile/pairing/requests` (loopback-only; no master bearer token) |
-| Pairing completion | `POST /mobile/pairing/requests/{id}/complete` (one-time secret + Ed25519 proof) |
-| Device session refresh | `POST /mobile/auth/refresh` (loopback-only; rotating refresh credential) |
-| Background notification session | `POST /mobile/auth/background-session` (authenticated primary device session; isolated refresh lifecycle) |
-| Legacy/simple chat path | `POST /mobile/chat` |
-| Persistent conversations | `GET/POST /conversations`, `PATCH/DELETE /conversations/{id}` |
-| Conversation messages | `GET/POST /conversations/{id}/messages` |
-| Projects | `GET/POST /projects`, `GET /projects/{name}/context` |
-| Tasks | `GET/POST /tasks`, `PATCH /tasks/{id}` |
-| Memories | `GET /memories`, `GET /memories/search`, `POST /memories`, `PATCH/DELETE /memories/{id}` |
-| Agent | `POST /agent` |
-| Audit | `GET /audit` |
-| Devices | `GET /devices`, `POST /devices/{id}/revoke` |
-| MCP registry and tools | `GET /mcp-client/servers`, `GET /mcp-client/servers/{id}/tools`, `POST /mcp-client/servers/{id}/tools/{tool}` |
+## Not part of the embedded Android API
 
-Exact status codes, validation rules and schemas are owned by the private backend repository. Do not duplicate server-side business rules in Kotlin. Keep client tests aligned with the backend contract.
+The embedded server does not currently expose Agent execution, Audit browsing, registered Device administration, Notifications, MCP registry/tool management, or Python/Next.js `/server-update/*` operations. Those are full-server capabilities and must remain hidden in embedded Android mode until their required Core services, SQLite-compatible persistence, access controls, client contracts and tests are intentionally ported.
 
-## Model routing and external services
+## Cloud credentials and provider routing
 
-The mobile app sends provider/model preferences to the backend. Provider credentials remain in the protected backend environment. Cloud fallback remains opt-in and is sent as disabled by default by the current client.
+Android is cloud-provider-only; local Ollama/model inference is excluded. Provider credentials are stored through Android secure storage and transferred to the Python process over a private Kotlin MethodChannel. They are not stored in SQLite, ordinary preferences, diagnostics, logs or API responses. Cloud fallback is opt-in; a provider failure or quota/rate limit must not silently trigger another billable provider.
 
-MCP calls are mediated by the backend's allowlist, Tool Gateway, schema/risk policy and audit handling. The phone UI must retain explicit confirmation before an external tool invocation.
+Custom provider URLs undergo validation and DNS checks, but transport-level resolved-IP pinning is a remaining DNS-rebinding security requirement.
 
-## Android app updates
+## Android APK updates
 
-The Android application updater is intentionally outside this authenticated API contract. It reads the latest stable release directly from the fixed public GitHub repository `HamoideAbd123/RHM-Mobile-Server`, validates the release tag and exact APK/checksum asset URLs, and downloads those assets over HTTPS. It does not send the local RHM bearer token to GitHub and does not require FastAPI to be running.
+The APK updater is outside the authenticated local API. It queries the fixed public GitHub Releases endpoint, validates the stable release metadata and expected APK/checksum assets, downloads over HTTPS, verifies SHA-256, then delegates installation to Android. It never sends the local RHM Bearer token to GitHub and does not require FastAPI to be running.
 
-The authenticated API's `/server-update/*` endpoints continue to manage the Python/Next.js server runtime only. They are not used to update the Android APK.
-
-For app releases, the updater validates the declared APK size, validates the checksum file format, streams to a temporary file with resumable HTTP Range support, verifies the final SHA-256 digest, and delegates installation to Android. Android's package installer enforces package-signing continuity. See [Release and signing](RELEASE_AND_SIGNING.md).
+A normal third-party Android app cannot silently replace itself; the user confirms installation in Android's package installer. The repository currently has no published stable release with the expected assets.
 
 ## Transport boundary
 
-HTTP is allowed only for the same-device loopback profile. Pairing and refresh bootstrap routes are loopback-only and do not enable LAN/public pairing. Do not reuse the URL on Wi-Fi or the public Internet. A remote profile requires HTTPS, secure session/device identity, authorization scoping, replay protection where applicable, and a separate security review.
+HTTP is permitted only for same-device loopback traffic. Never change the listener to `0.0.0.0` or allow LAN access as a shortcut. Remote access requires a separately designed HTTPS, device-identity, authorization and replay-protection architecture plus security review.
