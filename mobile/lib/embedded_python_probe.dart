@@ -91,6 +91,22 @@ class RhmEmbeddedPythonProbe {
     };
   }
 
+  static Future<int> configureDynamicProviders(
+    List<Map<String, String>> profiles,
+  ) async {
+    final result = await _channel.invokeMethod<int>(
+      'configureDynamicProviders',
+      profiles,
+    );
+    if (result == null || result != profiles.length) {
+      throw PlatformException(
+        code: 'dynamic_provider_configuration_failed',
+        message: 'Unable to configure custom providers in the local runtime.',
+      );
+    }
+    return result;
+  }
+
   static Future<Map<String, dynamic>> checkRuntimeEndpoint() async {
     if (_baseUrl == null || _accessToken == null) {
       await serverStatus();
