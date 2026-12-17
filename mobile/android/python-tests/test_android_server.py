@@ -6,7 +6,14 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from rhm_android_server import _EmbeddedServer, _RUNTIME, configure_cloud_providers_json, create_app
+from rhm_android_server import (
+    _EmbeddedServer,
+    _RUNTIME,
+    configure_cloud_providers_json,
+    create_app,
+    export_database_snapshot,
+    restore_database_snapshot,
+)
 
 TOKEN = "rhm-test-token-" + ("x" * 48)
 
@@ -31,6 +38,85 @@ class AndroidServerTests(unittest.TestCase):
         self.client.close()
         self.app.state.core_store.close()
         self.temp_dir.cleanup()
+
+    def test_database_snapshot_export_and_restore_is_validated_and_atomic(self):
+        import json
+        import sqlite3
+        import uuid
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        created = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Before backup"},
+        )
+        self.assertEqual(created.status_code, 200)
+        snapshot_path = str(Path(self.temp_dir.name) / "backup.sqlite")
+        database_path = self.app.state.core_store.database_path
+
+        # Close all SQLAlchemy connections before replacing the database file.
+        self.app.state.core_store.close()
+        metadata = json.loads(
+            export_database_snapshot(database_path, snapshot_path)
+        )
+        self.assertGreater(metadata["size"], 0)
+        self.assertEqual(
+            metadata["schema_revision"],
+            "0005_conversation_project_scope",
+        )
+        self.assertEqual(len(metadata["sha256"]), 64)
+
+        # Create data after the snapshot; restore must remove this later record.
+        connection = sqlite3.connect(database_path)
+        try:
+            now = "2026-12-17T00:00:00+00:00"
+            connection.execute(
+                """
+                INSERT INTO projects
+                    (id, name, description, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    "After backup",
+                    None,
+                    "active",
+                    now,
+                    now,
+                ),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        restored = json.loads(
+            restore_database_snapshot(snapshot_path, database_path)
+        )
+        self.assertEqual(restored["sha256"], metadata["sha256"])
+        self.assertTrue(restored["recovery_copy_created"])
+
+        self.app.state.core_store.initialize()
+        projects = self.app.state.core_store.list_projects()
+        names = {item["name"] for item in projects}
+        self.assertIn("Before backup", names)
+        self.assertNotIn("After backup", names)
+
+    def test_invalid_database_snapshot_does_not_replace_live_database(self):
+        import sqlite3
+
+        database_path = self.app.state.core_store.database_path
+        self.app.state.core_store.close()
+        snapshot_path = str(Path(self.temp_dir.name) / "corrupt.sqlite")
+        Path(snapshot_path).write_bytes(b"not a sqlite database")
+
+        with self.assertRaises(ValueError):
+            restore_database_snapshot(snapshot_path, database_path)
+
+        with sqlite3.connect(database_path) as connection:
+            result = connection.execute("PRAGMA integrity_check").fetchone()
+        self.assertEqual(result[0], "ok")
+
+        self.app.state.core_store.initialize()
 
     def test_health_is_loopback_only_and_minimal(self):
         response = self.client.get("/health")
