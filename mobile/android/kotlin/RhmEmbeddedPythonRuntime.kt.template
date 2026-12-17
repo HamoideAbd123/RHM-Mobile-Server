@@ -6,6 +6,7 @@ import android.util.Base64
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONObject
+import org.json.JSONArray
 import java.security.SecureRandom
 
 /**
@@ -76,6 +77,24 @@ object RhmEmbeddedPythonRuntime {
             "deepseek" to configured.optBoolean("deepseek", false),
             "openai" to configured.optBoolean("openai", false)
         )
+    }
+
+    fun configureDynamicProviders(
+        context: Context,
+        profiles: List<Map<String, String>>
+    ): Int {
+        val providerArray = JSONArray()
+        profiles.forEach { profile -> providerArray.put(JSONObject(profile)) }
+        val payload = JSONObject().put("providers", providerArray).toString()
+        val raw = python(context)
+            .getModule("rhm_android_server")
+            .callAttr("configure_dynamic_providers_json", payload)
+            .toString()
+        return JSONObject(raw).optInt("configured", -1).also {
+            if (it != profiles.size) {
+                throw IllegalStateException("Dynamic provider configuration was not accepted")
+            }
+        }
     }
 
     @Synchronized
