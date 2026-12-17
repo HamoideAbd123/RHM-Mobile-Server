@@ -1,5 +1,4 @@
-"""Vendored from rhm-personal-ai-core at source pin fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f."""
-
+# Vendored from rhm-personal-ai-core at source pin fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f.
 """Database-independent execution admission and atomic concurrency reservations.
 
 Admission proves that an operation is authorized and fits configured budgets before
