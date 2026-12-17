@@ -65,6 +65,7 @@ The Android database upgrades through the Android-only revision `0005_conversati
 | POST | `/conversations/{id}/messages` and versioned alias | Bearer | Execute Core ChatService with request idempotency and project scope |
 | POST | `/conversations/{id}/messages/stream` and versioned alias | Bearer | Stream Core ChatService deltas and persisted completion over SSE |
 | GET | `/providers` and versioned alias | Bearer | Discover configured Gemini, DeepSeek and OpenAI cloud providers only |
+| POST | `/providers/test` and versioned alias | Bearer | Send a minimal live request to a selected cloud provider without creating a conversation or storing a message |
 
 Requests have bounded field lengths, strict Pydantic models (`extra=forbid`), and bounded result limits. The middleware rejects a non-loopback peer or a non-loopback Host. API routes other than `/health` require a constant-time bearer-token comparison. Android provider discovery excludes Ollama. Core ChatService, its history/context and memory injection, idempotency rules and project-scope validation are reused. Per-conversation in-process locks compensate for SQLite not implementing PostgreSQL row-level `SELECT FOR UPDATE`; separate conversations remain independently runnable. Provider keys are stored through Flutter's Android secure-storage boundary and passed through the private Kotlin/Python bridge when the embedded server is running. Python keeps them in memory and clears them when its store closes; they are not written to SQLite.
 
@@ -79,13 +80,14 @@ The mobile CI pipeline now:
 - Exercises Memory creation, project scoping, deduplication, search, retrieval, update, confirmed deletion and invalid input against the actual pinned Core Memory service.
 - Exercises authenticated Conversations create/list/rename/delete, explicit delete confirmation, history pagination, invalid cursors, and conversation isolation against temporary SQLite databases.
 - Exercises Core ChatService success with mocked provider adapters, durable user/assistant turns, request replay, idempotency conflicts, project-scope conflicts, streaming deltas/completion, and cloud-only provider discovery.
+- Exercises the authenticated cloud-provider verification endpoint with mocked adapters, including success, authentication failure, invalid provider input, and proof that a probe does not create a conversation or persist a chat message.
 - Continues to build the Chaquopy ARM64 APK and run Flutter/Kotlin checks.
 
 Host CI proves the Python service and HTTP boundary on Linux. It does not prove that Chaquopy can execute the server thread or load the compiled extension on a physical Android device.
 
 ## Explicit exclusions and remaining work
 
-- The Flutter settings surface now stores Gemini, DeepSeek and OpenAI keys through Android secure storage and passes them to the embedded Python runtime over a private MethodChannel. The app-level chat UI is connected to Core ChatService and SSE. CI uses mocked provider adapters; live provider authentication, billing/quota behavior and real network responses still require device testing with a user-supplied key.
+- The Flutter settings surface stores Gemini, DeepSeek and OpenAI keys through Android secure storage and passes them to the embedded Python runtime over a private MethodChannel. The settings screen includes a live provider check; it sends a minimal probe without creating a chat turn. The app-level chat UI is connected to Core ChatService and SSE. CI uses mocked adapters; a real provider account, billing/quota behavior and end-to-end network responses still require a phone test with a user-supplied key.
 - MCP, device pairing, notifications and background startup are not integrated into the embedded server.
 - The generated APK no longer packages the legacy Termux controller, boot receiver, or foreground monitor service. Reference source files remain in the repository but are excluded from the build. The Android Activity/More navigation surfaces show only implemented embedded modules; full-server-only destinations remain available in the full RHM server deployment.
 - No PostgreSQL code or production Core database is changed.
