@@ -18,6 +18,7 @@ from rhm_android_server import (
     restore_database_snapshot,
     recover_interrupted_application_restore,
     _write_application_restore_journal,
+    _preflight_application_backup_entries,
 )
 
 TOKEN = "rhm-test-token-" + ("x" * 48)
@@ -965,6 +966,42 @@ class AndroidServerTests(unittest.TestCase):
         )
         self.assertEqual(file_metadata["name"], "notes.md")
         self.assertEqual(file_path.read_bytes(), b"Original local file content.")
+
+    def test_application_backup_preflight_rejects_zip_bombs_and_compression(self):
+        import zipfile
+
+        compressed_database = zipfile.ZipInfo("database.sqlite")
+        compressed_database.file_size = 1024
+        compressed_database.compress_size = 16
+        compressed_database.compress_type = zipfile.ZIP_DEFLATED
+        manifest = zipfile.ZipInfo("manifest.json")
+        manifest.file_size = 64
+        manifest.compress_size = 64
+        manifest.compress_type = zipfile.ZIP_STORED
+        with self.assertRaisesRegex(ValueError, "compression format"):
+            _preflight_application_backup_entries(
+                [compressed_database, manifest]
+            )
+
+        entries = []
+        for name, size in [
+            ("database.sqlite", 128 * 1024 * 1024),
+            ("manifest.json", 2 * 1024 * 1024),
+        ]:
+            info = zipfile.ZipInfo(name)
+            info.file_size = size
+            info.compress_size = size
+            info.compress_type = zipfile.ZIP_STORED
+            entries.append(info)
+        for index in range(13):
+            info = zipfile.ZipInfo(f"files/{index:032x}")
+            info.file_size = 10 * 1024 * 1024
+            info.compress_size = info.file_size
+            info.compress_type = zipfile.ZIP_STORED
+            entries.append(info)
+
+        with self.assertRaisesRegex(ValueError, "aggregate size limit"):
+            _preflight_application_backup_entries(entries)
 
     def test_complete_application_backup_rejects_missing_or_tampered_file_blobs(self):
         import json
