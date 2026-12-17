@@ -79,7 +79,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
     setState(() {
       _busy = true;
       _error = null;
-      _status = 'جارٍ تجهيز نسخة SQLite ثم تشفيرها وحفظها في Downloads/RHM…';
+      _status = 'جارٍ تجميع قاعدة البيانات والملفات المحلية ثم تشفير الحزمة وحفظها في Downloads/RHM…';
     });
 
     try {
@@ -89,7 +89,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
       if (!mounted) return;
       setState(() {
         _status =
-            'تم إنشاء النسخة المشفّرة: ${result['fileName']}. الحجم: ${result['encryptedSize']} بايت. احفظ كلمة المرور في مكان آمن؛ لا يمكن استعادة النسخة دونها.';
+            'تم إنشاء النسخة المشفّرة: ${result['fileName']}. الحجم: ${result['encryptedSize']} بايت، وتشمل ${result['fileCount']} ملفاً محلياً. احفظ كلمة المرور في مكان آمن؛ لا يمكن استعادة النسخة دونها.';
       });
     } catch (error) {
       if (mounted) setState(() => _error = _safeError(error));
@@ -156,8 +156,8 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
       if (!mounted) return;
       setState(() {
         _status = result['recoveryCopyCreated'] == true
-            ? 'تمت استعادة قاعدة البيانات والتحقق من سلامتها. احتفظ التطبيق بنسخة استرداد من البيانات السابقة.'
-            : 'تمت استعادة قاعدة البيانات والتحقق من سلامتها.';
+            ? 'تمت استعادة قاعدة البيانات و${result['fileCount']} ملفاً محلياً والتحقق من سلامتها. احتفظ التطبيق بنسخة استرداد من البيانات السابقة.'
+            : 'تمت استعادة قاعدة البيانات و${result['fileCount']} ملفاً محلياً والتحقق من سلامتها.';
       });
     } catch (error) {
       if (mounted) setState(() => _error = _safeError(error));
@@ -192,7 +192,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'يُصدّر RHM قاعدة SQLite باستخدام آلية النسخ الحي في SQLite، ثم يشفر الملف باستخدام AES-256-GCM ومفتاح مشتق من كلمة المرور. لا تُضمّن مفاتيح مزوّدي الذكاء الاصطناعي؛ فهي محفوظة منفصلة في Android Secure Storage.',
+                      'يجمع RHM قاعدة SQLite والملفات المحلية في حزمة واحدة، ويتحقق من البصمات ثم يشفر الحزمة باستخدام AES-256-GCM ومفتاح مشتق من كلمة المرور. لا تُضمّن مفاتيح مزوّدي الذكاء الاصطناعي؛ فهي محفوظة منفصلة في Android Secure Storage.',
                     ),
                     const SizedBox(height: 14),
                     TextField(
