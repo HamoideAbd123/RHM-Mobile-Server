@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rhm_android_core import AndroidCoreStore
 from rhm.core.chat import ConversationScopeConflict, IdempotencyConflict
+from rhm.core.providers import ProviderError
 
 SERVER_HOST = "127.0.0.1"
 SERVER_PORT = 8765
@@ -164,6 +165,11 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         preferred_provider: Literal["gemini", "deepseek", "openai"] | None = None
         preferred_model: str | None = Field(default=None, min_length=1, max_length=128)
         allow_cloud_fallback: bool = False
+
+    class ProviderTestIn(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        provider: Literal["gemini", "deepseek", "openai"]
+        model: str | None = Field(default=None, min_length=1, max_length=128)
 
     class ConversationPatch(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -331,6 +337,26 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     @app.get("/api/v1/providers", dependencies=[Depends(require_local_token)])
     def providers():
         return {"providers": store.list_providers()}
+
+    @app.post("/providers/test", dependencies=[Depends(require_local_token)])
+    @app.post("/api/v1/providers/test", dependencies=[Depends(require_local_token)])
+    def test_provider(payload: ProviderTestIn):
+        try:
+            return store.test_cloud_provider(payload.provider, payload.model)
+        except ProviderError as exc:
+            # Provider categories are normalized by the adapter; never include
+            # response bodies, request headers or credential values.
+            raise HTTPException(status_code=502, detail=exc.category) from None
+        except ValueError as exc:
+            code = str(exc)
+            safe_codes = {
+                "unsupported_provider",
+                "provider_not_configured",
+                "provider_model_unavailable",
+            }
+            detail = code if code in safe_codes else "provider_configuration"
+            status_code = 400 if detail == "provider_not_configured" else 422
+            raise HTTPException(status_code=status_code, detail=detail) from None
 
     def _chat_http_error(exc: Exception) -> HTTPException:
         if isinstance(exc, (ConversationScopeConflict, IdempotencyConflict)):
