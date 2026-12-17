@@ -66,7 +66,7 @@ def _inspect_database_snapshot(path: str | os.PathLike[str]) -> dict:
                 "memories",
                 "conversations",
                 "conversation_messages",
-                "audit_events",
+                "events",
                 "alembic_version",
             }
             existing_tables = {
@@ -82,10 +82,16 @@ def _inspect_database_snapshot(path: str | os.PathLike[str]) -> dict:
     except sqlite3.DatabaseError:
         raise ValueError("Database backup is not a valid RHM SQLite database") from None
 
-    digest = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with snapshot.open("rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
     return {
         "size": snapshot.stat().st_size,
-        "sha256": digest,
+        "sha256": digest.hexdigest(),
         "schema_revision": revision_value,
     }
 
