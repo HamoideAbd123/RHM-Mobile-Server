@@ -3,7 +3,7 @@
 **Architecture:** standalone Flutter Android app with Kotlin/Chaquopy, FastAPI/Uvicorn and app-private SQLite.  
 **Embedded listener:** `127.0.0.1:8765`.  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`.  
-**Expanded Notion implementation:** `feature/notion-spec-completion-2026-12-17` (not merged).
+**Expanded Notion implementation:** `feature/notion-spec-completion-2026-12-17` (not merged or released).
 
 ## Purpose and accepted deployment
 
@@ -22,25 +22,29 @@ The server starts while the app is being used. Android can terminate the process
 The Android repository vendors a narrow source subset from the pin above:
 - `rhm/core/projects.py`, `tasks.py`, `memory.py`, `context.py`, `chat.py`, `audit.py`, `providers.py`, `provider_registry.py`, `router.py`.
 - Project, Task, Memory, Conversation, ConversationMessage and audit Event models.
-- Required Core migrations plus Android-specific SQLite graph joins through `0005_conversation_project_scope`.
+- Agent domain contracts for profile, run lifecycle, project authorization, approval records and multi-agent task DAGs.
+- Required Core migrations plus Android SQLite graph joins through `0005_conversation_project_scope`, then proposed Android migrations `0006_android_agent_foundation` and `0007_android_local_files`.
 
 The normal Core `rhm/api/main.py` and `rhm/db/session.py` are deliberately not imported. No global PostgreSQL engine is created. The original Core repository is not modified.
 
 ## API surface
 
-The actual embedded contract is maintained in [API_CONTRACT.md](API_CONTRACT.md). Main routes include:
+The full embedded contract is maintained in [API_CONTRACT.md](API_CONTRACT.md). Main route groups include:
 
-| Domain | Operations |
-|---|---|
-| Runtime | `GET /health`, authenticated `/mobile/health`, `/api/v1/runtime`, `/api/v1/storage/health` |
-| Projects | List/create in main; context, rename and archive/restore in the proposed Notion branch |
-| Tasks | List/create in main; update and confirmed delete in the proposed Notion branch |
-| Memory | Core create/list/search/get/update/delete |
-| Conversations | Create/list/rename/confirmed delete, cursor-paginated history |
-| Chat | Core ChatService, request idempotency, project scope, SSE deltas and persisted completion |
-| Providers | Built-in Gemini/DeepSeek/OpenAI and custom OpenAI-compatible provider registry |
+| Domain | Operations | State |
+|---|---|---|
+| Runtime | `GET /health`, authenticated `/mobile/health`, `/api/v1/runtime`, `/api/v1/storage/health` | Baseline |
+| Projects | List/create; context, rename and archive/restore | Context and lifecycle proposed |
+| Tasks | List/create; update and confirmed delete | Edit/delete proposed |
+| Memory | Core create/list/search/get/update/delete | Baseline |
+| Conversations | Create/list/rename/confirmed delete, cursor-paginated history | Baseline |
+| Chat | Core ChatService, request idempotency, project scope, SSE deltas and persisted completion | Baseline |
+| Providers | Built-in Gemini/DeepSeek/OpenAI and custom OpenAI-compatible provider registry | PR #17 merged |
+| Activity | Authenticated filtered/paginated local audit feed with redacted payloads | Proposed |
+| Files | Owner-scoped metadata, blob upload/download/delete and previews | Proposed |
+| Agent control plane | Profiles, explicit project grants, planned runs, approval records and DAG plans | Proposed; execution disabled |
 
-### Notion branch: project/task lifecycle
+### Project and task lifecycle
 
 The proposed branch adds:
 - `GET /projects/{name}/context` using the existing Core context compiler.
@@ -52,21 +56,33 @@ The proposed branch adds:
 
 The Core Task schema currently has no due date, dependencies, assignee or recurrence fields. These need a deliberate schema/Core extension and migration before being exposed.
 
+### Activity feed
+
+The proposed `GET /activity` API supports bounded pagination and filters by event/entity type. Its response includes only safe event metadata and whitelisted changed-field names; raw payload text, arbitrary descriptions and secrets are not returned. Flutter renders the activity timeline. It is not a complete system-wide Agent/MCP activity log because execution engines are not integrated.
+
+### Local file repository
+
+The proposed branch stores local file blobs under generated opaque storage keys in an app-private `rhm_files` directory. SQLite stores project association, original filename metadata, MIME type, size and SHA-256. Uploads allow only PDF, UTF-8 text/Markdown/CSV/JSON, PNG, JPEG and WebP, with a 10 MiB per-file bound, extension/signature validation and path-traversal rejection. Downloads recheck SHA-256; deletes require explicit confirmation. Flutter supports text/image previews and launches the Android document viewer for PDF.
+
+HTML, SVG, scripts and executable formats are rejected. Device testing is still required for document picker compatibility, Arabic filenames and storage exhaustion.
+
+### Agent control plane — no execution
+
+The proposed branch persists Agent profiles, explicit owner/project grants, planned runs, approval requests/decisions and multi-agent DAG task plans using pinned Core contracts. The Flutter UI can create profiles, grant read-only project scope, save a DAG, request a review record, and accept/reject that record.
+
+There is no AgentLoop, background scheduler, Core Tool Gateway invocation, MCP tool execution, external network action or file mutation. `approved` records a review decision only; it is not an execution permit. Execution remains disabled until invocation-time owner/project/grant checks, concurrency admission, crash recovery and audited result handling are integrated.
+
 ## Provider credential boundary
 
 Built-in and custom provider keys are stored with Android secure storage. Kotlin passes selected credentials over a private MethodChannel when the embedded Python process starts. Python holds them in memory, not SQLite or API responses. The custom provider protocol currently supports the OpenAI-compatible model catalog and chat-completions endpoints.
 
 The registry rejects unsafe URL forms, disables redirects and checks that DNS answers are globally routable. The HTTP transport does not pin the resolved IP yet, so DNS rebinding remains a hardening task before production acceptance of arbitrary custom endpoints.
 
-## Encrypted SQLite backup/restore — proposed branch
+## Full encrypted application backup/restore — proposed branch
 
-The Notion branch adds a native backup screen and a private MethodChannel:
-- Python uses SQLite's online backup API to create a consistent, integrity-checked snapshot.
-- Kotlin encrypts it as `.rhmbak` using AES-256-GCM with a PBKDF2-HMAC-SHA256 derived key.
-- Android 10+ writes to `Downloads/RHM` using MediaStore; older versions use app-specific Documents.
-- Restore accepts a user-selected file materialized in app cache, authenticates it before replacement and validates SQLite integrity, required tables and schema revision.
-- A private recovery copy of the previous database is preserved before replacement.
-- API keys and Bearer tokens are excluded because they are not stored in SQLite.
+The full backup bundles a consistent SQLite snapshot and every file blob registered by the app-private file repository. A manifest binds the schema revision, DB SHA-256, file count, opaque keys, byte sizes and per-file SHA-256 values. Python verifies the complete bundle and file set before restore. Kotlin encrypts the entire bundle using AES-256-GCM with a PBKDF2-HMAC-SHA256 key and exports to Android Downloads.
+
+Restore accepts only a user-selected file materialized in app cache. It stops the embedded server, validates the ZIP/container, database integrity, required table set, migration revision, file metadata and file hashes, then swaps the database/file directory. Previous DB and file data are retained privately for recovery. Provider keys and process Bearer tokens are excluded.
 
 See [DATABASE_BACKUP_AND_RESTORE.md](DATABASE_BACKUP_AND_RESTORE.md). Device validation is still required.
 
@@ -78,22 +94,20 @@ See [DATABASE_BACKUP_AND_RESTORE.md](DATABASE_BACKUP_AND_RESTORE.md). Device val
 - The client disables redirects for local HTTP calls.
 - SQLAlchemy uses SQLite foreign keys, WAL, busy timeout and explicit scoped sessions.
 - Chat work is serialized per conversation; separate conversations remain independently runnable.
-- Side-effecting operations are not silently exposed as tools. Any future Agent/MCP integration must use Core Tool Gateway policy, explicit approvals and audit records.
+- Agent and MCP side effects remain disabled until the Core Tool Gateway and runtime approval/revalidation policy are integrated and tested.
 
 ## Excluded from the embedded service
 
-Agent runtime and durable runs/approvals, Activity/Audit browsing, device administration, Notifications, MCP registry/tools/resources/prompts, local file repository and Python/Next.js server-update operations are not integrated into this embedded slice. The More/navigation availability gate hides unsupported destinations in Android mode.
-
-Do not port these by copying full-server routers or database sessions. Add Android-compatible persistence, ownership, authorization, strict validation, explicit side-effect approval, safe error mapping and integration tests first.
+There are no routes for actual AgentLoop execution, MCP transport/tools/resources/prompts, registered-device administration, Notifications, Python/Next.js server-update operations or cross-device sync. Do not enable these destinations by copying full-server routers or sessions. Add Android-compatible persistence, ownership, authorization, safe validation, explicit approval, redacted audit and integration tests first.
 
 ## CI and device acceptance
 
 Host CI runs Python tests against disposable SQLite databases, Flutter unit/widget tests, Flutter static analysis, Kotlin tests and ARM64 debug packaging. CI does not prove:
 - Chaquopy startup on a physical phone.
-- SQLite persistence across process death and app upgrade.
+- SQLite and file-blob persistence across process death and app upgrade.
 - Live provider authentication, quota and network behavior.
 - Android MediaStore and document-picker compatibility.
-- Backup restore under process death or low storage.
+- Full backup/restore under process death, wrong passphrase, altered files or low storage.
 - Signed update installation over a previous production build.
 
 Complete [NOTION_SPEC_IMPLEMENTATION_2026-12-17.md](NOTION_SPEC_IMPLEMENTATION_2026-12-17.md) before declaring the standalone app production-accepted.
