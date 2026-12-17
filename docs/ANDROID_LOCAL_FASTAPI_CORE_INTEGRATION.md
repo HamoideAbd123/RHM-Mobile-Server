@@ -1,105 +1,99 @@
 # Android local FastAPI and Core integration
 
-**Status:** Experimental integration slice; not a production release.  
-**Mobile branch:** `feature/android-python-dependency-poc-v2`  
-**Core source pin:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
+**Architecture:** standalone Flutter Android app with Kotlin/Chaquopy, FastAPI/Uvicorn and app-private SQLite.  
+**Embedded listener:** `127.0.0.1:8765`.  
+**Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`.  
+**Expanded Notion implementation:** `feature/notion-spec-completion-2026-12-17` (not merged).
 
-## Purpose
+## Purpose and accepted deployment
 
-This milestone replaces the earlier dependency-only probe with a user-started FastAPI/Uvicorn server embedded through Chaquopy. The server is bound only to `127.0.0.1`, uses a SQLite file under the Android app's private database directory, and exposes authenticated Core project, task and Memory services, Conversation persistence/history, and Core ChatService message generation with streaming responses.
+The Android app contains the UI and application server. It does not require a Termux or PRoot userland, a PostgreSQL process, a laptop, a Tailscale connection or a boot-started service.
 
-The normal Core `rhm/api/main.py` and `rhm/db/session.py` are deliberately not imported. The pinned Core `rhm/config.py` is used only for in-memory cloud-provider settings; no global Core database engine is created.
+- Flutter owns user interaction and makes authenticated loopback HTTP/SSE requests.
+- Kotlin starts and stops CPython through Chaquopy, creates a process-local Bearer token and owns the private MethodChannel.
+- FastAPI exposes only supported Android Core operations and listens on loopback.
+- The Android adapter owns the SQLite engine, migrations and scoped SQLAlchemy sessions.
+- AI inference uses cloud providers. Local Ollama inference is excluded from the Android slice.
 
-## Included Core slice
+The server starts while the app is being used. Android can terminate the process; the architecture does not promise a 24/7 service.
 
-The Android source tree contains a small, explicit subset of the Core repository, pinned to the source commit above:
+## Included pinned Core slice
 
-- `rhm/core/audit.py`
-- `rhm/core/projects.py`
-- `rhm/core/tasks.py`
-- `rhm/core/memory.py`
-- `rhm/core/chat.py`
-- `rhm/core/context.py`
-- `rhm/core/providers.py`
-- `rhm/core/provider_registry.py` (Android cloud-only adaptation)
-- `rhm/core/router.py` (Android cloud-only default routing adaptation)
-- `rhm/config.py`
-- `rhm/models/conversation.py`
-- `rhm/db/base.py`
-- `rhm/models/audit.py`
-- `rhm/models/memory.py`
-- `rhm/models/project.py`
-- `rhm/models/task.py`
-- `migrations/versions/0001_initial.py`
-- `migrations/versions/0002_memory_quality.py`
-- `migrations/versions/0002_conversations_preferences.py`
+The Android repository vendors a narrow source subset from the pin above:
+- `rhm/core/projects.py`, `tasks.py`, `memory.py`, `context.py`, `chat.py`, `audit.py`, `providers.py`, `provider_registry.py`, `router.py`.
+- Project, Task, Memory, Conversation, ConversationMessage and audit Event models.
+- Required Core migrations plus Android-specific SQLite graph joins through `0005_conversation_project_scope`.
 
-The source pin is recorded at `mobile/android/python/RHM_CORE_SOURCE_SHA`. The selected source is vendored in the mobile repository so CI does not require cross-repository access to the private Core repository. No Core source file in the original repository is modified.
+The normal Core `rhm/api/main.py` and `rhm/db/session.py` are deliberately not imported. No global PostgreSQL engine is created. The original Core repository is not modified.
 
-The Android database upgrades through the Android-only revision `0005_conversation_project_scope`. It applies the two required sibling branches from `0001_initial`: `0002_memory_quality` and `0002_conversations_preferences`, then joins them through `0003_android_conversation_merge`. The Android merge intentionally excludes the upstream device-agent branch and does not create device/session/pairing tables. The next two revisions add Core-compatible message idempotency fields and conversation project scope. This is a narrow migration-graph adaptation; the separate Core repository and its migration history are not modified.
+## API surface
 
-## Runtime design
+The actual embedded contract is maintained in [API_CONTRACT.md](API_CONTRACT.md). Main routes include:
 
-1. Flutter calls the embedded-Python MethodChannel.
-2. Kotlin starts Chaquopy on a background executor, creates a random 256-bit bearer token in process memory, and supplies the Android private database path.
-3. Kotlin copies the Alembic `env.py` and complete Android migration version directory into the app's private `filesDir`. Alembic needs real filesystem paths; relying on Python source files packaged in the APK archive would not be safe.
-4. Python creates an isolated SQLAlchemy SQLite engine, enables foreign keys, a 5-second busy timeout and WAL mode, then applies the selected migration graph through `0005_conversation_project_scope`.
-5. Uvicorn serves FastAPI on `127.0.0.1:8765` with the pure-Python `h11` HTTP implementation. The app does not request LAN binding, port forwarding or boot-time startup.
-6. Flutter holds the bearer token in process memory and uses it for local API requests. It is not rendered in the UI or written into logs/preferences.
+| Domain | Operations |
+|---|---|
+| Runtime | `GET /health`, authenticated `/mobile/health`, `/api/v1/runtime`, `/api/v1/storage/health` |
+| Projects | List/create in main; context, rename and archive/restore in the proposed Notion branch |
+| Tasks | List/create in main; update and confirmed delete in the proposed Notion branch |
+| Memory | Core create/list/search/get/update/delete |
+| Conversations | Create/list/rename/confirmed delete, cursor-paginated history |
+| Chat | Core ChatService, request idempotency, project scope, SSE deltas and persisted completion |
+| Providers | Built-in Gemini/DeepSeek/OpenAI and custom OpenAI-compatible provider registry |
 
-## API contract in this slice
+### Notion branch: project/task lifecycle
 
-| Method | Path | Authentication | Purpose |
-| --- | --- | --- | --- |
-| GET | `/health` | Local loopback only | Minimal liveness response |
-| GET | `/api/v1/runtime` | Bearer | Runtime and migration revision |
-| GET | `/api/v1/storage/health` | Bearer | SQLite read check |
-| GET/POST | `/api/v1/projects` | Bearer | List/create projects |
-| GET/POST | `/api/v1/tasks` | Bearer | List/create tasks |
-| GET/POST | `/api/v1/memories` | Bearer | List/create saved memories |
-| GET | `/api/v1/memories/search` | Bearer | Search non-expired memories |
-| GET/PATCH/DELETE | `/api/v1/memories/{id}` | Bearer; DELETE additionally requires explicit confirmation | Retrieve, edit, and delete a memory |
-| GET/POST | `/conversations` and `/api/v1/conversations` | Bearer | List and create conversations |
-| PATCH/DELETE | `/conversations/{id}` and versioned alias | Bearer; DELETE requires explicit confirmation | Rename and delete conversations |
-| GET | `/conversations/{id}/messages` and versioned alias | Bearer | Read chronological message pages using an opaque cursor |
-| POST | `/conversations/{id}/messages` and versioned alias | Bearer | Execute Core ChatService with request idempotency and project scope |
-| POST | `/conversations/{id}/messages/stream` and versioned alias | Bearer | Stream Core ChatService deltas and persisted completion over SSE |
-| GET | `/providers` and versioned alias | Bearer | Discover configured Gemini, DeepSeek and OpenAI cloud providers only |
+The proposed branch adds:
+- `GET /projects/{name}/context` using the existing Core context compiler.
+- `PATCH /projects/{id}` for unique-name update, description set/clear and `active/archived` state.
+- On project rename, matching existing conversation `project_name` scopes are updated in the same transaction.
+- `PATCH /tasks/{id}` for title/description/status/priority, including explicit null to clear a description.
+- `DELETE /tasks/{id}` with an explicit `confirm: true` request.
+- Audit records for project/task updates and task deletion.
 
-Requests have bounded field lengths, strict Pydantic models (`extra=forbid`), and bounded result limits. The middleware rejects a non-loopback peer or a non-loopback Host. API routes other than `/health` require a constant-time bearer-token comparison. Android provider discovery excludes Ollama. Core ChatService, its history/context and memory injection, idempotency rules and project-scope validation are reused. Per-conversation in-process locks compensate for SQLite not implementing PostgreSQL row-level `SELECT FOR UPDATE`; separate conversations remain independently runnable. Provider keys are stored through Flutter's Android secure-storage boundary and passed through the private Kotlin/Python bridge when the embedded server is running. Python keeps them in memory and clears them when its store closes; they are not written to SQLite.
+The Core Task schema currently has no due date, dependencies, assignee or recurrence fields. These need a deliberate schema/Core extension and migration before being exposed.
 
-## CI validation added
+## Provider credential boundary
 
-The mobile CI pipeline now:
+Built-in and custom provider keys are stored with Android secure storage. Kotlin passes selected credentials over a private MethodChannel when the embedded Python process starts. Python holds them in memory, not SQLite or API responses. The custom provider protocol currently supports the OpenAI-compatible model catalog and chat-completions endpoints.
 
-- Verifies the recorded Core source pin and required vendored files.
-- Installs host test dependencies and runs Python integration tests against temporary SQLite files.
-- Starts a real Uvicorn server on an ephemeral loopback port, checks the public health route, confirms unauthenticated Core access is rejected, and verifies an authenticated runtime request.
-- Exercises Core project creation, repeat-create idempotency, task creation/listing, and rejection of unknown project names.
-- Exercises Memory creation, project scoping, deduplication, search, retrieval, update, confirmed deletion and invalid input against the actual pinned Core Memory service.
-- Exercises authenticated Conversations create/list/rename/delete, explicit delete confirmation, history pagination, invalid cursors, and conversation isolation against temporary SQLite databases.
-- Exercises Core ChatService success with mocked provider adapters, durable user/assistant turns, request replay, idempotency conflicts, project-scope conflicts, streaming deltas/completion, and cloud-only provider discovery.
-- Continues to build the Chaquopy ARM64 APK and run Flutter/Kotlin checks.
+The registry rejects unsafe URL forms, disables redirects and checks that DNS answers are globally routable. The HTTP transport does not pin the resolved IP yet, so DNS rebinding remains a hardening task before production acceptance of arbitrary custom endpoints.
 
-Host CI proves the Python service and HTTP boundary on Linux. It does not prove that Chaquopy can execute the server thread or load the compiled extension on a physical Android device.
+## Encrypted SQLite backup/restore — proposed branch
 
-## Explicit exclusions and remaining work
+The Notion branch adds a native backup screen and a private MethodChannel:
+- Python uses SQLite's online backup API to create a consistent, integrity-checked snapshot.
+- Kotlin encrypts it as `.rhmbak` using AES-256-GCM with a PBKDF2-HMAC-SHA256 derived key.
+- Android 10+ writes to `Downloads/RHM` using MediaStore; older versions use app-specific Documents.
+- Restore accepts a user-selected file materialized in app cache, authenticates it before replacement and validates SQLite integrity, required tables and schema revision.
+- A private recovery copy of the previous database is preserved before replacement.
+- API keys and Bearer tokens are excluded because they are not stored in SQLite.
 
-- The Flutter settings surface now stores Gemini, DeepSeek and OpenAI keys through Android secure storage and passes them to the embedded Python runtime over a private MethodChannel. The app-level chat UI is connected to Core ChatService and SSE. CI uses mocked provider adapters; live provider authentication, billing/quota behavior and real network responses still require device testing with a user-supplied key.
-- MCP, device pairing, notifications and background startup are not integrated into the embedded server.
-- The generated APK no longer packages the legacy Termux controller, boot receiver, or foreground monitor service. Reference source files remain in the repository but are excluded from the build. The Android Activity/More navigation surfaces show only implemented embedded modules; full-server-only destinations remain available in the full RHM server deployment.
-- No PostgreSQL code or production Core database is changed.
-- No persistent user database is migrated or touched by CI. Every Python test uses a disposable temporary SQLite database.
-- Physical-device verification is still required: cold start, start/stop, API authentication, SQLite write/read persistence across process restart, and safe behavior when Android kills the application.
+See [DATABASE_BACKUP_AND_RESTORE.md](DATABASE_BACKUP_AND_RESTORE.md). Device validation is still required.
 
-## Acceptance checklist
+## Security boundaries
 
-- [x] Python integration tests pass in CI, including ChatService idempotency and SSE tests (host-side temporary SQLite databases).
-- [ ] Flutter tests cover authenticated SSE turn completion, safe error handling, and Android embedded-module gating.
-- [ ] ARM64 APK build and Flutter/Kotlin validation pass with the Core slice.
-- [ ] Chaquopy FastAPI actually starts on the target phone.
-- [ ] Local bearer-authenticated project/task round-trip succeeds on the phone.
-- [ ] Local bearer-authenticated Memory create/search/update/delete round-trip succeeds on the phone.\n- [ ] Local bearer-authenticated Conversations create/list/rename/delete and paginated history round-trip succeeds on the phone.
-- [ ] SQLite data persists across an app process restart on the phone.
-- [ ] No service listens on Wi-Fi/LAN, and no automatic boot service is introduced.
+- The server binds to `127.0.0.1`, rejects non-loopback clients and Host values.
+- Application endpoints require a constant-time Bearer token comparison.
+- Provider keys are not logged, returned in JSON or written to SQLite.
+- The client disables redirects for local HTTP calls.
+- SQLAlchemy uses SQLite foreign keys, WAL, busy timeout and explicit scoped sessions.
+- Chat work is serialized per conversation; separate conversations remain independently runnable.
+- Side-effecting operations are not silently exposed as tools. Any future Agent/MCP integration must use Core Tool Gateway policy, explicit approvals and audit records.
 
+## Excluded from the embedded service
+
+Agent runtime and durable runs/approvals, Activity/Audit browsing, device administration, Notifications, MCP registry/tools/resources/prompts, local file repository and Python/Next.js server-update operations are not integrated into this embedded slice. The More/navigation availability gate hides unsupported destinations in Android mode.
+
+Do not port these by copying full-server routers or database sessions. Add Android-compatible persistence, ownership, authorization, strict validation, explicit side-effect approval, safe error mapping and integration tests first.
+
+## CI and device acceptance
+
+Host CI runs Python tests against disposable SQLite databases, Flutter unit/widget tests, Flutter static analysis, Kotlin tests and ARM64 debug packaging. CI does not prove:
+- Chaquopy startup on a physical phone.
+- SQLite persistence across process death and app upgrade.
+- Live provider authentication, quota and network behavior.
+- Android MediaStore and document-picker compatibility.
+- Backup restore under process death or low storage.
+- Signed update installation over a previous production build.
+
+Complete [NOTION_SPEC_IMPLEMENTATION_2026-12-17.md](NOTION_SPEC_IMPLEMENTATION_2026-12-17.md) before declaring the standalone app production-accepted.
