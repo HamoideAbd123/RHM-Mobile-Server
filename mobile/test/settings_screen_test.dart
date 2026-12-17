@@ -3,6 +3,79 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rhm_mobile/settings_screen.dart';
 
 void main() {
+  testWidgets('provider selection enables live verification in settings', (tester) async {
+    String? selectedProvider;
+    String? selectedModel;
+    var testCalls = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RhmSettingsScreen(
+          serverUrl: 'http://127.0.0.1:8765',
+          connectionReady: true,
+          providers: const [
+            RhmProviderInfo(
+              'gemini',
+              'configured_unverified',
+              true,
+              ['gemini-3.8-flash'],
+            ),
+          ],
+          preferredProvider: null,
+          preferredModel: null,
+          locale: 'ar-SA',
+          offlineRecognition: false,
+          themeMode: ThemeMode.dark,
+          onOpenConnectionSettings: () {},
+          onConfigureCloudProviders: () {},
+          testingProvider: false,
+          onTestProvider: () async {
+            testCalls++;
+          },
+          onOpenAndroidRuntime: () {},
+          onOpenVoiceDiagnostics: () {},
+          onOpenAudioLibrary: () {},
+          onCheckAppUpdates: () {},
+          onProviderChanged: (value) => selectedProvider = value,
+          onModelChanged: (value) => selectedModel = value,
+          onLocaleChanged: (_) {},
+          onOfflineRecognitionChanged: (_) {},
+          onThemeModeChanged: (_) {},
+        ),
+      ),
+    );
+
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.byType(DropdownButtonFormField<String>).first,
+      200,
+      scrollable: scrollable,
+    );
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('gemini').last);
+    await tester.pumpAndSettle();
+
+    expect(selectedProvider, 'gemini');
+    expect(find.text('اختبار اتصال المزوّد المحدد'), findsOneWidget);
+    expect(
+      tester.widget<TextButton>(
+        find.ancestor(
+          of: find.text('اختبار اتصال المزوّد المحدد'),
+          matching: find.byType(TextButton),
+        ).first,
+      ).onPressed,
+      isNotNull,
+    );
+
+    await tester.ensureVisible(find.text('اختبار اتصال المزوّد المحدد'));
+    await tester.tap(find.text('اختبار اتصال المزوّد المحدد'));
+    await tester.pumpAndSettle();
+
+    expect(testCalls, 1);
+    expect(selectedModel, isNull);
+  });
+
   testWidgets('settings remain accessible when the backend is offline', (tester) async {
     var connectionOpened = false;
     var voiceDiagnosticsOpened = false;
@@ -23,7 +96,7 @@ void main() {
           onOpenConnectionSettings: () => connectionOpened = true,
           onConfigureCloudProviders: () {},
           testingProvider: false,
-          onTestProvider: () {},
+          onTestProvider: () async {},
           onOpenAndroidRuntime: () {},
           onOpenVoiceDiagnostics: () => voiceDiagnosticsOpened = true,
           onOpenAudioLibrary: () => audioLibraryOpened = true,
