@@ -21,6 +21,7 @@ from rhm.core.agent_approval import (
     AgentApprovalStatus,
 )
 from rhm.core.agent_contracts import AgentProfile, AgentRun, AgentRunStatus
+from rhm.core.agent_task_plan import AgentTaskPlan, AgentTaskSpec
 from rhm.core.agent_registry import AgentAuthorizationGrant
 from rhm.core.audit import record_event
 from rhm.models.project import Project
@@ -436,6 +437,194 @@ class AndroidAgentControlPlane:
                 )
                 db.commit()
             return bool(result.rowcount)
+
+    def create_plan(
+        self,
+        *,
+        plan_id: str,
+        project_id: uuid.UUID,
+        title: str,
+        tasks: list[dict[str, Any]],
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict:
+        if not isinstance(title, str) or not title.strip() or len(title) > 200:
+            raise ValueError("Agent plan title is invalid")
+        if not isinstance(tasks, list) or not 1 <= len(tasks) <= 20:
+            raise ValueError("Agent plan must contain between 1 and 20 tasks")
+
+        specs = tuple(
+            AgentTaskSpec(
+                task_id=item.get("task_id"),
+                agent_id=item.get("agent_id"),
+                description=item.get("description"),
+                depends_on=tuple(item.get("depends_on") or ()),
+            )
+            for item in tasks
+            if isinstance(item, dict)
+        )
+        if len(specs) != len(tasks):
+            raise ValueError("Agent plan task entry is invalid")
+        plan = AgentTaskPlan(
+            plan_id=plan_id,
+            owner_id=owner_id,
+            project_id=str(project_id),
+            tasks=specs,
+            version=1,
+        )
+        order = plan.topological_order()
+        now = _now()
+
+        with self._core_store.session() as db:
+            if db.get(Project, project_id) is None:
+                raise ValueError("Project not found")
+
+            for task in plan.tasks:
+                profile_row = db.execute(
+                    text(
+                        "SELECT enabled FROM agent_profiles "
+                        "WHERE owner_id=:owner AND agent_id=:agent"
+                    ),
+                    {"owner": owner_id, "agent": task.agent_id},
+                ).mappings().first()
+                if profile_row is None or not bool(profile_row["enabled"]):
+                    raise ValueError("Plan references an unavailable or disabled agent")
+                grant_row = db.execute(
+                    text(
+                        "SELECT 1 FROM agent_project_grants "
+                        "WHERE owner_id=:owner AND project_id=:project AND agent_id=:agent"
+                    ),
+                    {
+                        "owner": owner_id,
+                        "project": project_id.hex,
+                        "agent": task.agent_id,
+                    },
+                ).first()
+                if grant_row is None:
+                    raise ValueError("Every planned agent requires an explicit project grant")
+
+            db.execute(
+                text(
+                    """
+                    INSERT INTO agent_plans (
+                        plan_id, owner_id, project_id, title, version,
+                        status, topological_order_json, created_at, updated_at
+                    ) VALUES (
+                        :plan_id, :owner, :project, :title, :version,
+                        'planned', :order_json, :created, :updated
+                    )
+                    """
+                ),
+                {
+                    "plan_id": plan.plan_id,
+                    "owner": owner_id,
+                    "project": project_id.hex,
+                    "title": title.strip(),
+                    "version": plan.version,
+                    "order_json": json.dumps(order),
+                    "created": now,
+                    "updated": now,
+                },
+            )
+            for position, task in enumerate(plan.tasks):
+                db.execute(
+                    text(
+                        """
+                        INSERT INTO agent_plan_tasks (
+                            plan_id, task_id, agent_id, description,
+                            depends_on_json, position, status
+                        ) VALUES (
+                            :plan_id, :task_id, :agent_id, :description,
+                            :depends_on, :position, 'planned'
+                        )
+                        """
+                    ),
+                    {
+                        "plan_id": plan.plan_id,
+                        "task_id": task.task_id,
+                        "agent_id": task.agent_id,
+                        "description": task.description,
+                        "depends_on": json.dumps(task.depends_on),
+                        "position": position,
+                    },
+                )
+            record_event(
+                db,
+                event_type="agent_plan",
+                actor="user",
+                action="agent_plan.created",
+                entity_type="agent_plan",
+                payload={
+                    "plan_id": plan.plan_id,
+                    "project_id": str(project_id),
+                    "task_count": len(plan.tasks),
+                    "topological_order": list(order),
+                    "execution_enabled": False,
+                },
+            )
+            db.commit()
+        return self.get_plan(plan_id, owner_id=owner_id)
+
+    def list_plans(
+        self,
+        *,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+        project_id: uuid.UUID | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[dict]:
+        if not 1 <= limit <= 100 or not 0 <= offset <= 100000:
+            raise ValueError("Agent plan pagination is invalid")
+        query = "SELECT * FROM agent_plans WHERE owner_id=:owner"
+        params: dict[str, Any] = {"owner": owner_id, "limit": limit, "offset": offset}
+        if project_id is not None:
+            query += " AND project_id=:project"
+            params["project"] = project_id.hex
+        query += " ORDER BY created_at DESC, plan_id LIMIT :limit OFFSET :offset"
+        with self._core_store.session() as db:
+            rows = db.execute(text(query), params).mappings().all()
+            return [self._plan_dict(db, dict(row)) for row in rows]
+
+    def get_plan(
+        self, plan_id: str, *, owner_id: str = ANDROID_LOCAL_OWNER_ID
+    ) -> dict | None:
+        with self._core_store.session() as db:
+            row = db.execute(
+                text("SELECT * FROM agent_plans WHERE owner_id=:owner AND plan_id=:plan"),
+                {"owner": owner_id, "plan": plan_id},
+            ).mappings().first()
+            return self._plan_dict(db, dict(row)) if row else None
+
+    def _plan_dict(self, db: Session, row: dict[str, Any]) -> dict:
+        task_rows = db.execute(
+            text(
+                "SELECT * FROM agent_plan_tasks WHERE plan_id=:plan "
+                "ORDER BY position, task_id"
+            ),
+            {"plan": row["plan_id"]},
+        ).mappings().all()
+        return {
+            "plan_id": row["plan_id"],
+            "owner_id": row["owner_id"],
+            "project_id": _uuid_string(row["project_id"]),
+            "title": row["title"],
+            "version": int(row["version"]),
+            "status": row["status"],
+            "topological_order": json.loads(row["topological_order_json"]),
+            "tasks": [
+                {
+                    "task_id": task["task_id"],
+                    "agent_id": task["agent_id"],
+                    "description": task["description"],
+                    "depends_on": json.loads(task["depends_on_json"]),
+                    "position": int(task["position"]),
+                    "status": task["status"],
+                }
+                for task in task_rows
+            ],
+            "execution_enabled": False,
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
 
     def create_run(
         self,
