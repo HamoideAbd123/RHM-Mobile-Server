@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
-import 'server_update_notifications.dart';
 import 'update_service.dart';
 
 class RhmAppUpdateScreen extends StatefulWidget {
