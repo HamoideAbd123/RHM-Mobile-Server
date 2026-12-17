@@ -470,9 +470,7 @@ def restore_application_backup(
             raise
 
         previous_files_exists = previous_files.exists()
-        if previous_files_exists:
-            import shutil
-            shutil.rmtree(previous_files)
+        recovery_copy_created = previous_files_exists or rollback_snapshot.exists()
         rollback_snapshot.unlink(missing_ok=True)
         return json.dumps({
             "restored": True,
@@ -480,7 +478,7 @@ def restore_application_backup(
             "sha256": database_metadata["sha256"],
             "file_count": len(database_files),
             "file_bytes": total_file_bytes,
-            "recovery_copy_created": previous_files_exists or rollback_snapshot.exists(),
+            "recovery_copy_created": recovery_copy_created,
         }, separators=(",", ":"))
     except Exception:
         if staging.exists():
