@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from rhm.core.agent_approval import (
     AgentApprovalRecord,
@@ -266,6 +266,9 @@ class AndroidAgentControlPlane:
                     payload={"agent_id": profile.agent_id, "name": profile.name},
                 )
                 db.commit()
+            except IntegrityError:
+                db.rollback()
+                raise ValueError("Agent profile identifier already exists") from None
             except Exception:
                 db.rollback()
                 raise
@@ -865,7 +868,7 @@ class AndroidAgentControlPlane:
                 revision=current.revision + 1,
             )
             now = _now()
-            db.execute(
+            result = db.execute(
                 text(
                     """
                     UPDATE agent_approvals SET status=:status, decision_note=:note,
@@ -882,6 +885,9 @@ class AndroidAgentControlPlane:
                     "approval": approval_id,
                 },
             )
+            if result.rowcount != 1:
+                db.rollback()
+                raise ValueError("Approval has already reached a final decision")
             record_event(
                 db,
                 event_type="agent_approval",
