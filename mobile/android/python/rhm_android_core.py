@@ -33,6 +33,7 @@ from rhm.core.provider_registry import (
 )
 from rhm.core.projects import create_project, list_projects
 from rhm.core.tasks import create_task, list_tasks
+from rhm.models.audit import Event
 from rhm.models.conversation import Conversation, ConversationMessage
 from rhm.models.audit import Event
 from rhm.models.project import Project
