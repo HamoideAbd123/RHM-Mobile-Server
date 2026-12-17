@@ -27,6 +27,7 @@ bool isModuleAvailableInRuntime(
     'data-backup',
     'activity',
     'agents',
+    'files',
   };
   return embeddedModules.contains(module);
 }
