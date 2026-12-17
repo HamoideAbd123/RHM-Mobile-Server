@@ -576,7 +576,7 @@ class AndroidAgentControlPlane:
         params: dict[str, Any] = {"owner": owner_id, "limit": limit, "offset": offset}
         if project_id is not None:
             statement += " AND project_id=:project"
-            params["project"] = project_id
+            params["project"] = project_id.hex
         if agent_id is not None:
             statement += " AND agent_id=:agent"
             params["agent"] = agent_id
@@ -663,7 +663,7 @@ class AndroidAgentControlPlane:
         requested_tools: list[str] | None = None,
         owner_id: str = ANDROID_LOCAL_OWNER_ID,
     ) -> dict:
-        from rhm.core.agent_registry import AgentAuthorizationPolicy, AgentAuthorizationGrant
+        from rhm.core.agent_registry import AgentAuthorizationGrant
         if not operation_name.strip() or len(operation_name) > 128:
             raise ValueError("Approval operation name is invalid")
         arguments_json = _safe_operation_arguments(operation_arguments)
