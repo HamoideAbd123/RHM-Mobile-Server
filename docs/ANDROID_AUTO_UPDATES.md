@@ -31,6 +31,15 @@ A repository administrator must add these **Actions secrets** under repository S
 
 Never commit the keystore, `key.properties`, passwords, or their base64 contents. The workflow creates them only in its temporary runner workspace.
 
+The repository currently has no published stable mobile release, so the first production release needs a new long-lived signing key unless you already have a production keystore that must be preserved. Generate one on a trusted computer with Java's `keytool`:
+
+```bash
+keytool -genkeypair -v -keystore rhm-upload-key.jks -alias rhm-upload -keyalg RSA -keysize 2048 -validity 10000
+base64 -w 0 rhm-upload-key.jks
+```
+
+Copy the base64 output directly into the `ANDROID_KEYSTORE_BASE64` Actions secret, then add the chosen store password, alias (`rhm-upload` in this example), and key password to the other three secrets. Do not paste the output into chat, issues, pull requests, or source files. On Windows PowerShell, produce the base64 value with `[Convert]::ToBase64String([IO.File]::ReadAllBytes("rhm-upload-key.jks"))`.
+
 The signing key must be backed up securely outside GitHub. Losing it prevents future APKs from updating installations signed with that key.
 
 ## Important migration note for current test APKs
