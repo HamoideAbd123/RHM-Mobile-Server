@@ -584,18 +584,21 @@ void main() {
             'offset': '0',
             'project_id': 'project-1',
           });
-          return http.Response(
-            jsonEncode([
-              {
-                'file_id': 'file-1',
-                'project_id': 'project-1',
-                'name': 'بحث عربي.pdf',
-                'media_type': 'application/pdf',
-                'size_bytes': 12,
-                'sha256': 'a' * 64,
-              },
-            ]),
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode([
+                {
+                  'file_id': 'file-1',
+                  'project_id': 'project-1',
+                  'name': 'بحث عربي.pdf',
+                  'media_type': 'application/pdf',
+                  'size_bytes': 12,
+                  'sha256': 'a' * 64,
+                },
+              ]),
+            ),
             200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
           );
         }
         expect(request.method, 'POST');
