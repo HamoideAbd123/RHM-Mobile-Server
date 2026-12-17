@@ -26,6 +26,8 @@ class RhmSettingsScreen extends StatelessWidget {
     required this.onThemeModeChanged,
     this.onRefreshProviders,
     required this.onConfigureCloudProviders,
+    required this.testingProvider,
+    required this.onTestProvider,
   });
 
   final String serverUrl;
@@ -43,6 +45,8 @@ class RhmSettingsScreen extends StatelessWidget {
   final VoidCallback onCheckAppUpdates;
   final VoidCallback? onRefreshProviders;
   final VoidCallback onConfigureCloudProviders;
+  final bool testingProvider;
+  final VoidCallback onTestProvider;
   final ValueChanged<String?> onProviderChanged;
   final ValueChanged<String?> onModelChanged;
   final ValueChanged<String> onLocaleChanged;
@@ -197,6 +201,34 @@ class RhmSettingsScreen extends StatelessWidget {
                       onPressed: onRefreshProviders,
                       icon: const Icon(Icons.refresh),
                       label: const Text('تحديث قائمة المزوّدين والنماذج'),
+                    ),
+                  ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: connectionReady &&
+                              selectedProvider != null &&
+                              !testingProvider
+                          ? onTestProvider
+                          : null,
+                      icon: testingProvider
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.verified_user_outlined),
+                      label: Text(
+                        testingProvider
+                            ? 'جارٍ اختبار اتصال المزوّد…'
+                            : 'اختبار اتصال المزوّد المحدد',
+                      ),
+                    ),
+                  ),
+                  const Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      'يرسل الاختبار طلباً قصيراً إلى المزوّد دون إنشاء محادثة أو حفظ رسالة، وقد يستهلك قدراً بسيطاً من رصيد API.',
+                      textAlign: TextAlign.start,
                     ),
                   ),
                 ],
