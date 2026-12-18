@@ -39,7 +39,7 @@ SERVER_PORT = 8765
 STARTUP_TIMEOUT_SECONDS = 20.0
 STOP_TIMEOUT_SECONDS = 8.0
 MAX_DATABASE_SNAPSHOT_BYTES = 128 * 1024 * 1024
-SUPPORTED_DATABASE_REVISIONS = {"0007_android_local_files"}
+SUPPORTED_DATABASE_REVISIONS = {"0008_android_readonly_agent_runtime"}
 
 
 def _is_loopback(host: str | None) -> bool:
@@ -782,6 +782,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     store = AndroidCoreStore(database_path, migrations_path)
     store.initialize()
     agent_control_plane = AndroidAgentControlPlane(store)
+    agent_control_plane.recover_interrupted_runs()
     local_file_store = AndroidLocalFileStore(
         store,
         Path(database_path).expanduser().resolve().parent / "rhm_files",
