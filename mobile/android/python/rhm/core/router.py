@@ -205,7 +205,9 @@ class ModelRouter:
                 raise ValueError(f"Selected {provider} model '{preferred_model}' is not available")
             model_ids = [preferred_model]
         else:
-            model_ids = status.models
+            # Default to one discovered model only. Trying every catalog entry
+            # after a failure can silently change cost/capabilities.
+            model_ids = [status.models[0]]
         return [
             ModelRoute(provider=provider, model=model, reason=reason)
             for model in model_ids
