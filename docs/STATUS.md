@@ -38,7 +38,7 @@ Still required: live Gemini, OpenAI and DeepSeek acceptance on the phone with us
 - It includes one-use run authorization, project/profile/grant revalidation, CAS lifecycle, one-active-run admission, restart recovery, project-only provider context and bounded provider timeout.
 - Exact-head CI #1011 passed Python/FastAPI/SQLite, Android wheel build, Flutter tests/analyze, Kotlin tests, ARM64 Debug APK/package identity and artifact upload.
 - It is not a general AgentLoop: no LLM-selected tools, multiple tools/steps, multi-agent scheduling, MCP, shell, file writes or external side effects.
-- Agent cancellation while the provider request is in flight remains cooperative and bounded; the Chat/SSE client cancellation work is separately implemented in PR #31 and not yet merged.
+- Agent-run cancellation while a provider request is in flight remains cooperative and bounded. Chat/SSE disconnect cancellation and push-to-talk are integrated in PR #40; real-device interruption latency and lifecycle behavior remain unverified.
 
 ## Android device acceptance — not proven by CI
 
@@ -59,15 +59,13 @@ Still required on the target Android device:
 - Main declares `0.1.14+15`.
 - Production package: `com.rhm.rhm_mobile`; CI Debug package: `com.rhm.rhm_mobile.debug`.
 - The latest-release endpoint did not return a stable Release; no production APK/checksum pair is verified as published.
-- A SHA-256 sidecar from the same GitHub Release is not independent publisher authentication. PR #29 is the unmerged candidate adding a detached signed release manifest and installed signer-lineage preflight; exact-head CI and physical-device update-in-place remain open.
+- A SHA-256 sidecar from the same GitHub Release is not independent publisher authentication. PR #42 is the unmerged candidate adding a detached signed release manifest, JKS/PKCS12 signing-tool tests and installed signer-lineage preflight. Exact-head CI and physical-device update-in-place remain open.
 - Production release tagging is blocked until physical-device acceptance, original signer/keystore continuity and update-in-place data preservation are documented. Never generate a replacement signing key merely to make CI pass.
 
 ## Active development PRs
 
-- [PR #31 — cancellable Chat/SSE](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/31), head `12f1d3dc53a74eb1d471159b1edad911624a8e73`, is based on current main `5133a06`. It closes the active HTTPX provider response on client disconnect and bounds the SSE cleanup wait. CI #1038 is running; host Python/FastAPI/SQLite passed at last observation, wheel/Flutter/Kotlin/APK gates are still pending.
-- [PR #35 — push-to-talk voice](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/35), head `831763b603069a8716455a392a77ecc49e9ddb00`, is stacked on PR #31. CI #1043 is running after a previous cancelled attempt. It is PTT, not full-duplex Realtime.
-- [PR #29 — signed update manifest and signer continuity](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/29), head `5555874c2bfd93793fe2d90d84ed2a65acd4fd3e`. CI #1042 is running. It is not merged; no stable production release is authorized until physical signer continuity/update-in-place passes.
-- PRs #25, #28, #30 and #33 are superseded and closed; use PRs #31, #35 and #29 respectively.
+- [PR #40 — cancellable Chat/SSE and push-to-talk](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/40) is merged into main at `ca7f6049c927dabf63a4e0292d60f1c84a76d289`; exact-head CI #50371635955 passed.
+- [PR #42 — signed release manifest and signer continuity](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/42), current head `f31fcbdfe7378691fbc4eed1e11c6c34cf517eb5`, is open and unmerged. Exact-head CI #50383981054 is in progress. The older updater PR #29 is superseded.
 
 ## Deferred by product decision
 
