@@ -295,6 +295,9 @@ extension _ChatScreenConversations on _ChatScreenState {
   }
 
   Future<void> _sendMessage() async {
+    if (_voiceListening || _voiceInitializing) {
+      await _stopVoiceInput();
+    }
     final api = _api;
     final text = _prompt.text.trim();
     if (api == null) {
