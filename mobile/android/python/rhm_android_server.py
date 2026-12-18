@@ -33,7 +33,6 @@ from rhm_android_core import AndroidCoreStore
 from rhm_android_agents import AndroidAgentControlPlane, ANDROID_LOCAL_OWNER_ID
 from rhm_android_agent_executor import (
     AgentExecutionBusy,
-    AgentExecutionCancelled,
     AgentExecutionDenied,
     AndroidReadOnlyAgentExecutor,
 )
