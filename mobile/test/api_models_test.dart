@@ -44,6 +44,7 @@ void main() {
             'model_id': 'candidate-chat-model',
             'metadata_source': 'provider_models_catalog',
             'metadata_state': 'identifier_only',
+            'display_name': 'Candidate Chat',
             'model_capabilities': null,
             'context_window': null,
             'max_output_tokens': null,
@@ -65,6 +66,7 @@ void main() {
       expect(info.modelCatalog, hasLength(1));
       expect(info.modelCatalog.single.modelId, 'candidate-chat-model');
       expect(info.modelCatalog.single.metadataState, 'identifier_only');
+      expect(info.modelCatalog.single.displayName, 'Candidate Chat');
       expect(info.modelCatalog.single.modelCapabilities, isNull);
       expect(info.modelCatalog.single.contextWindow, isNull);
     });
