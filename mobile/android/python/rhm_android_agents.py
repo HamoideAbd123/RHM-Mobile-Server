@@ -993,7 +993,7 @@ class AndroidAgentControlPlane:
             )
             run.transition(AgentRunStatus.COMPLETED, result=result_text.strip())
             now = _now()
-            db.execute(
+            updated = db.execute(
                 text(
                     """
                     UPDATE agent_runs SET status=:status, result=:result,
@@ -1011,6 +1011,12 @@ class AndroidAgentControlPlane:
                     "run": run_id,
                 },
             )
+            if updated.rowcount != 1:
+                db.rollback()
+                current = self.get_run(run_id, owner_id=owner_id)
+                if current is not None and current["status"] == AgentRunStatus.CANCELLED.value:
+                    return current
+                raise ValueError("Agent run changed before completion could be committed")
             record_event(
                 db,
                 event_type="agent_run",
@@ -1065,7 +1071,7 @@ class AndroidAgentControlPlane:
                 error_message=error_message,
             )
             now = _now()
-            db.execute(
+            updated = db.execute(
                 text(
                     """
                     UPDATE agent_runs SET status=:status, error_code=:code,
@@ -1084,6 +1090,9 @@ class AndroidAgentControlPlane:
                     "run": run_id,
                 },
             )
+            if updated.rowcount != 1:
+                db.rollback()
+                return self.get_run(run_id, owner_id=owner_id)
             record_event(
                 db,
                 event_type="agent_run",
@@ -1223,7 +1232,7 @@ class AndroidAgentControlPlane:
             previous_status = run.status
             run.transition(AgentRunStatus.CANCELLED)
             now = _now()
-            db.execute(
+            updated = db.execute(
                 text(
                     """
                     UPDATE agent_runs SET status=:status, transition_count=:count,
@@ -1241,6 +1250,9 @@ class AndroidAgentControlPlane:
                     "previous": previous_status.value,
                 },
             )
+            if updated.rowcount != 1:
+                db.rollback()
+                raise ValueError("Agent run changed before cancellation could be committed")
             record_event(
                 db,
                 event_type="agent_run",
