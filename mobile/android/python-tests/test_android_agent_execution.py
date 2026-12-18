@@ -94,6 +94,37 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         self.assertEqual(planned.status_code, 200, planned.text)
         return project_id, agent_id, planned.json()["run_id"]
 
+    def test_confirmed_run_passes_bounded_profile_timeout_to_cloud_adapter(self):
+        _project_id, _agent_id, run_id = self._create_run(suffix="timeout-forwarding")
+        from rhm.core.router import ModelRoute
+
+        fake_provider = SimpleNamespace(
+            chat=lambda messages, model: SimpleNamespace(
+                provider="gemini",
+                model=model,
+                content="The project context was reviewed.",
+            )
+        )
+        with patch(
+            "rhm.core.chat.ModelRouter.fallback_routes",
+            return_value=[ModelRoute("gemini", "test-chat-model", "test route")],
+        ), patch(
+            "rhm.core.chat.build_provider",
+            return_value=fake_provider,
+        ) as build_provider:
+            response = self.client.post(
+                f"/agent-runs/{run_id}/execute",
+                headers=self.headers,
+                json={"confirm": True},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "completed")
+        build_provider.assert_called_once_with(
+            "gemini",
+            timeout_seconds=120,
+        )
+
     def test_confirmed_run_calls_only_project_context_and_persists_result(self):
         _project_id, _agent_id, run_id = self._create_run()
         with patch(
