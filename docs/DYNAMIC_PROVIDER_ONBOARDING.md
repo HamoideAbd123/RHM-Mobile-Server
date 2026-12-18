@@ -117,3 +117,10 @@ Current official references reviewed for this decision:
 - OpenAI Chat Completions: https://developers.openai.com/api/reference/chat-completions/overview/ — the endpoint remains documented; OpenAI recommends evaluating Responses API for new integrations. RHM does not silently equate the Responses and Chat Completions protocols.
 
 The Android model picker displays provider-declared display names, context/output limits and modalities where available, alongside an explicit note that those declarations do not imply current RHM adapter support.
+
+## Provider selection and fallback contract — 2026-12-18
+
+- Default Android provider priority is Gemini → OpenAI → DeepSeek.
+- When no model is explicitly selected, routing chooses one model ID from the first eligible provider. It does not silently try alternate models after a failure.
+- Cross-provider fallback is only available when both the individual chat request and the application policy explicitly enable it.
+- A selected provider/model failure is surfaced as an error by default; RHM does not switch to another billable service without opt-in.
