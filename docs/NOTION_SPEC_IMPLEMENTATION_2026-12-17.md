@@ -25,14 +25,14 @@
 | Memory | Core Memory service and authenticated CRUD/search routes | Merged | Provenance UX, edit/delete persistence and cross-project isolation on device |
 | Projects | List/create, project context, rename, archive/restore and conversation-scope propagation | Merged | Duplicate-name, archived-project and historical-conversation acceptance |
 | Tasks | List/create/status/update, description clearing and confirmed delete | Merged | Status/priority/delete/audit acceptance on device; unsupported due date/assignment/recurrence are not claimed |
-| Cloud providers | Built-in Gemini/DeepSeek/OpenAI profiles, dynamic onboarding, custom OpenAI-compatible registry and secure credential bridge; custom-provider DNS pinning, Host/SNI preservation, redirects/proxies disabled | Merged | Complete model-capability matrix, live credential tests, quotas, network errors and full BYOK UX |
+| Cloud providers | Built-in Gemini/DeepSeek/OpenAI profiles, dynamic onboarding, custom OpenAI-compatible registry and secure credential bridge; custom-provider DNS pinning, Host/SNI preservation, redirects/proxies disabled | Merged; PR #24 adds provider-declared model metadata and adapter feature contract, not merged | Live Gemini/OpenAI/DeepSeek credentials, quota/network failures and phone acceptance |
 | Activity | Authenticated, filtered/paginated feed with payload redaction and Flutter Activity screen | Merged | Event coverage, pagination and redaction acceptance on phone |
 | Local Files | SQLite metadata, opaque app-private blobs, allowlist, 10 MiB limit, MIME/signature validation, SHA-256 and previews | Merged | Document picker, Arabic filenames, PDF handoff, low storage and process interruption |
 | Encrypted app backup/restore | SQLite snapshot plus local file blobs, AES-256-GCM/PBKDF2, manifest/schema/hash verification and recovery journal | Merged | Same-device and clean-install restore; wrong password, tampering, process death, low storage and 256 MiB boundary |
-| Agent control plane | Profiles, explicit project grants, planned runs, approval records and validated DAG plans | Merged, execution disabled | Runtime admission, bounded concurrency, crash recovery, execution-time permission checks and AgentLoop |
+| Agent control plane | Profiles, explicit project grants, planned runs, approval records and validated DAG plans | Control plane merged; PR #25 proposes one confirmed project.context read-only execution path, not merged | Exact-head CI, review of one-use authorization/project-only privacy, device tests; general AgentLoop remains deferred |
 | MCP and Tool Gateway | Core contracts exist; Android transport/registry/invocation not mounted | Not implemented | Read-only pilot only after Tool Gateway allowlists, approvals, credential isolation, OAuth/scopes as applicable and audit |
 | Voice | Android STT/TTS, local audio library, voice diagnostics and chat SSE | Partial | Full-duplex transport, VAD, provider cancellation, reconnect, recovery and Arabic/Sudanese quality measurements |
-| APK update discovery and installer | Signed production release workflow, update discovery/download/checksum UI and Android installer handoff | Merged baseline | Stable release tag/assets, manifest signature, resumable download, WorkManager checks, rollback and update-in-place data preservation |
+| APK update discovery and installer | Signed production workflow, foreground/background WorkManager discovery, resumable/progress-aware download, SHA-256 verification and Android installer handoff | Merged baseline | Stable release/signing verification, independently authenticated manifest, rollback and physical update-in-place/data-preservation acceptance |
 | Desktop runtime and multi-device sync | Older architecture concepts only; not part of Android standalone MVP | Deferred | Separate product decision; do not block Android MVP |
 
 ## Security and data invariants
@@ -53,6 +53,14 @@
 - A successful debug CI artifact is not a stable production release.
 - Latest-release endpoint returned 404 on 2026-12-18; `mobile/pubspec.yaml` remains `0.1.14+15`.
 - Do not claim production release acceptance until the signed stable APK/checksum assets exist and the physical-phone update-in-place tests pass.
+
+## Active PRs and exact-head checks
+
+- PR #23: documentation synchronization; includes corrections to architecture, release signing and automatic-update documentation.
+- PR #24: provider model capability registry; exact-head CI run [#958](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50248321028) passed on the last verified head, but the PR is not merged and physical provider acceptance remains.
+- PR #25: bounded read-only Agent runtime; current head `591a8ca7d6157fd5f105db70560e16ee2e0e0138`; exact-head CI run [#963](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50258271791) is in progress. The candidate disables global-memory search for Agent completion and tests that only the explicitly granted project's context reaches the provider.
+
+PR #25 is a single read-only project-context slice, not general AgentLoop or MCP. CI and human review must pass before merge; physical-device acceptance remains separate.
 
 ## Next implementation wave
 
