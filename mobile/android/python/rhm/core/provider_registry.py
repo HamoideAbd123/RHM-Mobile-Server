@@ -155,9 +155,11 @@ def pin_custom_base_url(value: str) -> PinnedCustomProviderEndpoint:
     hostname = (parsed.hostname or "").lower().rstrip(".")
     try:
         hostname = hostname.encode("idna").decode("ascii")
-        port = parsed.port or 443
+        port = 443 if parsed.port is None else parsed.port
     except (UnicodeError, ValueError):
         raise ValueError("Custom provider hostname or port is invalid") from None
+    if not 1 <= port <= 65535:
+        raise ValueError("Custom provider URL contains an invalid port")
 
     addresses = _resolve_public_dns_addresses(hostname, port)
     selected_ip = ipaddress.ip_address(addresses[0])
@@ -177,7 +179,7 @@ def validate_custom_base_url(value: str, *, resolve_dns: bool = True) -> str:
     normalized = value.strip()
     parsed = urlsplit(normalized)
     try:
-        port = parsed.port or 443
+        port = 443 if parsed.port is None else parsed.port
     except ValueError:
         raise ValueError("Custom provider URL contains an invalid port") from None
     try:
