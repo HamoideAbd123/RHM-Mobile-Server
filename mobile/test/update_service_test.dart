@@ -27,15 +27,25 @@ List<int> _manifestBytes(
   List<int> bytes,
   String tag, {
   String? digestOverride,
+  String platform = 'android',
+  String abi = 'arm64-v8a',
+  String channel = 'stable',
+  String minimumAppVersion = '0.1.4',
+  List<Object?> dependencies = const [],
 }) {
   final version = tag.replaceFirst(RegExp(r'^[vV]'), '');
   return utf8.encode(jsonEncode({
+    'abi': abi,
     'apk': {
       'name': 'app-release.apk',
       'sha256': digestOverride ?? _checksum(bytes),
       'size': bytes.length,
     },
+    'channel': channel,
+    'dependencies': dependencies,
+    'minimum_app_version': minimumAppVersion,
     'package_name': 'com.rhm.rhm_mobile',
+    'platform': platform,
     'schema_version': 1,
     'tag_name': tag,
     'version': version,
@@ -47,11 +57,21 @@ http.Response _manifestResponse(
   List<int> apkBytes,
   String tag, {
   String? digestOverride,
+  String platform = 'android',
+  String abi = 'arm64-v8a',
+  String channel = 'stable',
+  String minimumAppVersion = '0.1.4',
+  List<Object?> dependencies = const [],
 }) {
   final body = _manifestBytes(
     apkBytes,
     tag,
     digestOverride: digestOverride,
+    platform: platform,
+    abi: abi,
+    channel: channel,
+    minimumAppVersion: minimumAppVersion,
+    dependencies: dependencies,
   );
   return http.Response.bytes(
     body,
@@ -684,6 +704,66 @@ void main() {
 
       expect(await file.readAsBytes(), Uint8List.fromList(bytes));
       updater.close();
+    });
+
+    test('rejects manifests for incompatible platform, ABI, channel and minimum version', () async {
+      Future<void> expectManifestRejected({
+        String platform = 'android',
+        String abi = 'arm64-v8a',
+        String channel = 'stable',
+        String minimumAppVersion = '0.1.4',
+        List<Object?> dependencies = const [],
+      }) async {
+        final bytes = _apkBytes();
+        final checksumText = '\${_checksum(bytes)}  app-release.apk\n';
+        final update = RhmUpdateService.parseRelease(
+          _releaseForApk(bytes, checksumText),
+          currentVersion: '0.1.5',
+        )!;
+        final client = MockClient((request) async {
+          if (request.url == update.checksumDownloadUri) {
+            return http.Response(checksumText, 200, request: request);
+          }
+          if (request.url == update.manifestDownloadUri) {
+            return _manifestResponse(
+              request,
+              bytes,
+              update.tagName,
+              platform: platform,
+              abi: abi,
+              channel: channel,
+              minimumAppVersion: minimumAppVersion,
+              dependencies: dependencies,
+            );
+          }
+          if (request.url == update.signatureDownloadUri) {
+            return _signatureResponse(request);
+          }
+          if (request.url == update.apkDownloadUri) {
+            return http.Response.bytes(bytes, 200, request: request);
+          }
+          fail('Unexpected update request: \${request.url}');
+        });
+        final updater = RhmUpdateService(
+          httpClient: client,
+          downloadDirectory: directory,
+        );
+        await expectLater(
+          updater.downloadVerifiedApk(update),
+          throwsA(isA<RhmUpdateException>()),
+        );
+        expect(
+          await File('\${directory.path}/rhm-update-0.1.6.apk').exists(),
+          isFalse,
+        );
+        updater.close();
+      }
+
+      await expectManifestRejected(platform: 'ios');
+      await expectManifestRejected(abi: 'arm64-v8b');
+      await expectManifestRejected(channel: 'beta');
+      await expectManifestRejected(minimumAppVersion: '0.1.6');
+      await expectManifestRejected(dependencies: ['unknown-runtime-package']);
     });
 
     test('rejects a signed manifest when its digest differs from the downloaded APK', () async {
