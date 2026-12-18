@@ -568,7 +568,14 @@ class ChatService:
         preferred_model: str | None = None,
         allow_cloud_fallback: bool = False,
         history: list[ChatMessage] | None = None,
+        timeout_seconds: int | None = None,
     ) -> LLMResponse:
+        if timeout_seconds is not None and (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, int)
+            or not 1 <= timeout_seconds <= 120
+        ):
+            raise ValueError("Provider timeout must be between 1 and 120 seconds")
         if not prompt.strip():
             raise ValueError("Prompt cannot be empty")
 
@@ -627,7 +634,14 @@ class ChatService:
         last_error: ProviderError | None = None
         for index, route in enumerate(routes):
             try:
-                provider = build_provider(route.provider)
+                provider = (
+                    build_provider(route.provider)
+                    if timeout_seconds is None
+                    else build_provider(
+                        route.provider,
+                        timeout_seconds=timeout_seconds,
+                    )
+                )
                 response = provider.chat(messages, route.model)
                 return LLMResponse(
                     provider=response.provider,
