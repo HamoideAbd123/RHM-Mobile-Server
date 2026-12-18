@@ -1,11 +1,7 @@
 from dataclasses import dataclass
 
 from rhm.config import settings
-from rhm.core.provider_registry import (
-    GEMINI_MODEL,
-    ProviderStatus,
-    discover_providers,
-)
+from rhm.core.provider_registry import ProviderStatus, discover_providers
 
 
 @dataclass(frozen=True)
@@ -117,7 +113,7 @@ class ModelRouter:
 
     @staticmethod
     def _priority(statuses: dict[str, ProviderStatus] | None = None) -> list[str]:
-        configured = getattr(settings, "rhm_provider_priority", "ollama,gemini,deepseek,openai")
+        configured = getattr(settings, "rhm_provider_priority", "gemini,openai,deepseek")
         preferred = [
             value.strip().lower()
             for value in configured.split(",")
@@ -215,20 +211,3 @@ class ModelRouter:
             for model in model_ids
         ]
 
-    @staticmethod
-    def _resolve_gemini(
-        statuses: dict[str, ProviderStatus],
-        preferred_model: str | None,
-        reason: str,
-    ) -> ModelRoute | None:
-        status = statuses.get("gemini")
-        if status is None or not status.configured:
-            return None
-        model = preferred_model or GEMINI_MODEL
-        if model not in status.models:
-            raise ValueError(f"Selected Gemini model '{model}' is not available")
-        return ModelRoute(
-            provider="gemini",
-            model=model,
-            reason=reason,
-        )
