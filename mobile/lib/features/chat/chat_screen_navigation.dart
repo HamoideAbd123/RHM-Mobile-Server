@@ -232,7 +232,82 @@ extension _ChatScreenNavigation on _ChatScreenState {
         : TextDirection.ltr;
   }
 
-  Widget _buildSidebar() {
+  String _providerFeatureLabel(String key) {
+    switch (key) {
+      case 'chat_completions':
+        return 'المحادثة النصية';
+      case 'streaming_sse':
+        return 'البث التدريجي';
+      case 'tool_call_dispatch':
+        return 'استدعاء الأدوات';
+      case 'structured_output':
+        return 'الاستجابات المنظمة';
+      case 'vision_inputs':
+        return 'إدخال الصور';
+      case 'embeddings':
+        return 'التضمينات';
+      case 'audio_input':
+        return 'إدخال الصوت';
+      case 'audio_output':
+        return 'إخراج الصوت';
+      default:
+        return key;
+    }
+  }
+
+  Widget _buildProviderCapabilitySummary(RhmProviderInfo provider) {
+    final adapter = provider.adapter;
+    if (adapter == null) return const SizedBox.shrink();
+    final supported = adapter.features.entries
+        .where((entry) => entry.value == 'implemented')
+        .map((entry) => _providerFeatureLabel(entry.key))
+        .toList(growable: false);
+    final unavailable = adapter.features.entries
+        .where((entry) => entry.value == 'not_implemented')
+        .map((entry) => _providerFeatureLabel(entry.key))
+        .toList(growable: false);
+    final selectedModel = provider.modelCatalog.where(
+      (entry) => entry.modelId == _preferredModel,
+    );
+    final modelMetadataState = selectedModel.isEmpty
+        ? null
+        : selectedModel.first.metadataState;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8, bottom: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'قدرات محول RHM',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          if (supported.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('متاح: ${supported.join('، ')}'),
+          ],
+          if (unavailable.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('غير مفعّل: ${unavailable.join('، ')}'),
+          ],
+          const SizedBox(height: 4),
+          Text(
+            modelMetadataState == 'identifier_only'
+                ? 'قدرات هذا النموذج وحدوده لم يتم التحقق منها بعد.'
+                : 'قدرات النموذج الفردي لا تُستنتج من اسم النموذج.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
     final available = <RhmProviderInfo>[];
     final seenProviders = <String>{};
     for (final provider in _providers) {
@@ -250,6 +325,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
     final selected = available.where(
       (provider) => provider.provider == selectedProvider,
     );
+    final selectedProviderInfo = selected.isEmpty ? null : selected.first;
     final models = selected.isEmpty
         ? <String>[]
         : selected.first.models.toSet().toList(growable: false);
@@ -357,6 +433,8 @@ extension _ChatScreenNavigation on _ChatScreenState {
                   _persistAppPreferences();
                 },
               ),
+              if (selectedProviderInfo?.adapter != null)
+                _buildProviderCapabilitySummary(selectedProviderInfo!),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: models.contains(_preferredModel)
