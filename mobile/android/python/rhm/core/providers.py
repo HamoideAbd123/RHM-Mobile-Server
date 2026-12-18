@@ -9,7 +9,7 @@ import httpx
 from rhm.config import settings
 from rhm.core.provider_registry import (
     get_dynamic_provider_config,
-    validate_custom_base_url,
+    pin_custom_base_url,
 )
 
 
@@ -51,10 +51,25 @@ class LLMProvider(Protocol):
 
 
 class OpenAICompatibleProvider:
-    def __init__(self, provider: str, api_key: str, base_url: str):
+    def __init__(
+        self,
+        provider: str,
+        api_key: str,
+        base_url: str,
+        *,
+        host_header: str | None = None,
+        sni_hostname: str | None = None,
+    ):
         self.provider = provider
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        self._request_headers = {"Authorization": f"Bearer {api_key}"}
+        self._request_extensions = {}
+        if host_header is not None and sni_hostname is not None:
+            self._request_headers["Host"] = host_header
+            self._request_extensions["sni_hostname"] = sni_hostname
+        elif host_header is not None or sni_hostname is not None:
+            raise ValueError("Pinned provider transport requires both Host and SNI names")
 
     def stream_chat(self, messages: list[ChatMessage], model: str) -> Iterator[str]:
         payload = {
@@ -68,14 +83,14 @@ class OpenAICompatibleProvider:
         response = None
         received_content = False
         try:
-            with httpx.stream(
-                "POST",
-                f"{self.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                json=payload,
-                timeout=60,
-                follow_redirects=False,
-            ) as response:
+            with httpx.Client(timeout=60, follow_redirects=False) as client:
+                with client.stream(
+                    "POST",
+                    f"{self.base_url}/chat/completions",
+                    headers=self._request_headers,
+                    json=payload,
+                    extensions=self._request_extensions,
+                ) as response:
                 response.raise_for_status()
                 for line in response.iter_lines():
                     if not line or not line.startswith("data:"):
@@ -127,13 +142,13 @@ class OpenAICompatibleProvider:
             ],
         }
         try:
-            response = httpx.post(
-                f"{self.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                json=payload,
-                timeout=60,
-                follow_redirects=False,
-            )
+            with httpx.Client(timeout=60, follow_redirects=False) as client:
+                response = client.post(
+                    f"{self.base_url}/chat/completions",
+                    headers=self._request_headers,
+                    json=payload,
+                    extensions=self._request_extensions,
+                )
             response.raise_for_status()
             data = response.json()
             content = data["choices"][0]["message"]["content"]
@@ -371,13 +386,15 @@ def build_provider(provider: str) -> LLMProvider:
 
     dynamic = get_dynamic_provider_config(provider)
     if dynamic is not None:
-        # Re-check the custom hostname immediately before creating a provider;
-        # redirects are disabled on each request as an additional boundary.
-        base_url = validate_custom_base_url(dynamic["base_url"])
+        # Resolve and validate once; all requests use the selected IP while
+        # retaining the configured host for HTTP virtual hosting and TLS SNI.
+        endpoint = pin_custom_base_url(dynamic["base_url"])
         return OpenAICompatibleProvider(
             provider,
             dynamic["api_key"],
-            base_url,
+            endpoint.base_url,
+            host_header=endpoint.host_header,
+            sni_hostname=endpoint.sni_hostname,
         )
 
     raise ValueError(f"Provider is not supported yet: {provider}")
