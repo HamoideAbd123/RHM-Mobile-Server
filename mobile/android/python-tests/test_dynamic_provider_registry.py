@@ -2,7 +2,7 @@ import json
 import socket
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from rhm.core.provider_registry import (
     ProviderStatus,
@@ -24,6 +24,17 @@ PROFILE = {
     "protocol": "openai_compatible",
     "api_key": "test-custom-api-key-that-must-not-leak",
 }
+
+
+class _MockCatalogClient:
+    def __init__(self, response):
+        self.get = MagicMock(return_value=response)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
 
 
 class DynamicProviderRegistryTests(unittest.TestCase):
@@ -61,8 +72,18 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             },
         )
         response.raise_for_status = lambda: None
-        with patch("rhm.core.provider_registry.httpx.get", return_value=response):
+        client = _MockCatalogClient(response)
+        with patch(
+            "rhm.core.provider_registry.httpx.Client",
+            return_value=client,
+        ) as client_factory:
             status = discover_openai_compatible("custom_acme")
+
+        client_factory.assert_called_once_with(timeout=2.0, follow_redirects=False)
+        request_args, request_kwargs = client.get.call_args
+        self.assertEqual(request_args[0], "https://8.8.8.8/v1/models")
+        self.assertEqual(request_kwargs["headers"]["Host"], "api.acme.example")
+        self.assertEqual(request_kwargs["extensions"]["sni_hostname"], "api.acme.example")
 
         self.assertEqual(status.provider, "custom_acme")
         self.assertEqual(status.display_name, "Acme AI")
@@ -75,7 +96,9 @@ class DynamicProviderRegistryTests(unittest.TestCase):
         provider = build_provider("custom_acme")
         self.assertIsInstance(provider, OpenAICompatibleProvider)
         self.assertEqual(provider.api_key, PROFILE["api_key"])
-        self.assertEqual(provider.base_url, PROFILE["base_url"])
+        self.assertEqual(provider.base_url, "https://8.8.8.8/v1")
+        self.assertEqual(provider._request_headers["Host"], "api.acme.example")
+        self.assertEqual(provider._request_extensions["sni_hostname"], "api.acme.example")
 
         status = ProviderStatus(
             "custom_acme",
@@ -162,10 +185,11 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             json=lambda: {"data": [{"id": "acme-chat-latest"}]},
         )
         response.raise_for_status = lambda: None
+        client = _MockCatalogClient(response)
         with patch(
-            "rhm.core.provider_registry.httpx.get",
-            return_value=response,
-        ) as request:
+            "rhm.core.provider_registry.httpx.Client",
+            return_value=client,
+        ) as client_factory:
             first = provider_registry_module._cached_dynamic_provider_discovery(
                 "custom_acme"
             )
@@ -175,7 +199,8 @@ class DynamicProviderRegistryTests(unittest.TestCase):
 
         self.assertEqual(first.models, ["acme-chat-latest"])
         self.assertEqual(second.models, ["acme-chat-latest"])
-        self.assertEqual(request.call_count, 1)
+        self.assertEqual(client.get.call_count, 1)
+        client_factory.assert_called_once_with(timeout=2.0, follow_redirects=False)
 
     def test_dynamic_registry_replaces_profiles_and_clears_credentials(self):
         configure_dynamic_providers([PROFILE])
