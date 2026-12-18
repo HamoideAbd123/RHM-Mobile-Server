@@ -95,6 +95,7 @@ def _inspect_database_snapshot(path: str | os.PathLike[str]) -> dict:
                 "agent_approvals",
                 "agent_plans",
                 "agent_plan_tasks",
+                "agent_action_authorizations",
                 "local_files",
                 "alembic_version",
             }
