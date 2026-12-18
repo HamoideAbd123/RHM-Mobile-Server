@@ -32,11 +32,11 @@
 
 ### P0 — Chat cancellation (PR #32)
 
-Rebased onto main after Agent v1 merged. Adds an accessible Stop action, cancellation from Flutter SSE to FastAPI/Core/provider response, TTS interruption, no partial-turn commit, prompt restoration and retry idempotency. Exact-head CI #1034 is in progress. Merge gate: exact-head CI, code/security review and Android device acceptance.
+Rebased onto main after Agent v1 merged. Adds an accessible Stop action, cancellation from Flutter SSE to FastAPI/Core/provider response, TTS interruption, no partial-turn commit, prompt restoration and retry idempotency. Exact-head CI #1034 passed all Python, Flutter, Kotlin, Debug APK identity and artifact stages. Merge gate: code/security review and Android device acceptance.
 
 ### P1 — Voice push-to-talk (PR #34)
 
-Dependent on PR #32. Adds explicit push-to-talk dictation, locale-aware recognition, transcript draft preservation, bounded 45-second recognition session, optional on-device recognition, lifecycle cancellation and diagnostics. Exact-head CI #1039 is in progress. This is not full duplex/Realtime/VAD/continuous listening. Merge after PR #32 is accepted and PR #34 is retargeted to main.
+Dependent on PR #32. Adds explicit push-to-talk dictation, locale-aware recognition, transcript draft preservation, bounded 45-second recognition session, optional on-device recognition, lifecycle cancellation and diagnostics. Exact-head CI #1039 passed Python, Flutter tests and analysis; Kotlin tests are in progress, APK validation pending. This is not full duplex/Realtime/VAD/continuous listening. Merge after PR #32 is accepted and PR #34 is retargeted to main.
 
 ### P1 — Signed Update Manager (PR #29)
 
