@@ -65,7 +65,7 @@ The merged baseline includes:
 - Core Conversation models and ChatService.
 - Core provider adapters, provider registry and router with Android cloud-only adaptations.
 - Core audit event model/service used by supported mutations.
-- Required Core Alembic migrations through `0005_conversation_project_scope`.
+- Required Core migrations plus Android-local extensions for workspace, files, backup and Agent action authorization; keep this graph synchronized with `scripts/prepare_android_core_source.sh`.
 
 The merged Android implementation includes pinned Core domain contracts for Agent profiles, run lifecycle, project grants, human approval records and multi-agent task DAGs. PR #26 adds a separate, bounded read-only execution path. The original Core repository and its migration history are not changed by Android integration.
 
@@ -101,7 +101,7 @@ Custom providers support the OpenAI-compatible `GET /models` and `POST /chat/com
 
 ## 7. Project and task lifecycle
 
-The merged baseline has project/task list and create operations, project-context retrieval and audited task PATCH/update through PR #21. The proposed Notion-spec branch adds:
+The merged baseline has project/task CRUD, project-context retrieval and audited task PATCH/update. PR #22 adds:
 - Project detail actions, rename with propagation to existing conversation project scopes, and archive/restore using the existing project `status` field.
 - Task deletion with explicit confirmation.
 - Additional audit and UI coverage for project updates and task deletion.
@@ -127,7 +127,7 @@ HTML, SVG, script and executable formats are rejected. The API serves file bytes
 
 ## 10. Agent control plane — execution disabled
 
-The proposed branch adds durable SQLite storage for:
+The merged control plane provides durable SQLite storage for:
 - Owner-scoped Agent profiles and enabled state.
 - Explicit project grants whose permissions cannot exceed the profile's declared capabilities/tools.
 - Planned single-agent runs.
@@ -135,7 +135,7 @@ The proposed branch adds durable SQLite storage for:
 - Multi-agent DAG plans validated through the pinned Core `AgentTaskPlan` contract, including unique IDs, existing dependencies and acyclic topological order.
 - Flutter tabs for profiles, plans and approvals.
 
-**No AgentLoop, background scheduler, MCP client, Tool Gateway invocation, provider execution, write operation or external side effect is connected.** An approved approval record is only a human review decision, not permission to execute. Before enabling execution the Android runtime must re-evaluate owner/project/profile/grant and capability intersection at the moment of invocation, enforce concurrency admission and bounded steps/timeouts, recover unfinished runs after process death, and write an audit record for every tool call and result.
+**Agent execution remains deliberately narrow.** PR #26 enables only one freshly confirmed, fixed `project.context` read through the pinned Core Tool Gateway followed by one cloud summary. It uses one-use authorization, owner/project/profile/grant revalidation, replay prevention, one-active-run admission, restart recovery and project-only provider context. It is not a general AgentLoop: no LLM-selected tools, multi-step dispatch, MCP, shell, file writes, task/project/memory writes or external side effects. Physical-phone revocation, provider and recovery acceptance remains open.
 
 ## 11. Full encrypted application backup
 
