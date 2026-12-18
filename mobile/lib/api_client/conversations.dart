@@ -1,5 +1,22 @@
 part of '../api_client.dart';
 
+/// Cancels an active server-sent event stream and closes its HTTP subscription.
+class RhmStreamCancellation {
+  final Completer<void> _completer = Completer<void>();
+
+  bool get isCancelled => _completer.isCompleted;
+  Future<void> get whenCancelled => _completer.future;
+
+  void cancel() {
+    if (!_completer.isCompleted) _completer.complete();
+  }
+}
+
+class RhmStreamCancelledException extends RhmApiException {
+  const RhmStreamCancelledException()
+      : super('تم إيقاف توليد الرد بناءً على طلبك.');
+}
+
 extension RhmConversationsApi on RhmApiClient {
   Future<List<RhmConversation>> listConversations({int limit = 50}) async {
     final response = await _send(
@@ -127,7 +144,11 @@ extension RhmConversationsApi on RhmApiClient {
     String? preferredProvider,
     String? preferredModel,
     void Function(String delta)? onDelta,
+    RhmStreamCancellation? cancellation,
   }) async {
+    if (cancellation?.isCancelled ?? false) {
+      throw const RhmStreamCancelledException();
+    }
     if (prompt.trim().isEmpty) {
       throw const RhmApiException('اكتب رسالة قبل الإرسال.');
     }
@@ -193,11 +214,27 @@ extension RhmConversationsApi on RhmApiClient {
       dataLines.clear();
     }
 
-    try {
-      await for (final line in streamed.stream
+    final iterator = StreamIterator<String>(
+      streamed.stream
           .transform(utf8.decoder)
           .transform(const LineSplitter())
-          .timeout(timeout)) {
+          .timeout(timeout),
+    );
+    try {
+      while (true) {
+        if (cancellation?.isCancelled ?? false) {
+          throw const RhmStreamCancelledException();
+        }
+        final hasLine = cancellation == null
+            ? await iterator.moveNext()
+            : await Future.any<bool>([
+                iterator.moveNext(),
+                cancellation.whenCancelled.then(
+                  (_) => throw const RhmStreamCancelledException(),
+                ),
+              ]);
+        if (!hasLine) break;
+        final line = iterator.current;
         if (line.isEmpty) {
           dispatchEvent();
         } else if (line.startsWith('event:')) {
@@ -211,8 +248,15 @@ extension RhmConversationsApi on RhmApiClient {
       throw const RhmApiException('انتهت مهلة انتظار رد RHM المتدفق.');
     } on FormatException {
       throw const RhmApiException('أرسل خادم RHM حدثًا متدفقًا غير صالح.');
+    } finally {
+      // Cancelling the HTTP body makes FastAPI detect the disconnected client
+      // and close the Core/provider streaming generator.
+      await iterator.cancel();
     }
 
+    if (completedTurn == null && (cancellation?.isCancelled ?? false)) {
+      throw const RhmStreamCancelledException();
+    }
     final turn = completedTurn;
     if (turn == null) {
       throw const RhmApiException('انقطع تدفق RHM قبل تأكيد حفظ الرد.');

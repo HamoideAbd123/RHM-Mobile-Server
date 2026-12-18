@@ -633,7 +633,7 @@ class AndroidServerTests(unittest.TestCase):
         self.assertEqual(denied.status_code, 401)
 
         class FakeProvider:
-            def stream_chat(self, messages, model):
+            def stream_chat(self, messages, model, *, cancellation=None):
                 yield "Hello "
                 yield "from "
                 yield "RHM"

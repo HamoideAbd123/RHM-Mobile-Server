@@ -295,6 +295,9 @@ extension _ChatScreenConversations on _ChatScreenState {
   }
 
   Future<void> _sendMessage() async {
+    if (_voiceListening || _voiceInitializing) {
+      await _stopVoiceInput();
+    }
     final api = _api;
     final text = _prompt.text.trim();
     if (api == null) {
@@ -307,6 +310,8 @@ extension _ChatScreenConversations on _ChatScreenState {
       final proceed = await _confirmDiscardPendingTurn('إرسال رسالة مختلفة');
       if (!proceed || !mounted) return;
     }
+    final streamCancellation = RhmStreamCancellation();
+    _activeStreamCancellation = streamCancellation;
 
     _setState(() {
       _busy = true;
@@ -392,6 +397,7 @@ extension _ChatScreenConversations on _ChatScreenState {
         projectName: isRetry ? _pendingProjectName : _selectedProjectName,
         preferredProvider: isRetry ? _pendingProvider : _preferredProvider,
         preferredModel: isRetry ? _pendingModel : _preferredModel,
+        cancellation: streamCancellation,
         onDelta: (delta) {
           streamedAssistantText += delta;
           if (speakVoiceReply) {
@@ -464,6 +470,32 @@ extension _ChatScreenConversations on _ChatScreenState {
       _projectScopeInitialized = true;
       await _refreshConversationList();
       if (shouldFollowResponse) _scrollToLatest(force: true);
+    } on RhmStreamCancelledException {
+      streamRenderTimer?.cancel();
+      _voicePlaybackEpoch++;
+      _voiceSpeechBuffer = '';
+      _voiceSpeechQueue = Future<void>.value();
+      _voiceReplyPending = speakVoiceReply;
+      unawaited(_tts.stop());
+      if (streamedMessageAdded) {
+        _setState(() {
+          if (_messages.isNotEmpty && !_messages.last.isUser) {
+            _messages.removeLast();
+          }
+        });
+      }
+      if (mounted) {
+        _setState(() {
+          _error = null;
+          _status = 'أوقف RHM التوليد. يمكنك إعادة المحاولة وسيُستخدم معرّف الطلب نفسه.';
+          final draftToRestore = _prompt.text.trim().isEmpty ? text : _prompt.text;
+          _prompt.value = TextEditingValue(
+            text: draftToRestore,
+            selection: TextSelection.collapsed(offset: draftToRestore.length),
+          );
+          _scheduleComposerDraftSave(draftToRestore);
+        });
+      }
     } on RhmApiException catch (error) {
       streamRenderTimer?.cancel();
       if (streamedAssistantText.isNotEmpty && mounted) {
@@ -521,7 +553,19 @@ extension _ChatScreenConversations on _ChatScreenState {
         });
       }
     } finally {
+      if (identical(_activeStreamCancellation, streamCancellation)) {
+        _activeStreamCancellation = null;
+      }
       if (mounted) _setState(() => _busy = false);
     }
+  }
+
+  void _stopGeneration() {
+    final cancellation = _activeStreamCancellation;
+    if (!_busy || cancellation == null) return;
+    cancellation.cancel();
+    _voicePlaybackEpoch++;
+    _voiceSpeechBuffer = '';
+    unawaited(_tts.stop());
   }
 }

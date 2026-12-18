@@ -10,6 +10,9 @@ class RhmChatComposer extends StatelessWidget {
     required this.onTextChanged,
     required this.directionFor,
     required this.onSend,
+    required this.onStop,
+    this.isListening = false,
+    this.onVoiceInput,
   });
 
   final TextEditingController controller;
@@ -17,6 +20,9 @@ class RhmChatComposer extends StatelessWidget {
   final ValueChanged<String> onTextChanged;
   final TextDirection Function(String) directionFor;
   final VoidCallback onSend;
+  final VoidCallback onStop;
+  final bool isListening;
+  final VoidCallback? onVoiceInput;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +60,7 @@ class RhmChatComposer extends StatelessWidget {
                   valueListenable: controller,
                   builder: (context, value, _) => TextField(
                     controller: controller,
+                    enabled: !isListening,
                     minLines: 1,
                     maxLines: 5,
                     maxLength: 48000,
@@ -76,22 +83,43 @@ class RhmChatComposer extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: RhmDesignTokens.spacing4),
-              IconButton.filled(
-                tooltip: isBusy ? 'جارٍ الإرسال' : 'إرسال الرسالة',
-                onPressed: isBusy ? null : onSend,
+              IconButton(
+                tooltip: isListening ? 'إيقاف الاستماع' : 'إملاء صوتي',
+                onPressed: onVoiceInput,
                 style: IconButton.styleFrom(
                   minimumSize: const Size(
                     RhmDesignTokens.minimumTouchTarget,
                     RhmDesignTokens.minimumTouchTarget,
                   ),
-                  backgroundColor: theme.colorScheme.primary,
-                  foregroundColor: theme.colorScheme.onPrimary,
+                  backgroundColor: isListening
+                      ? theme.colorScheme.errorContainer
+                      : theme.colorScheme.surfaceContainerHighest,
+                  foregroundColor: isListening
+                      ? theme.colorScheme.onErrorContainer
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                icon: Icon(
+                  isListening ? Icons.stop_circle_outlined : Icons.mic_none_rounded,
+                ),
+              ),
+              const SizedBox(width: RhmDesignTokens.spacing4),
+              IconButton.filled(
+                tooltip: isBusy ? 'إيقاف التوليد' : 'إرسال الرسالة',
+                onPressed: isBusy ? onStop : onSend,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(
+                    RhmDesignTokens.minimumTouchTarget,
+                    RhmDesignTokens.minimumTouchTarget,
+                  ),
+                  backgroundColor: isBusy
+                      ? theme.colorScheme.errorContainer
+                      : theme.colorScheme.primary,
+                  foregroundColor: isBusy
+                      ? theme.colorScheme.onErrorContainer
+                      : theme.colorScheme.onPrimary,
                 ),
                 icon: isBusy
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
+                    ? const Icon(Icons.stop_rounded)
                     : const Icon(Icons.arrow_upward_rounded),
               ),
             ],

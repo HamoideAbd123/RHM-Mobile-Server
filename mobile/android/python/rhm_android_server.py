@@ -38,6 +38,7 @@ from rhm_android_agent_executor import (
 )
 from rhm_android_files import AndroidLocalFileStore, MAX_FILE_BYTES
 from rhm.core.chat import ConversationScopeConflict, IdempotencyConflict
+from rhm.core.providers import StreamCancelled, StreamCancellation
 
 SERVER_HOST = "127.0.0.1"
 SERVER_PORT = 8765
@@ -1662,10 +1663,12 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     ):
         async def events():
             # Keep SQLAlchemy Session and Core's synchronous stream generator on
-            # one worker. Starlette may otherwise call next() on different threads.
+            # one worker. A separate disconnect poll closes the provider
+            # response while next() is blocked on network I/O.
             executor = ThreadPoolExecutor(
                 max_workers=1, thread_name_prefix="rhm-chat-stream"
             )
+            cancellation = StreamCancellation()
             stream = iter(store.stream_conversation_chat(
                 conversation_id,
                 payload.prompt,
@@ -1674,8 +1677,10 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
                 preferred_provider=payload.preferred_provider,
                 preferred_model=payload.preferred_model,
                 allow_cloud_fallback=payload.allow_cloud_fallback,
+                cancellation=cancellation,
             ))
             finished = object()
+            pending_next = None
 
             def next_item():
                 try:
@@ -1687,14 +1692,39 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
             try:
                 while True:
                     if await request.is_disconnected():
+                        cancellation.cancel()
                         break
-                    item = await loop.run_in_executor(executor, next_item)
+                    pending_next = loop.run_in_executor(executor, next_item)
+                    disconnected = False
+                    while not pending_next.done():
+                        await asyncio.sleep(0.05)
+                        if await request.is_disconnected():
+                            cancellation.cancel()
+                            disconnected = True
+                            break
+                    if disconnected:
+                        try:
+                            await asyncio.wait_for(
+                                asyncio.shield(pending_next),
+                                timeout=5.0,
+                            )
+                        except (asyncio.TimeoutError, StreamCancelled, RuntimeError):
+                            pass
+                        break
+                    try:
+                        item = await pending_next
+                    except StreamCancelled:
+                        break
+                    pending_next = None
                     if item is finished:
                         break
                     data = json.dumps(
                         item["data"], ensure_ascii=False, separators=(",", ":")
                     )
                     yield f"event: {item['event']}\ndata: {data}\n\n"
+            except StreamCancelled:
+                # Normal control flow for an explicit client cancellation.
+                pass
             except (ValueError, RuntimeError) as exc:
                 error = _chat_http_error(exc)
                 data = json.dumps({"detail": error.detail}, ensure_ascii=False)
@@ -1706,8 +1736,28 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
                 )
                 yield f"event: error\ndata: {data}\n\n"
             finally:
+                cancellation.cancel()
                 try:
-                    await loop.run_in_executor(executor, stream.close)
+                    if pending_next is not None and not pending_next.done():
+                        try:
+                            await asyncio.wait_for(
+                                asyncio.shield(pending_next),
+                                timeout=5.0,
+                            )
+                        except (asyncio.TimeoutError, StreamCancelled, RuntimeError):
+                            # Never make FastAPI's event loop wait forever for a
+                            # provider transport that ignores connection close.
+                            pass
+                    close_future = loop.run_in_executor(executor, stream.close)
+                    try:
+                        await asyncio.wait_for(
+                            asyncio.shield(close_future),
+                            timeout=5.0,
+                        )
+                    except (asyncio.TimeoutError, StreamCancelled, RuntimeError):
+                        # The worker may still be unwinding; shutdown is explicitly
+                        # non-blocking so disconnect cleanup cannot stall the app.
+                        pass
                 finally:
                     executor.shutdown(wait=False, cancel_futures=True)
 
