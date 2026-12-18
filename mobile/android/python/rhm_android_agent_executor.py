@@ -31,7 +31,7 @@ _ALLOWED_TOOL = "project.context"
 _MAX_TOOL_RESULT_BYTES = 32 * 1024
 _MAX_AGENT_PROMPT_CHARS = 72_000
 _MAX_AGENT_RESULT_CHARS = 100_000
-_PROVIDER_REQUEST_TIMEOUT_SECONDS = 60
+_MAX_PROVIDER_REQUEST_TIMEOUT_SECONDS = 120
 
 
 class AgentExecutionBusy(RuntimeError):
@@ -299,6 +299,7 @@ class AndroidReadOnlyAgentExecutor:
                     preferred_provider=context["provider"],
                     preferred_model=context["model"],
                     allow_cloud_fallback=False,
+                    timeout_seconds=context["timeout_seconds"],
                 )
 
             self._ensure_still_running(run_id, owner_id)
