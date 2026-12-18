@@ -1745,8 +1745,19 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
                                 timeout=5.0,
                             )
                         except (asyncio.TimeoutError, StreamCancelled, RuntimeError):
+                            # Never make FastAPI's event loop wait forever for a
+                            # provider transport that ignores connection close.
                             pass
-                    await loop.run_in_executor(executor, stream.close)
+                    close_future = loop.run_in_executor(executor, stream.close)
+                    try:
+                        await asyncio.wait_for(
+                            asyncio.shield(close_future),
+                            timeout=5.0,
+                        )
+                    except (asyncio.TimeoutError, StreamCancelled, RuntimeError):
+                        # The worker may still be unwinding; shutdown is explicitly
+                        # non-blocking so disconnect cleanup cannot stall the app.
+                        pass
                 finally:
                     executor.shutdown(wait=False, cancel_futures=True)
 
