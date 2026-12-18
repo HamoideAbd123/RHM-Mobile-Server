@@ -742,10 +742,37 @@ class RhmUpdateService {
     final manifestDigest = apkRecord['sha256'];
     final minimumAppVersion = root['minimum_app_version'];
     final dependencies = root['dependencies'];
-    const canonicalVersionPattern =
-        r'^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)
+    final canonicalVersionPattern = RegExp(
+      r'^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$',
+    );
+    if (root['schema_version'] != 1 ||
+        root['platform'] != 'android' ||
+        root['abi'] != 'arm64-v8a' ||
+        root['channel'] != 'stable' ||
+        dependencies is! List ||
+        dependencies.isNotEmpty ||
+        minimumAppVersion is! String ||
+        !canonicalVersionPattern.hasMatch(minimumAppVersion) ||
+        RhmUpdateService.isNewerVersion(
+          minimumAppVersion,
+          update.installedVersion,
+        ) ||
+        RhmUpdateService.isNewerVersion(
+          minimumAppVersion,
+          update.version,
+        ) ||
+        root['tag_name'] != update.tagName ||
+        root['version'] != update.version ||
+        root['package_name'] != 'com.rhm.rhm_mobile' ||
+        apkRecord['name'] != 'app-release.apk' ||
+        manifestSize is! int ||
+        manifestSize != update.apkSize ||
+        await apk.length() != update.apkSize ||
+        manifestDigest is! String ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(manifestDigest) ||
+        manifestDigest != expectedDigest) {
       throw const RhmUpdateException(
-        'بيان الإصدار لا يطابق النسخة أو الحزمة أو بصمة APK المعلن عنها.',
+        'بيان الإصدار لا يطابق المنصة أو ABI أو القناة أو الحد الأدنى للإصدار أو بصمة APK.',
       );
     }
 
