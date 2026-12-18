@@ -584,6 +584,10 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
       final result = await widget.api.executeAgentRun(runId, confirm: true);
       await _load();
       if (!mounted) return;
+      // Remove the indeterminate progress indicator before opening the result
+      // dialog; otherwise pumpAndSettle and accessibility animations keep ticking
+      // while the completed result is waiting for the user to dismiss it.
+      setState(() => _executingRunIds.remove(runId));
       final status = result['status']?.toString();
       if (status == 'completed') {
         await showDialog<void>(
