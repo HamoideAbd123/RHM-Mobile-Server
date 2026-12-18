@@ -5,7 +5,7 @@ import socket
 from dataclasses import asdict, dataclass
 from threading import Lock
 from time import monotonic
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
