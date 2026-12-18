@@ -618,7 +618,10 @@ extension RhmWorkspaceApi on RhmApiClient {
     )
       ..headers['content-type'] = 'application/json'
       ..body = jsonEncode({'confirm': confirm});
-    final response = await _send(request);
+    final response = await _send(
+      request,
+      timeout: const Duration(seconds: 150),
+    );
     if (response.statusCode != 200) {
       throw RhmApiException(
         'تعذر تنفيذ مهمة الوكيل للقراءة فقط (HTTP ${response.statusCode}).',
