@@ -155,6 +155,33 @@ jobs:
           test -s app-release.apk.sha256
           cat app-release.apk.sha256
 
+      - name: Create canonical release manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          python3 scripts/create_signed_release_manifest.py \
+            --apk dist/app-release.apk \
+            --tag "${GITHUB_REF_NAME}" \
+            --version "${VERSION}" \
+            --output dist/app-release.manifest.json
+
+      - name: Sign release manifest with the production APK key
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          javac -d "${RUNNER_TEMP}" scripts/SignReleaseManifest.java
+          java -cp "${RUNNER_TEMP}" SignReleaseManifest \
+            "dist/app-release.manifest.json" \
+            "dist/app-release.manifest.json.sig" \
+            "mobile/build/rhm_mobile/android/app/rhm-upload-key.jks"
+          test -s "dist/app-release.manifest.json.sig"
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -162,6 +189,8 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             dist/app-release.apk \
             dist/app-release.apk.sha256 \
+            dist/app-release.manifest.json \
+            dist/app-release.manifest.json.sig \
             --title "RHM ${GITHUB_REF_NAME}" \
             --generate-notes \
             --verify-tag
