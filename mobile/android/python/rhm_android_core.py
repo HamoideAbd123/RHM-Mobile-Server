@@ -78,6 +78,7 @@ class AndroidCoreStore:
             "0005_conversation_project_scope.py",
             "0006_android_agent_foundation.py",
             "0007_android_local_files.py",
+            "0008_android_readonly_agent_runtime.py",
         )
         env_file = migration_dir / "env.py"
         if not version_file.is_file() or not env_file.is_file() or any(
@@ -89,7 +90,7 @@ class AndroidCoreStore:
         config = Config()
         config.set_main_option("script_location", str(migration_dir))
         config.set_main_option("sqlalchemy.url", self.database_url.replace("%", "%%"))
-        command.upgrade(config, "0007_android_local_files")
+        command.upgrade(config, "0008_android_readonly_agent_runtime")
 
         engine = create_engine(
             self.database_url,
