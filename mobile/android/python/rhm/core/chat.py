@@ -569,7 +569,10 @@ class ChatService:
         allow_cloud_fallback: bool = False,
         history: list[ChatMessage] | None = None,
         timeout_seconds: int | None = None,
+        include_relevant_memories: bool = True,
     ) -> LLMResponse:
+        if not isinstance(include_relevant_memories, bool):
+            raise ValueError("include_relevant_memories must be a boolean")
         if timeout_seconds is not None and (
             isinstance(timeout_seconds, bool)
             or not isinstance(timeout_seconds, int)
@@ -593,17 +596,18 @@ class ChatService:
             context = compile_project_context(self.db, project_name)
             context_parts.append(f"Project context:\n{context}")
 
-        memories = search_memory_for_context(
-            self.db,
-            prompt,
-            project_name=project_name,
-            limit=8,
-        )
-        if memories:
-            context_parts.append(
-                "Relevant memories:\n"
-                + "\n".join(f"- {memory.content}" for memory in memories)
+        if include_relevant_memories:
+            memories = search_memory_for_context(
+                self.db,
+                prompt,
+                project_name=project_name,
+                limit=8,
             )
+            if memories:
+                context_parts.append(
+                    "Relevant memories:\n"
+                    + "\n".join(f"- {memory.content}" for memory in memories)
+                )
 
         system_content = (
             "You are RHM, the user's persistent personal AI operating system. "
