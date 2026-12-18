@@ -177,6 +177,35 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         self.assertEqual(generate.call_args.kwargs["allow_cloud_fallback"], False)
         self.assertEqual(generate.call_args.kwargs["timeout_seconds"], 120)
 
+    def test_tool_gateway_denial_is_audited_when_agent_execution_fails(self):
+        from sqlalchemy import select
+        from rhm.models.audit import Event
+
+        _project_id, _agent_id, run_id = self._create_run(suffix="gateway-denied")
+        with patch(
+            "rhm.core.tool_gateway.READ_ONLY_ALLOWLIST",
+            frozenset(),
+        ), patch(
+            "rhm_android_agent_executor.ChatService._generate",
+        ) as generate:
+            response = self.client.post(
+                f"/agent-runs/{run_id}/execute",
+                headers=self.headers,
+                json={"confirm": True},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "failed")
+        generate.assert_not_called()
+
+        with self.app.state.core_store.session() as db:
+            event = db.scalar(
+                select(Event).where(Event.action == "tool_policy.deny")
+            )
+            self.assertIsNotNone(event)
+            self.assertEqual(event.payload.get("reason"), "tool_not_allowlisted")
+            self.assertEqual(event.payload.get("tool"), "project.context")
+
     def test_revoked_project_grant_is_rechecked_before_tool_invocation(self):
         import uuid
         from sqlalchemy import text
