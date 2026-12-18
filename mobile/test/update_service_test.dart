@@ -483,7 +483,7 @@ void main() {
 
     test('rejects a GitHub asset redirect using a nonstandard HTTPS port', () async {
       final bytes = _apkBytes();
-      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
       final release = _releaseForApk(bytes, checksumText);
       final update = RhmUpdateService.parseRelease(
         release,
