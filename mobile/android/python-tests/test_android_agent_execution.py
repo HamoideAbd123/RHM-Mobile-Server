@@ -98,13 +98,36 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         _project_id, _agent_id, run_id = self._create_run(suffix="timeout-forwarding")
         from rhm.core.router import ModelRoute
 
-        fake_provider = SimpleNamespace(
-            chat=lambda messages, model: SimpleNamespace(
+        global_marker = "GLOBAL_MEMORY_MUST_NOT_REACH_AGENT_PROVIDER"
+        project_marker = "PROJECT_MEMORY_ALLOWED_FOR_AGENT_PROVIDER"
+        for content, project_name in (
+            (global_marker, None),
+            (project_marker, "Agent execution project timeout-forwarding"),
+        ):
+            memory = self.client.post(
+                "/memories",
+                headers=self.headers,
+                json={
+                    "content": content,
+                    "kind": "semantic",
+                    "importance": 1.0,
+                    "confidence": 1.0,
+                    "project_name": project_name,
+                },
+            )
+            self.assertEqual(memory.status_code, 200, memory.text)
+
+        captured = {}
+
+        def fake_chat(messages, model):
+            captured["content"] = "\\n".join(message.content for message in messages)
+            return SimpleNamespace(
                 provider="gemini",
                 model=model,
                 content="The project context was reviewed.",
             )
-        )
+
+        fake_provider = SimpleNamespace(chat=fake_chat)
         with patch(
             "rhm.core.chat.ModelRouter.fallback_routes",
             return_value=[ModelRoute("gemini", "test-chat-model", "test route")],
@@ -124,6 +147,8 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
             "gemini",
             timeout_seconds=120,
         )
+        self.assertIn(project_marker, captured["content"])
+        self.assertNotIn(global_marker, captured["content"])
 
     def test_confirmed_run_calls_only_project_context_and_persists_result(self):
         _project_id, _agent_id, run_id = self._create_run()
