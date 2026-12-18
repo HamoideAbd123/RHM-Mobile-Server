@@ -71,6 +71,43 @@ void main() {
       expect(info.modelCatalog.single.contextWindow, isNull);
     });
 
+    test('parses provider-declared model limits and modalities', () {
+      final info = RhmProviderInfo.fromJson({
+        'provider': 'deepseek',
+        'status': 'available',
+        'configured': true,
+        'models': ['deepseek-flash'],
+        'model_catalog': [
+          {
+            'provider_id': 'deepseek',
+            'model_id': 'deepseek-flash',
+            'display_name': 'DeepSeek Flash',
+            'metadata_source': 'provider_models_catalog',
+            'metadata_state': 'provider_declared',
+            'model_capabilities': {
+              'input_modalities': ['text', 'image'],
+              'output_modalities': ['text'],
+              'capability_scope':
+                  'provider_declared_model_metadata_not_adapter_authorization',
+            },
+            'context_window': 1048576,
+            'max_output_tokens': 393216,
+          },
+        ],
+      });
+
+      final model = info.modelCatalog.single;
+      expect(model.displayName, 'DeepSeek Flash');
+      expect(model.metadataState, 'provider_declared');
+      expect(model.contextWindow, 1048576);
+      expect(model.maxOutputTokens, 393216);
+      expect(model.modelCapabilities?['input_modalities'], ['text', 'image']);
+      expect(
+        model.modelCapabilities?['capability_scope'],
+        'provider_declared_model_metadata_not_adapter_authorization',
+      );
+    });
+
     test('rejects malformed adapter capability descriptors', () {
       expect(
         () => RhmProviderInfo.fromJson({
