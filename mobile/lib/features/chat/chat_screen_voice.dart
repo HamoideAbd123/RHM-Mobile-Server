@@ -38,7 +38,22 @@ extension _ChatScreenVoice on _ChatScreenState {
 
   Future<void> _startVoiceInput() async {
     if (_voiceInitializing || _voiceListening) return;
-    if (_busy) _stopGeneration();
+    if (_busy) {
+      _stopGeneration();
+      // Wait for the cancellation handler to restore the exact prompt before
+      // voice results start editing the same composer.
+      for (var attempt = 0; attempt < 100 && _busy && mounted; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      if (!mounted) return;
+      if (_busy) {
+        _setState(() {
+          _error = 'لم يتوقف توليد الرد في الوقت المحدد؛ لم يبدأ الميكروفون.';
+          _status = 'أعد المحاولة بعد انتهاء الطلب الحالي.';
+        });
+        return;
+      }
+    }
 
     final epoch = ++_voiceInputEpoch;
     _voicePlaybackEpoch++;
@@ -108,12 +123,12 @@ extension _ChatScreenVoice on _ChatScreenState {
 
       await _speech.listen(
         onResult: (result) => _applyVoiceRecognitionResult(result, epoch),
+        listenFor: const Duration(seconds: 45),
         listenOptions: SpeechListenOptions(
           localeId: selectedLocale.localeId,
           partialResults: true,
           cancelOnError: true,
           onDevice: _offlineRecognition,
-          listenFor: const Duration(seconds: 45),
           listenMode: ListenMode.dictation,
         ),
       );
@@ -162,9 +177,10 @@ extension _ChatScreenVoice on _ChatScreenState {
 
   void _handleVoiceRecognitionStatus(int epoch, String status) {
     if (!mounted || epoch != _voiceInputEpoch) return;
-    if (status == 'listening') {
+    if (status == SpeechToText.listeningStatus) {
       _setState(() => _voiceListening = true);
-    } else if (status == 'notListening' || status == 'done') {
+    } else if (status == SpeechToText.notListeningStatus ||
+        status == SpeechToText.doneStatus) {
       _setState(() {
         _voiceListening = false;
         if (_voiceInputDraft.hasRecognizedText) {
@@ -193,12 +209,35 @@ extension _ChatScreenVoice on _ChatScreenState {
 
   Future<void> _stopVoiceInput() async {
     if (!_voiceListening && !_voiceInitializing) return;
+    final wasOnlyInitializing = _voiceInitializing && !_voiceListening;
     _setState(() {
       _voiceListening = false;
       _voiceInitializing = false;
-      _status = 'جارٍ إنهاء الاستماع وحفظ النص المتعرف عليه…';
+      _status = wasOnlyInitializing
+          ? 'جارٍ إلغاء تهيئة الاستماع…'
+          : 'جارٍ إنهاء الاستماع وحفظ النص المتعرف عليه…';
     });
+
+    if (wasOnlyInitializing) {
+      // Invalidate the in-flight locale/initialize continuation so it cannot
+      // start recording after the user has already pressed Stop.
+      _voiceInputEpoch++;
+      try {
+        await _speech.cancel();
+      } catch (_) {
+        // The new epoch still prevents a late initialize result from listening.
+      }
+      if (mounted) {
+        _setState(() {
+          _status = 'أُلغي بدء الاستماع. لم يبدأ تسجيل صوت.';
+        });
+      }
+      return;
+    }
+
     try {
+      // stop(), unlike cancel(), allows the platform to deliver its final
+      // transcript. Keep the epoch unchanged so that final callback is kept.
       await _speech.stop();
     } catch (_) {
       // Keep recognized text even if the platform stop call fails.
