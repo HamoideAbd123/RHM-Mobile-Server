@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     ollama_keep_alive: str = "5m"
     rhm_preferred_provider: str | None = None
     rhm_preferred_model: str | None = None
-    rhm_provider_priority: str = "gemini,deepseek,openai"
+    rhm_provider_priority: str = "gemini,openai,deepseek"
     rhm_cloud_fallback_enabled: bool = False
 
     @field_validator("rhm_api_token", mode="before")
