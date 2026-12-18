@@ -72,6 +72,7 @@ Map<String, dynamic> _releaseForApk(
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   const signerChannel = MethodChannel('com.rhm.rhm_mobile/embedded_python');
 
   group('RhmUpdateService installed signer preflight', () {
