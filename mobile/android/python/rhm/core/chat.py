@@ -16,6 +16,7 @@ from rhm.core.providers import (
     ChatMessage,
     LLMResponse,
     ProviderError,
+    StreamCancellation,
     build_provider,
 )
 from rhm.core.router import ModelRequest, ModelRouter
@@ -227,6 +228,7 @@ class ChatService:
         preferred_provider: str | None = None,
         preferred_model: str | None = None,
         allow_cloud_fallback: bool = False,
+        cancellation: StreamCancellation | None = None,
     ) -> Iterator[ConversationStreamDelta | ConversationTurn]:
         """Stream a conversation turn and persist it atomically after generation."""
         committed = False
@@ -348,14 +350,22 @@ class ChatService:
 
             for index, route in enumerate(routes):
                 try:
+                    if cancellation is not None:
+                        cancellation.raise_if_cancelled()
                     provider = build_provider(route.provider)
                     stream_method = getattr(provider, "stream_chat", None)
                     if callable(stream_method):
-                        chunks = stream_method(messages, route.model)
+                        chunks = stream_method(
+                            messages,
+                            route.model,
+                            cancellation=cancellation,
+                        )
                     else:
                         response = provider.chat(messages, route.model)
                         chunks = iter((response.content,))
                     for chunk in chunks:
+                        if cancellation is not None:
+                            cancellation.raise_if_cancelled()
                         if not isinstance(chunk, str):
                             raise ProviderError(route.provider, "invalid_response")
                         if not chunk:
@@ -425,6 +435,9 @@ class ChatService:
                     f"Model gateway failed for {provider_name}. "
                     f"Last failure category: {category}"
                 )
+
+            if cancellation is not None:
+                cancellation.raise_if_cancelled()
 
             content = "".join(content_parts)
             response = LLMResponse(
