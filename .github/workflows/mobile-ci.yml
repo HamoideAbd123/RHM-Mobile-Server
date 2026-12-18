@@ -94,6 +94,9 @@ jobs:
       - name: Test JKS and PKCS12 release manifest signing
         run: python3 scripts/tests/test_sign_release_manifest.py
 
+      - name: Test production release workflow guards
+        run: python3 scripts/tests/test_release_workflow_guards.py
+
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
