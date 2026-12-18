@@ -91,26 +91,26 @@ class OpenAICompatibleProvider:
                     json=payload,
                     extensions=self._request_extensions,
                 ) as response:
-                response.raise_for_status()
-                for line in response.iter_lines():
-                    if not line or not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        break
-                    chunk = json.loads(data)
-                    choices = chunk.get("choices")
-                    if not isinstance(choices, list) or not choices:
-                        continue
-                    delta = choices[0].get("delta", {})
-                    if not isinstance(delta, dict):
-                        raise ValueError("Provider stream delta must be an object")
-                    content = delta.get("content", "")
-                    if not isinstance(content, str):
-                        raise ValueError("Provider stream content must be a string")
-                    if content:
-                        received_content = True
-                        yield content
+                    response.raise_for_status()
+                    for line in response.iter_lines():
+                        if not line or not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        chunk = json.loads(data)
+                        choices = chunk.get("choices")
+                        if not isinstance(choices, list) or not choices:
+                            continue
+                        delta = choices[0].get("delta", {})
+                        if not isinstance(delta, dict):
+                            raise ValueError("Provider stream delta must be an object")
+                        content = delta.get("content", "")
+                        if not isinstance(content, str):
+                            raise ValueError("Provider stream content must be a string")
+                        if content:
+                            received_content = True
+                            yield content
             if not received_content:
                 raise ValueError("Provider stream returned no content")
         except httpx.TimeoutException:
