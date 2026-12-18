@@ -115,7 +115,7 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         self.assertFalse(result["can_execute"])
         self.assertIn("no external changes", result["result"])
         generate.assert_called_once()
-        prompt = generate.call_args.args[1] if len(generate.call_args.args) > 1 else ""
+        prompt = generate.call_args.args[0] if generate.call_args.args else ""
         self.assertIn("project.context", prompt)
         self.assertIn("No more tools are available", prompt)
         self.assertEqual(generate.call_args.kwargs["allow_cloud_fallback"], False)
@@ -175,7 +175,7 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
             control.start_run_for_execution(second, confirmed=True)
 
     def test_action_envelope_rejects_changed_arguments_and_replay(self):
-        project_id, agent_id, run_id = self._create_run()
+        _project_id, _agent_id, run_id = self._create_run()
         context = self.app.state.agent_control_plane.start_run_for_execution(
             run_id,
             confirmed=True,
