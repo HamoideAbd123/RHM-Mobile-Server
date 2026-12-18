@@ -426,6 +426,9 @@ class ChatService:
                     f"Last failure category: {category}"
                 )
 
+            if cancellation is not None:
+                cancellation.raise_if_cancelled()
+
             content = "".join(content_parts)
             response = LLMResponse(
                 provider=response_provider,

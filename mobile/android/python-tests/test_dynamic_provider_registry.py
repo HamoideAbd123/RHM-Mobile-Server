@@ -1,5 +1,6 @@
 import json
 import socket
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -12,7 +13,13 @@ from rhm.core.provider_registry import (
     validate_custom_base_url,
 )
 import rhm.core.provider_registry as provider_registry_module
-from rhm.core.providers import OpenAICompatibleProvider, build_provider
+from rhm.core.providers import (
+    ChatMessage,
+    OpenAICompatibleProvider,
+    StreamCancellation,
+    StreamCancelled,
+    build_provider,
+)
 from rhm.core.router import ModelRequest, ModelRouter
 from rhm_android_server import _RUNTIME, configure_dynamic_providers_json
 
@@ -338,6 +345,89 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             ["model-b", "model-a"],
         )
         self.assertEqual(payload["adapter"]["protocol"], "openai_compatible_chat_completions")
+
+    def test_stream_cancellation_closes_a_blocked_provider_response(self):
+        started = threading.Event()
+        closed = threading.Event()
+
+        class BlockingResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def iter_lines(self):
+                started.set()
+                closed.wait(timeout=3)
+                if False:
+                    yield "data: never"
+
+            def close(self):
+                closed.set()
+
+        response = BlockingResponse()
+
+        class StreamContext:
+            def __enter__(self):
+                return response
+
+            def __exit__(self, exc_type, exc, traceback):
+                response.close()
+                return False
+
+        client = MagicMock()
+        client.__enter__.return_value = client
+        client.__exit__.return_value = False
+        client.stream.return_value = StreamContext()
+        cancellation = StreamCancellation()
+        provider = OpenAICompatibleProvider(
+            "custom_acme",
+            "test-cancel-secret",
+            "https://8.8.8.8/v1",
+        )
+        result = []
+
+        def consume():
+            try:
+                result.extend(
+                    provider.stream_chat(
+                        [ChatMessage(role="user", content="hello")],
+                        "acme-chat-latest",
+                        cancellation=cancellation,
+                    )
+                )
+            except StreamCancelled:
+                result.append("cancelled")
+
+        with patch("rhm.core.providers.httpx.Client", return_value=client):
+            worker = threading.Thread(target=consume)
+            worker.start()
+            self.assertTrue(started.wait(timeout=1))
+            cancellation.cancel()
+            worker.join(timeout=2)
+
+        self.assertFalse(worker.is_alive(), "provider read was not interrupted")
+        self.assertTrue(closed.is_set())
+        self.assertEqual(result, ["cancelled"])
+
+    def test_stream_cancellation_before_provider_start_does_not_open_http_client(self):
+        cancellation = StreamCancellation()
+        cancellation.cancel()
+        provider = OpenAICompatibleProvider(
+            "custom_acme",
+            "test-cancel-secret",
+            "https://8.8.8.8/v1",
+        )
+        with patch("rhm.core.providers.httpx.Client") as client:
+            with self.assertRaises(StreamCancelled):
+                list(
+                    provider.stream_chat(
+                        [ChatMessage(role="user", content="hello")],
+                        "acme-chat-latest",
+                        cancellation=cancellation,
+                    )
+                )
+        client.assert_not_called()
 
     def test_custom_provider_is_discovered_and_secret_is_not_returned(self):
         configured = configure_dynamic_providers([PROFILE])

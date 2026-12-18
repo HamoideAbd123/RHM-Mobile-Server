@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from rhm.config import settings
 from rhm.core.audit import record_event
 from rhm.core.chat import ChatService, ConversationStreamDelta, ConversationTurn
+from rhm.core.providers import StreamCancellation
 from rhm.core.context import compile_project_context
 from rhm.core.provider_registry import (
     configure_dynamic_providers as register_dynamic_providers,
@@ -706,6 +707,7 @@ class AndroidCoreStore:
         preferred_provider: str | None = None,
         preferred_model: str | None = None,
         allow_cloud_fallback: bool = False,
+        cancellation: StreamCancellation | None = None,
     ):
         with self._serialize_conversation(conversation_id):
             with self.session() as db:
@@ -718,6 +720,7 @@ class AndroidCoreStore:
                     preferred_provider=preferred_provider,
                     preferred_model=preferred_model,
                     allow_cloud_fallback=allow_cloud_fallback,
+                    cancellation=cancellation,
                 )
                 try:
                     for event in stream:
