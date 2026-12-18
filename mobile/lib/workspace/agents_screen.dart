@@ -217,7 +217,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
       builder: (dialogContext) => AlertDialog(
         title: const Text('منح صلاحية قراءة مشروع'),
         content: Text(
-          'سيُسمح للوكيل «${profile['name']}» بطلب صلاحية قراءة «${projectName}». '
+          'سيُسمح للوكيل «${profile['name']}» بطلب صلاحية قراءة «$projectName». '
           'هذا لا ينفّذ أدوات أو إجراءات خارجية.',
         ),
         actions: [
@@ -814,7 +814,8 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
           if (_profiles.isEmpty)
             const Text('أنشئ ملف وكيل أولاً من تبويب الوكلاء.'),
           DropdownButtonFormField<String>(
-            value: _selectedAgentId,
+            key: ValueKey(_selectedAgentId),
+            initialValue: _selectedAgentId,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'الوكيل'),
             items: _profiles
@@ -829,7 +830,8 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
           ),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
-            value: _selectedProjectId,
+            key: ValueKey(_selectedProjectId),
+            initialValue: _selectedProjectId,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'المشروع'),
             items: _projects
