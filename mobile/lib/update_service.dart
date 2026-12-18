@@ -272,7 +272,11 @@ class RhmUpdateService {
       ..headers['accept'] = 'application/vnd.github+json'
       ..headers['x-github-api-version'] = '2022-11-28'
       ..headers['user-agent'] = 'RHM-Android-Updater';
-    final response = await _send(request, timeout: const Duration(seconds: 20));
+    final response = await _send(
+      request,
+      timeout: const Duration(seconds: 20),
+      maxBodyBytes: 256 * 1024,
+    );
     if (response.statusCode != 200) {
       if (response.statusCode == 404) {
         throw const RhmUpdateException('لا يوجد إصدار مستقر منشور لتطبيق RHM حتى الآن.');
@@ -308,17 +312,12 @@ class RhmUpdateService {
   }) async {
     try {
       final streamed = await _http.send(request).timeout(timeout);
-      if (maxBodyBytes == null) {
-        return await http.Response.fromStream(streamed).timeout(timeout);
-      }
       final builder = BytesBuilder(copy: false);
       var received = 0;
       await for (final chunk in streamed.stream.timeout(timeout)) {
         received += chunk.length;
-        if (received > maxBodyBytes) {
-          throw const RhmUpdateException(
-            'تجاوز ملف بيانات التحديث الحجم المسموح.',
-          );
+        if (maxBodyBytes != null && received > maxBodyBytes) {
+          throw const RhmUpdateException('تجاوز ملف بيانات التحديث الحجم المسموح.');
         }
         builder.add(chunk);
       }
@@ -611,9 +610,7 @@ class RhmUpdateService {
         signatureResponse.statusCode != 200 ||
         manifestResponse.bodyBytes.length != update.manifestSize ||
         signatureResponse.bodyBytes.length != update.signatureSize) {
-      throw const RhmUpdateException(
-        'تعذر تحميل بيان الإصدار الموقع أو أن حجمه غير صحيح.',
-      );
+      throw const RhmUpdateException('تعذر تحميل بيان الإصدار الموقع أو أن حجمه غير صحيح.');
     }
 
     Map<String, dynamic> root;
@@ -707,9 +704,7 @@ class RhmUpdateService {
 
   Future<void> verifyInstalledSigningIdentity(String apkPath) async {
     if (apkPath.isEmpty || apkPath.length > 4096) {
-      throw const RhmUpdateException(
-        'مسار APK غير صالح للتحقق من هوية التوقيع.',
-      );
+      throw const RhmUpdateException('مسار APK غير صالح للتحقق من هوية التوقيع.');
     }
     bool matches;
     try {
