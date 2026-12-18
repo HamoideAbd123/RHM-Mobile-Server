@@ -529,8 +529,8 @@ class ChatService:
             raise RuntimeError("Conversation turn is incomplete")
 
         response = LLMResponse(
-            provider=assistant_message.provider or "gemini",
-            model=assistant_message.model or "gemini-3.6-flash",
+            provider=assistant_message.provider or "unknown",
+            model=assistant_message.model or "unknown",
             content=assistant_message.content,
         )
         return ConversationTurn(response, user_message, assistant_message, replayed=True)
@@ -568,7 +568,6 @@ class ChatService:
         preferred_model: str | None = None,
         allow_cloud_fallback: bool = False,
         history: list[ChatMessage] | None = None,
-        timeout_seconds: int | None = None,
     ) -> LLMResponse:
         if not prompt.strip():
             raise ValueError("Prompt cannot be empty")
@@ -628,7 +627,7 @@ class ChatService:
         last_error: ProviderError | None = None
         for index, route in enumerate(routes):
             try:
-                provider = build_provider(route.provider, timeout_seconds=timeout_seconds)
+                provider = build_provider(route.provider)
                 response = provider.chat(messages, route.model)
                 return LLMResponse(
                     provider=response.provider,
