@@ -1,11 +1,7 @@
 from dataclasses import dataclass
 
 from rhm.config import settings
-from rhm.core.provider_registry import (
-    GEMINI_MODEL,
-    ProviderStatus,
-    discover_providers,
-)
+from rhm.core.provider_registry import ProviderStatus, discover_providers
 
 
 @dataclass(frozen=True)
@@ -77,6 +73,12 @@ class ModelRouter:
                 raise ValueError(
                     f"{provider} credentials or a discoverable chat model are not configured."
                 )
+            if cloud_fallback:
+                routes.extend(
+                    route
+                    for route in self._enabled_cloud_fallbacks(statuses)
+                    if route.provider != provider
+                )
             return routes
 
         if model:
@@ -117,7 +119,7 @@ class ModelRouter:
 
     @staticmethod
     def _priority(statuses: dict[str, ProviderStatus] | None = None) -> list[str]:
-        configured = getattr(settings, "rhm_provider_priority", "ollama,gemini,deepseek,openai")
+        configured = getattr(settings, "rhm_provider_priority", "gemini,openai,deepseek")
         preferred = [
             value.strip().lower()
             for value in configured.split(",")
@@ -209,26 +211,11 @@ class ModelRouter:
                 raise ValueError(f"Selected {provider} model '{preferred_model}' is not available")
             model_ids = [preferred_model]
         else:
-            model_ids = status.models
+            # Default to one discovered model only. Trying every catalog entry
+            # after a failure can silently change cost/capabilities.
+            model_ids = [status.models[0]]
         return [
             ModelRoute(provider=provider, model=model, reason=reason)
             for model in model_ids
         ]
 
-    @staticmethod
-    def _resolve_gemini(
-        statuses: dict[str, ProviderStatus],
-        preferred_model: str | None,
-        reason: str,
-    ) -> ModelRoute | None:
-        status = statuses.get("gemini")
-        if status is None or not status.configured:
-            return None
-        model = preferred_model or GEMINI_MODEL
-        if model not in status.models:
-            raise ValueError(f"Selected Gemini model '{model}' is not available")
-        return ModelRoute(
-            provider="gemini",
-            model=model,
-            reason=reason,
-        )

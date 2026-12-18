@@ -77,7 +77,51 @@ The current branch implements the first Android delivery slice:
 
 - Custom providers must implement the OpenAI-compatible `GET /models` and `POST /chat/completions` protocol. Other protocols (Anthropic Messages, native Gemini API, etc.) require dedicated adapters and are not claimed as supported by this slice.
 - Automatic identification is best-effort: AIza and sk-proj prefixes are hints; generic sk- keys require a provider choice. Provider selection plus a successful models request is the actual confirmation.
-- Custom endpoints are restricted to HTTPS hostnames; loopback, literal IP, local suffixes, credentials in the URL, query strings, and fragments are rejected. DNS answers are checked at model discovery and provider construction; every returned address must be globally routable. The configuration save path performs syntax checks only, so the Android local runtime can still start while offline.
-- The DNS check reduces private-network SSRF exposure but does not pin resolved addresses into the HTTP transport. A DNS-rebinding time-of-check/time-of-use window remains and must be eliminated or formally accepted before production rollout. Redirects are disabled on catalog and chat requests.
+- Custom endpoints are restricted to HTTPS hostnames; loopback, literal IP, local suffixes, credentials in the URL, query strings, and fragments are rejected. The configuration save path performs syntax checks only, so the Android local runtime can still start while offline.
+- At discovery and request time, every DNS answer must be globally routable; the selected IP is pinned for model discovery and chat while the configured hostname is retained for the HTTP Host header and TLS SNI. Redirects are disabled and HTTPX environment proxies are bypassed for this transport. This closes the previous application-level DNS-rebinding resolution gap; deployment-level egress controls remain defense in depth.
 - Dynamic model catalogs are cached for 30 seconds using provider ID, endpoint and a one-way credential fingerprint; the credential itself is not placed in the cache key.
 - CI and physical-device verification must pass before treating this as a release-ready feature. CI does not validate any user's live API key.
+
+## Provider model registry contract — 2026-12-18
+
+The Android `GET /providers` response now adds an adapter descriptor and a model-catalog record for each discovered model ID.
+
+- Provider-level adapter features describe only what the current Android OpenAI-compatible Chat Completions adapter implements: text chat and SSE streaming are implemented; tool dispatch, structured output, vision inputs, embeddings and audio are not exposed by this adapter.
+- A model-list endpoint generally returns IDs, not reliable per-model capability metadata. The registry therefore marks discovered models as `identifier_only`, leaves model-specific capabilities and context limits unknown, and does not infer support from model names.
+- The existing `models: string[]` response is preserved for older clients. The new `adapter` and `model_catalog` fields are additive.
+- The registry contains no API keys, authorization headers, endpoint credentials or secret-derived cache values.
+- Flutter parses the additive metadata while remaining compatible with runtimes that return only the legacy fields.
+
+This is the first Provider Gateway P0 slice, not completion of all provider integrations. The accepted Android priority is Gemini, then OpenAI, then DeepSeek; registered custom providers follow unless explicitly selected. Hard-coded Gemini model IDs were removed so routing uses the live catalog or the user's explicit model selection. Legacy turns lacking provider/model metadata are labelled `unknown` rather than assigned an invented model. Separate Gemini, OpenAI and DeepSeek adapter contract verification, timeout/cancellation behavior and live phone acceptance remain required.
+
+
+## Provider-declared model metadata — 2026-12-18
+
+The model catalog parser now preserves a bounded, allowlisted subset of fields when a provider actually returns them:
+
+- Display name.
+- Context window and maximum output tokens.
+- Input/output modalities.
+- Supported reasoning-effort levels and default level.
+- Simple protocol-specific metadata returned under `api_capabilities`.
+
+The registry marks these entries `provider_declared`; fields not returned remain unknown. Catalogs that return only IDs remain `identifier_only`. Model metadata is never inferred from model-name strings.
+
+**Important boundary:** provider-declared model metadata is informational. It does not change the Android adapter contract or authorize an operation. The current RHM Android adapter still implements text Chat Completions and SSE streaming only; tool dispatch, structured output, vision, embeddings and audio remain unimplemented in this adapter.
+
+Current official references reviewed for this decision:
+
+- DeepSeek model-list API: https://api-docs.deepseek.com/api/list-models/ — documents model IDs, display names, context/output limits, modalities, effort levels and protocol capability metadata.
+- DeepSeek Chat Completions API: https://api-docs.deepseek.com/api/create-chat-completion/ — documents `POST /chat/completions` and SSE streaming.
+- Google Gemini OpenAI compatibility: https://docs.cloud.google.com/gemini/platform/models/start/openai — describes using OpenAI-compatible Chat Completions with Gemini.
+- OpenAI Chat Completions: https://developers.openai.com/api/reference/chat-completions/overview/ — the endpoint remains documented; OpenAI recommends evaluating Responses API for new integrations. RHM does not silently equate the Responses and Chat Completions protocols.
+
+The Android model picker displays provider-declared display names, context/output limits and modalities where available, alongside an explicit note that those declarations do not imply current RHM adapter support.
+
+## Provider selection and fallback contract — 2026-12-18
+
+- Default Android provider priority is Gemini → OpenAI → DeepSeek.
+- When no model is explicitly selected, routing chooses one model ID from the first eligible provider. It does not silently try alternate models after a failure.
+- Cross-provider fallback is only available when both the individual chat request and the application policy explicitly enable it.
+- A selected provider/model failure is surfaced as an error by default; RHM does not switch to another billable service without opt-in.
+- Explicit provider fallback is now supported only when both the individual chat request and the app setting `rhm_cloud_fallback_enabled` are true; otherwise exactly one provider/model route is returned.

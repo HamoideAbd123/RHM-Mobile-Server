@@ -529,8 +529,8 @@ class ChatService:
             raise RuntimeError("Conversation turn is incomplete")
 
         response = LLMResponse(
-            provider=assistant_message.provider or "gemini",
-            model=assistant_message.model or "gemini-3.6-flash",
+            provider=assistant_message.provider or "unknown",
+            model=assistant_message.model or "unknown",
             content=assistant_message.content,
         )
         return ConversationTurn(response, user_message, assistant_message, replayed=True)

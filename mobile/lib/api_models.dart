@@ -33,6 +33,110 @@ class RhmChatReply {
   }
 }
 
+class RhmModelCatalogEntry {
+  const RhmModelCatalogEntry({
+    required this.providerId,
+    required this.modelId,
+    required this.metadataSource,
+    required this.metadataState,
+    this.displayName,
+    this.modelCapabilities,
+    this.contextWindow,
+    this.maxOutputTokens,
+  });
+
+  final String providerId;
+  final String modelId;
+  final String metadataSource;
+  final String metadataState;
+  final String? displayName;
+  final Map<String, dynamic>? modelCapabilities;
+  final int? contextWindow;
+  final int? maxOutputTokens;
+
+  factory RhmModelCatalogEntry.fromJson(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value['provider_id'] is! String ||
+        value['model_id'] is! String ||
+        value['metadata_source'] is! String ||
+        value['metadata_state'] is! String ||
+        (value['display_name'] != null && value['display_name'] is! String) ||
+        (value['model_capabilities'] != null &&
+            value['model_capabilities'] is! Map)) {
+      throw const RhmApiException('Invalid model catalog entry.');
+    }
+    final rawCapabilities = value['model_capabilities'];
+    final rawContext = value['context_window'];
+    final rawOutput = value['max_output_tokens'];
+    if ((rawContext != null && rawContext is! int) ||
+        (rawOutput != null && rawOutput is! int)) {
+      throw const RhmApiException('Invalid model capability limits.');
+    }
+    return RhmModelCatalogEntry(
+      providerId: value['provider_id'] as String,
+      modelId: value['model_id'] as String,
+      metadataSource: value['metadata_source'] as String,
+      metadataState: value['metadata_state'] as String,
+      displayName: value['display_name'] as String?,
+      modelCapabilities: rawCapabilities is Map
+          ? Map<String, dynamic>.from(rawCapabilities)
+          : null,
+      contextWindow: rawContext as int?,
+      maxOutputTokens: rawOutput as int?,
+    );
+  }
+}
+
+class RhmProviderAdapterInfo {
+  const RhmProviderAdapterInfo({
+    required this.adapterId,
+    required this.protocol,
+    required this.inputModalities,
+    required this.outputModalities,
+    required this.features,
+    required this.capabilityScope,
+  });
+
+  final String adapterId;
+  final String protocol;
+  final List<String> inputModalities;
+  final List<String> outputModalities;
+  final Map<String, String> features;
+  final String capabilityScope;
+
+  factory RhmProviderAdapterInfo.fromJson(Object? value) {
+    if (value is! Map ||
+        value['adapter_id'] is! String ||
+        value['protocol'] is! String ||
+        value['input_modalities'] is! List ||
+        value['output_modalities'] is! List ||
+        value['features'] is! Map ||
+        value['capability_scope'] is! String) {
+      throw const RhmApiException('Invalid provider adapter descriptor.');
+    }
+
+    final input = value['input_modalities'] as List;
+    final output = value['output_modalities'] as List;
+    final rawFeatures = value['features'] as Map;
+    if (input.any((item) => item is! String) ||
+        output.any((item) => item is! String) ||
+        rawFeatures.entries.any(
+          (entry) => entry.key is! String || entry.value is! String,
+        )) {
+      throw const RhmApiException('Invalid provider adapter capability values.');
+    }
+
+    return RhmProviderAdapterInfo(
+      adapterId: value['adapter_id'] as String,
+      protocol: value['protocol'] as String,
+      inputModalities: input.cast<String>().toList(growable: false),
+      outputModalities: output.cast<String>().toList(growable: false),
+      features: Map<String, String>.from(rawFeatures),
+      capabilityScope: value['capability_scope'] as String,
+    );
+  }
+}
+
 class RhmProviderInfo {
   const RhmProviderInfo(
     this.provider,
@@ -41,6 +145,8 @@ class RhmProviderInfo {
     this.models, {
     this.displayName,
     this.error,
+    this.adapter,
+    this.modelCatalog = const [],
   });
 
   final String provider;
@@ -49,11 +155,27 @@ class RhmProviderInfo {
   final List<String> models;
   final String? displayName;
   final String? error;
+  final RhmProviderAdapterInfo? adapter;
+  final List<RhmModelCatalogEntry> modelCatalog;
+
+  // Compatibility getters keep call sites concise while the adapter remains
+  // a distinct typed contract from model-specific catalog metadata.
+  String? get adapterProtocol => adapter?.protocol;
+  Map<String, String> get adapterFeatures => adapter?.features ?? const {};
 
   factory RhmProviderInfo.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) {
       throw const RhmApiException('Invalid provider information.');
     }
+    final rawAdapter = value['adapter'];
+    if (rawAdapter != null && rawAdapter is! Map) {
+      throw const RhmApiException('Invalid provider adapter descriptor.');
+    }
+    final rawCatalog = value['model_catalog'];
+    if (rawCatalog != null && rawCatalog is! List) {
+      throw const RhmApiException('Invalid provider model catalog.');
+    }
+
     return RhmProviderInfo(
       value['provider'] as String? ?? '',
       value['status'] as String? ?? 'unknown',
@@ -63,6 +185,14 @@ class RhmProviderInfo {
           .toList(),
       displayName: value['display_name'] as String?,
       error: value['error'] as String?,
+      adapter: rawAdapter == null
+          ? null
+          : RhmProviderAdapterInfo.fromJson(rawAdapter),
+      modelCatalog: rawCatalog is List
+          ? rawCatalog
+              .map(RhmModelCatalogEntry.fromJson)
+              .toList(growable: false)
+          : const [],
     );
   }
 }

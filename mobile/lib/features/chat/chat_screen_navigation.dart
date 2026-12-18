@@ -232,6 +232,114 @@ extension _ChatScreenNavigation on _ChatScreenState {
         : TextDirection.ltr;
   }
 
+  String _modelOptionLabel(String modelId, RhmProviderInfo? provider) {
+    if (provider == null) return modelId;
+    for (final entry in provider.modelCatalog) {
+      if (entry.modelId == modelId && entry.displayName != null) {
+        return '${entry.displayName} · $modelId';
+      }
+    }
+    return modelId;
+  }
+
+  String _providerFeatureLabel(String key) {
+    switch (key) {
+      case 'chat_completions':
+        return 'المحادثة النصية';
+      case 'streaming_sse':
+        return 'البث التدريجي';
+      case 'tool_call_dispatch':
+        return 'استدعاء الأدوات';
+      case 'structured_output':
+        return 'الاستجابات المنظمة';
+      case 'vision_inputs':
+        return 'إدخال الصور';
+      case 'embeddings':
+        return 'التضمينات';
+      case 'audio_input':
+        return 'إدخال الصوت';
+      case 'audio_output':
+        return 'إخراج الصوت';
+      default:
+        return key;
+    }
+  }
+
+  Widget _buildProviderCapabilitySummary(RhmProviderInfo provider) {
+    final adapter = provider.adapter;
+    if (adapter == null) return const SizedBox.shrink();
+    final supported = adapter.features.entries
+        .where((entry) => entry.value == 'implemented')
+        .map((entry) => _providerFeatureLabel(entry.key))
+        .toList(growable: false);
+    final unavailable = adapter.features.entries
+        .where((entry) => entry.value == 'not_implemented')
+        .map((entry) => _providerFeatureLabel(entry.key))
+        .toList(growable: false);
+    final selectedModel = provider.modelCatalog.where(
+      (entry) => entry.modelId == _preferredModel,
+    );
+    final selectedModelEntry = selectedModel.isEmpty ? null : selectedModel.first;
+    final modelMetadataState = selectedModelEntry?.metadataState;
+    final contextWindow = selectedModelEntry?.contextWindow;
+    final maxOutputTokens = selectedModelEntry?.maxOutputTokens;
+    final modelCapabilities = selectedModelEntry?.modelCapabilities;
+    final inputModalities = modelCapabilities?['input_modalities'];
+    final outputModalities = modelCapabilities?['output_modalities'];
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8, bottom: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'قدرات محول RHM',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          if (supported.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('متاح: ${supported.join('، ')}'),
+          ],
+          if (unavailable.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('غير مفعّل: ${unavailable.join('، ')}'),
+          ],
+          const SizedBox(height: 4),
+          if (modelMetadataState == 'identifier_only')
+            Text(
+              'قدرات هذا النموذج وحدوده لم يتم التحقق منها بعد.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          if (modelMetadataState == 'provider_declared') ...[
+            if (contextWindow != null)
+              Text('نافذة السياق: $contextWindow token'),
+            if (maxOutputTokens != null)
+              Text('الحد الأقصى للإخراج: $maxOutputTokens token'),
+            if (inputModalities is List && inputModalities.isNotEmpty)
+              Text('المدخلات التي يعلنها المزود: ${inputModalities.join('، ')}'),
+            if (outputModalities is List && outputModalities.isNotEmpty)
+              Text('المخرجات التي يعلنها المزود: ${outputModalities.join('، ')}'),
+            Text(
+              'هذه بيانات يعلنها المزود للنموذج، ولا تعني أن كل هذه الوظائف مفعّلة في محول RHM.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+          if (modelMetadataState == null)
+            Text(
+              'قدرات النموذج الفردي لا تُستنتج من اسم النموذج.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSidebar() {
     final available = <RhmProviderInfo>[];
     final seenProviders = <String>{};
@@ -250,6 +358,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
     final selected = available.where(
       (provider) => provider.provider == selectedProvider,
     );
+    final selectedProviderInfo = selected.isEmpty ? null : selected.first;
     final models = selected.isEmpty
         ? <String>[]
         : selected.first.models.toSet().toList(growable: false);
@@ -357,6 +466,8 @@ extension _ChatScreenNavigation on _ChatScreenState {
                   _persistAppPreferences();
                 },
               ),
+              if (selectedProviderInfo?.adapter != null)
+                _buildProviderCapabilitySummary(selectedProviderInfo!),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: models.contains(_preferredModel)
@@ -372,7 +483,10 @@ extension _ChatScreenNavigation on _ChatScreenState {
                   ...models.map(
                     (model) => DropdownMenuItem<String>(
                       value: model,
-                      child: Text(model, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        _modelOptionLabel(model, selectedProviderInfo),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ],

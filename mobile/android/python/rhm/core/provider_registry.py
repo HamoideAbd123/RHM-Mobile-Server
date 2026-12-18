@@ -2,7 +2,7 @@ import hashlib
 import ipaddress
 import re
 import socket
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit, urlunsplit
@@ -11,7 +11,6 @@ import httpx
 
 from rhm.config import settings
 
-GEMINI_MODEL = "gemini-3.6-flash"
 
 
 @dataclass(frozen=True)
@@ -23,9 +22,185 @@ class ProviderStatus:
     models: list[str]
     error: str | None = None
     display_name: str | None = None
+    model_metadata: list[dict] = field(default_factory=list, repr=False)
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        payload = asdict(self)
+        payload.pop("model_metadata", None)
+        payload["adapter"] = _provider_adapter_descriptor(self.provider, self.kind)
+        payload["model_catalog"] = _model_catalog_entries(
+            self.provider,
+            self.models,
+            self.model_metadata,
+        )
+        return payload
+
+
+# Provider model endpoints commonly return identifiers only. RHM must not
+# infer tool use, vision, context length, or structured output from an ID.
+# These fields describe the Android adapter contract, not vendor-wide features.
+_OPENAI_CHAT_ADAPTER_FEATURES = {
+    "chat_completions": "implemented",
+    "streaming_sse": "implemented",
+    "tool_call_dispatch": "not_implemented",
+    "structured_output": "not_implemented",
+    "vision_inputs": "not_implemented",
+    "embeddings": "not_implemented",
+    "audio_input": "not_implemented",
+    "audio_output": "not_implemented",
+}
+
+
+def _provider_adapter_descriptor(provider: str, kind: str) -> dict | None:
+    if kind != "cloud":
+        return None
+    is_builtin = provider in _OPENAI_COMPATIBLE_PROVIDERS
+    is_custom = bool(_DYNAMIC_PROVIDER_ID.fullmatch(provider))
+    if not (is_builtin or is_custom):
+        return None
+    return {
+        "adapter_id": "openai_compatible_chat_completions_v1",
+        "protocol": "openai_compatible_chat_completions",
+        "input_modalities": ["text"],
+        "output_modalities": ["text"],
+        "features": dict(_OPENAI_CHAT_ADAPTER_FEATURES),
+        "capability_scope": "android_adapter_contract_not_vendor_model_claim",
+    }
+
+
+def _bounded_model_integer(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 < value <= 100_000_000 else None
+
+
+def _bounded_string_list(value: object, *, limit: int = 12) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    result: list[str] = []
+    for item in value[:limit]:
+        if isinstance(item, str) and item and len(item) <= 32 and item not in result:
+            result.append(item)
+    return result
+
+
+def _provider_declared_model_metadata(
+    payload: object,
+    model_ids: list[str],
+) -> list[dict]:
+    """Extract only bounded, documented metadata returned for each model ID.
+
+    Model capabilities remain provider-declared metadata. They never enable
+    adapter features or authorize tools by themselves.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        return []
+    wanted = set(model_ids)
+    result: list[dict] = []
+    for item in payload["data"]:
+        if not isinstance(item, dict):
+            continue
+        model_id = item.get("id")
+        if not isinstance(model_id, str) or model_id not in wanted:
+            continue
+
+        metadata: dict = {"id": model_id}
+        name = item.get("name")
+        if isinstance(name, str) and name.strip() and len(name.strip()) <= 128:
+            metadata["display_name"] = name.strip()
+
+        context_window = _bounded_model_integer(item.get("context_window"))
+        max_output_tokens = _bounded_model_integer(item.get("max_output_tokens"))
+        if context_window is not None:
+            metadata["context_window"] = context_window
+        if max_output_tokens is not None:
+            metadata["max_output_tokens"] = max_output_tokens
+
+        model_capabilities: dict = {}
+        for field_name in ("input_modalities", "output_modalities"):
+            modalities = _bounded_string_list(item.get(field_name))
+            if modalities:
+                model_capabilities[field_name] = modalities
+
+        effort = item.get("effort")
+        if isinstance(effort, dict):
+            levels = _bounded_string_list(effort.get("supported_levels"))
+            default_level = effort.get("default_level")
+            clean_effort: dict = {}
+            if levels:
+                clean_effort["supported_levels"] = levels
+            if isinstance(default_level, str) and default_level in levels:
+                clean_effort["default_level"] = default_level
+            if clean_effort:
+                model_capabilities["effort"] = clean_effort
+
+        # Preserve only simple, bounded provider-declared protocol metadata.
+        api_capabilities = item.get("api_capabilities")
+        if isinstance(api_capabilities, dict):
+            clean_protocols: dict = {}
+            for protocol, details in list(api_capabilities.items())[:8]:
+                if (
+                    not isinstance(protocol, str)
+                    or not protocol
+                    or len(protocol) > 48
+                    or not isinstance(details, dict)
+                ):
+                    continue
+                clean_details = {
+                    key: value
+                    for key, value in list(details.items())[:16]
+                    if isinstance(key, str)
+                    and len(key) <= 48
+                    and (
+                        isinstance(value, bool)
+                        or (
+                            isinstance(value, str)
+                            and len(value) <= 64
+                        )
+                    )
+                }
+                if clean_details:
+                    clean_protocols[protocol] = clean_details
+            if clean_protocols:
+                model_capabilities["api_capabilities"] = clean_protocols
+
+        if model_capabilities:
+            model_capabilities["capability_scope"] = (
+                "provider_declared_model_metadata_not_adapter_authorization"
+            )
+            metadata["model_capabilities"] = model_capabilities
+
+        result.append(metadata)
+    return result
+
+
+def _model_catalog_entries(
+    provider: str,
+    model_ids: list[str],
+    model_metadata: list[dict] | None = None,
+) -> list[dict]:
+    metadata_by_id = {
+        item.get("id"): item
+        for item in (model_metadata or [])
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+    }
+    entries: list[dict] = []
+    for model_id in model_ids:
+        metadata = metadata_by_id.get(model_id, {})
+        capabilities = metadata.get("model_capabilities")
+        entries.append({
+            "provider_id": provider,
+            "model_id": model_id,
+            "display_name": metadata.get("display_name"),
+            "metadata_source": "provider_models_catalog",
+            "metadata_state": "provider_declared" if capabilities or any(
+                key in metadata for key in ("context_window", "max_output_tokens", "display_name")
+            ) else "identifier_only",
+            "model_capabilities": capabilities,
+            "context_window": metadata.get("context_window"),
+            "max_output_tokens": metadata.get("max_output_tokens"),
+        })
+    return entries
 
 
 def _ollama_loopback_url() -> str:
@@ -359,7 +534,9 @@ def discover_openai_compatible(provider: str) -> ProviderStatus:
                 extensions=request_extensions,
             )
         response.raise_for_status()
-        models = _chat_model_ids(response.json())
+        catalog_payload = response.json()
+        models = _chat_model_ids(catalog_payload)
+        model_metadata = _provider_declared_model_metadata(catalog_payload, models)
     except httpx.TimeoutException:
         return ProviderStatus(provider, "cloud", "timeout", True, [], "timeout", display_name)
     except httpx.HTTPStatusError as exc:
@@ -388,6 +565,7 @@ def discover_openai_compatible(provider: str) -> ProviderStatus:
         True,
         models,
         display_name=display_name,
+        model_metadata=model_metadata,
     )
 
 
@@ -419,6 +597,7 @@ def _copy_status(status: ProviderStatus) -> ProviderStatus:
         list(status.models),
         status.error,
         status.display_name,
+        [dict(item) for item in status.model_metadata],
     )
 
 

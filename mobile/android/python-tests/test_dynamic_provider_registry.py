@@ -55,6 +55,290 @@ class DynamicProviderRegistryTests(unittest.TestCase):
     def tearDown(self):
         configure_dynamic_providers([])
  
+    def test_default_routing_uses_one_model_without_silent_provider_fallback(self):
+        statuses = [
+            ProviderStatus(
+                "gemini", "cloud", "available", True,
+                ["gemini-chat-primary", "gemini-chat-alternate"],
+            ),
+            ProviderStatus(
+                "openai", "cloud", "available", True,
+                ["gpt-primary", "gpt-alternate"],
+            ),
+            ProviderStatus(
+                "deepseek", "cloud", "available", True,
+                ["deepseek-primary", "deepseek-alternate"],
+            ),
+        ]
+        with patch.object(
+            provider_registry_module.settings,
+            "rhm_provider_priority",
+            "gemini,openai,deepseek",
+        ), patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", False):
+            routes = ModelRouter().fallback_routes(
+                ModelRequest(task_type="chat", prompt="hello"),
+                statuses=statuses,
+            )
+
+        self.assertEqual(
+            [(route.provider, route.model) for route in routes],
+            [("gemini", "gemini-chat-primary")],
+        )
+
+    def test_explicit_provider_fallback_requires_request_and_app_opt_in(self):
+        statuses = [
+            ProviderStatus("gemini", "cloud", "available", True, ["gemini-primary", "gemini-alt"]),
+            ProviderStatus("openai", "cloud", "available", True, ["gpt-primary", "gpt-alt"]),
+            ProviderStatus("deepseek", "cloud", "available", True, ["deepseek-primary", "deepseek-alt"]),
+        ]
+        request = ModelRequest(
+            task_type="chat",
+            prompt="hello",
+            preferred_provider="gemini",
+            allow_cloud_fallback=True,
+        )
+
+        with patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", False):
+            disabled = ModelRouter().fallback_routes(request, statuses=statuses)
+        with patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", True):
+            request_opt_out = ModelRouter().fallback_routes(
+                ModelRequest(
+                    task_type="chat",
+                    prompt="hello",
+                    preferred_provider="gemini",
+                    allow_cloud_fallback=False,
+                ),
+                statuses=statuses,
+            )
+        self.assertEqual(
+            [(route.provider, route.model) for route in request_opt_out],
+            [("gemini", "gemini-primary")],
+        )
+        self.assertEqual(
+            [(route.provider, route.model) for route in disabled],
+            [("gemini", "gemini-primary")],
+        )
+
+        with patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", True):
+            enabled = ModelRouter().fallback_routes(request, statuses=statuses)
+        self.assertEqual(
+            [(route.provider, route.model) for route in enabled],
+            [
+                ("gemini", "gemini-primary"),
+                ("openai", "gpt-primary"),
+                ("deepseek", "deepseek-primary"),
+            ],
+        )
+
+    def test_explicit_model_is_first_and_fallback_uses_one_default_model_per_provider(self):
+        statuses = [
+            ProviderStatus("gemini", "cloud", "available", True, ["gemini-primary", "gemini-alt"]),
+            ProviderStatus("openai", "cloud", "available", True, ["gpt-primary", "gpt-alt"]),
+            ProviderStatus("deepseek", "cloud", "available", True, ["deepseek-primary", "deepseek-alt"]),
+        ]
+        with patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", True):
+            routes = ModelRouter().fallback_routes(
+                ModelRequest(
+                    task_type="chat",
+                    prompt="hello",
+                    preferred_provider="gemini",
+                    preferred_model="gemini-alt",
+                    allow_cloud_fallback=True,
+                ),
+                statuses=statuses,
+            )
+        self.assertEqual(
+            [(route.provider, route.model) for route in routes],
+            [
+                ("gemini", "gemini-alt"),
+                ("openai", "gpt-primary"),
+                ("deepseek", "deepseek-primary"),
+            ],
+        )
+
+    def test_explicit_provider_defaults_to_one_catalog_model(self):
+        statuses = [
+            ProviderStatus(
+                "openai", "cloud", "available", True,
+                ["gpt-primary", "gpt-alternate"],
+            ),
+            ProviderStatus(
+                "deepseek", "cloud", "available", True,
+                ["deepseek-primary"],
+            ),
+        ]
+        routes = ModelRouter().fallback_routes(
+            ModelRequest(
+                task_type="chat",
+                prompt="hello",
+                preferred_provider="openai",
+            ),
+            statuses=statuses,
+        )
+        self.assertEqual(
+            [(route.provider, route.model) for route in routes],
+            [("openai", "gpt-primary")],
+        )
+
+    def test_android_provider_priority_matches_accepted_product_order(self):
+        custom = ProviderStatus(
+            "custom_acme",
+            "cloud",
+            "available",
+            True,
+            ["acme-chat-latest"],
+        )
+        self.assertEqual(
+            ModelRouter._priority({"custom_acme": custom}),
+            ["gemini", "openai", "deepseek", "custom_acme"],
+        )
+
+        statuses = [
+            ProviderStatus("deepseek", "cloud", "available", True, ["deepseek-chat"]),
+            ProviderStatus("openai", "cloud", "available", True, ["gpt-chat"]),
+            ProviderStatus("gemini", "cloud", "available", True, ["gemini-chat-current"]),
+        ]
+        routes = ModelRouter().fallback_routes(
+            ModelRequest(task_type="chat", prompt="hello"),
+            statuses=statuses,
+        )
+        self.assertEqual(len(routes), 1)
+        self.assertEqual(routes[0].provider, "gemini")
+        self.assertEqual(routes[0].model, "gemini-chat-current")
+
+    def test_provider_model_registry_does_not_infer_model_capabilities(self):
+        status = ProviderStatus(
+            "gemini",
+            "cloud",
+            "available",
+            True,
+            ["candidate-chat-model"],
+        )
+
+        payload = status.as_dict()
+
+        self.assertEqual(
+            payload["adapter"]["adapter_id"],
+            "openai_compatible_chat_completions_v1",
+        )
+        self.assertEqual(
+            payload["adapter"]["features"]["chat_completions"],
+            "implemented",
+        )
+        self.assertEqual(
+            payload["adapter"]["features"]["streaming_sse"],
+            "implemented",
+        )
+        self.assertEqual(
+            payload["adapter"]["features"]["tool_call_dispatch"],
+            "not_implemented",
+        )
+        self.assertEqual(
+            payload["adapter"]["capability_scope"],
+            "android_adapter_contract_not_vendor_model_claim",
+        )
+        self.assertEqual(
+            payload["model_catalog"],
+            [{
+                "provider_id": "gemini",
+                "model_id": "candidate-chat-model",
+                "display_name": None,
+                "metadata_source": "provider_models_catalog",
+                "metadata_state": "identifier_only",
+                "model_capabilities": None,
+                "context_window": None,
+                "max_output_tokens": None,
+            }],
+        )
+
+    def test_provider_declared_model_metadata_is_bounded_and_not_adapter_authorization(self):
+        catalog = {
+            "data": [
+                {
+                    "id": "deepseek-flash",
+                    "name": "DeepSeek Flash",
+                    "context_window": 1048576,
+                    "max_output_tokens": 393216,
+                    "input_modalities": ["text", "image"],
+                    "output_modalities": ["text"],
+                    "effort": {
+                        "supported_levels": ["low", "high", "max"],
+                        "default_level": "high",
+                    },
+                    "api_capabilities": {
+                        "anthropic_messages": {
+                            "system_prompt_update": "in-history",
+                            "tool_update": "addition-only",
+                        },
+                    },
+                    "secret": "must-be-ignored",
+                },
+                {"id": "model-with-identifiers-only"},
+            ],
+        }
+        model_ids = provider_registry_module._chat_model_ids(catalog)
+        metadata = provider_registry_module._provider_declared_model_metadata(
+            catalog,
+            model_ids,
+        )
+        status = ProviderStatus(
+            "deepseek",
+            "cloud",
+            "available",
+            True,
+            model_ids,
+            model_metadata=metadata,
+        )
+        payload = status.as_dict()
+        by_id = {
+            item["model_id"]: item
+            for item in payload["model_catalog"]
+        }
+
+        declared = by_id["deepseek-flash"]
+        self.assertEqual(declared["metadata_state"], "provider_declared")
+        self.assertEqual(declared["display_name"], "DeepSeek Flash")
+        self.assertEqual(declared["context_window"], 1048576)
+        self.assertEqual(declared["max_output_tokens"], 393216)
+        self.assertEqual(
+            declared["model_capabilities"]["input_modalities"],
+            ["text", "image"],
+        )
+        self.assertEqual(
+            declared["model_capabilities"]["effort"]["default_level"],
+            "high",
+        )
+        self.assertEqual(
+            declared["model_capabilities"]["api_capabilities"]["anthropic_messages"]["tool_update"],
+            "addition-only",
+        )
+        self.assertEqual(
+            declared["model_capabilities"]["capability_scope"],
+            "provider_declared_model_metadata_not_adapter_authorization",
+        )
+        self.assertEqual(
+            payload["adapter"]["features"]["tool_call_dispatch"],
+            "not_implemented",
+        )
+        self.assertEqual(by_id["model-with-identifiers-only"]["metadata_state"], "identifier_only")
+        self.assertNotIn("secret", json.dumps(payload))
+        self.assertNotIn("must-be-ignored", json.dumps(payload))
+
+    def test_provider_model_registry_preserves_catalog_order_without_duplicates(self):
+        status = ProviderStatus(
+            "custom_acme",
+            "cloud",
+            "available",
+            True,
+            ["model-b", "model-a"],
+        )
+        payload = status.as_dict()
+        self.assertEqual(
+            [item["model_id"] for item in payload["model_catalog"]],
+            ["model-b", "model-a"],
+        )
+        self.assertEqual(payload["adapter"]["protocol"], "openai_compatible_chat_completions")
+
     def test_custom_provider_is_discovered_and_secret_is_not_returned(self):
         configured = configure_dynamic_providers([PROFILE])
         self.assertEqual(

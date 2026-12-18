@@ -28,10 +28,11 @@ permissions:
   contents: read
 
 concurrency:
-  # Keep one complete validation run per immutable commit. New documentation or
-  # source commits must not cancel a build that is already validating another SHA.
-  group: rhm-mobile-ci-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
-  cancel-in-progress: false
+  # A push and pull_request event can target the same feature-branch commit.
+  # Share one group per branch so their memory- and download-heavy ARM64 builds
+  # do not run concurrently and trigger Maven rate limiting.
+  group: rhm-mobile-ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   flutter:
