@@ -302,13 +302,13 @@ extension _ChatScreenConversations on _ChatScreenState {
       return;
     }
     if (text.isEmpty || _busy) return;
-    final streamCancellation = RhmStreamCancellation();
-    _activeStreamCancellation = streamCancellation;
     if (_pendingRequestId != null &&
         (_pendingPrompt != text || _pendingConversationId != _conversationId)) {
       final proceed = await _confirmDiscardPendingTurn('إرسال رسالة مختلفة');
       if (!proceed || !mounted) return;
     }
+    final streamCancellation = RhmStreamCancellation();
+    _activeStreamCancellation = streamCancellation;
 
     _setState(() {
       _busy = true;
