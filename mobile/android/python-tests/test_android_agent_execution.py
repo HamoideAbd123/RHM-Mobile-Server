@@ -284,9 +284,10 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         failures = []
 
         def revoke_grant():
-            started.set()
             try:
                 with self.app.state.core_store.session() as revoke_db:
+                    revoke_db.execute(text("SELECT 1"))
+                    started.set()
                     revoke_db.execute(
                         text(
                             "DELETE FROM agent_project_grants WHERE owner_id=:owner "
