@@ -1,45 +1,101 @@
 # Embedded Android API contract
 
 **Base URL:** `http://127.0.0.1:8765`  
-**Listener:** loopback only. Do not expose this API on Wi-Fi/LAN or the public Internet.  
-**Authentication:** every application route requires the runtime Bearer token except the minimal `GET /health` liveness route. Loopback peer and Host checks still apply to `/health`.
+**Listener:** loopback only. Do not expose this server on Wi-Fi/LAN or a public interface.  
+**Authentication:** all application routes require the process-local Bearer token issued by Kotlin, except the minimal `GET /health` liveness route. Loopback peer and Host validation applies to every route.
 
-## Current main routes
+**Implementation status:** routes marked *proposed* exist only on `feature/notion-spec-completion-2026-12-17`. They are not in `main` or in an installed APK until reviewed, merged and released.
 
-| Capability | Method and path | Notes |
+## System and readiness
+
+| Method | Path | Purpose |
 |---|---|---|
-| Liveness | `GET /health` | Minimal status; still loopback-only. |
-| Runtime readiness | `GET /mobile/health` | Authenticated; used by the Flutter client. |
-| Runtime diagnostics | `GET /api/v1/runtime` | Versions and active SQLite migration revision. |
-| Storage health | `GET /api/v1/storage/health` | Authenticated read-only SQLite health check. |
-| Projects | `GET/POST /projects`, `GET/POST /api/v1/projects` | Core project list/create. |
-| Project context | `GET /projects/{name}/context` | Proposed in [PR #21](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/21); unavailable on current main until merged. |
-| Tasks | `GET/POST /tasks`, `GET/POST /api/v1/tasks` | Core task list/create. |
-| Task updates | `PATCH /tasks/{id}` | Proposed in PR #21 with validation, SQLite persistence and audit event; unavailable on current main until merged. |
-| Memories | `GET/POST /memories`, `GET /memories/search`, `GET/PATCH/DELETE /memories/{id}` | Pinned Core Memory service; deletion requires explicit confirmation. |
-| Conversations | `GET/POST /conversations`, `PATCH/DELETE /conversations/{id}` | Delete requires explicit confirmation. |
-| Message history | `GET /conversations/{id}/messages` | Cursor-paginated history. |
-| Chat | `POST /conversations/{id}/messages`, `POST /conversations/{id}/messages/stream` | Core ChatService, request idempotency, project scope, SSE and persisted completion. |
-| Provider discovery | `GET /providers` | Built-in and validated dynamic custom OpenAI-compatible providers. |
+| GET | `/health` | Minimal loopback liveness response. |
+| GET | `/mobile/health` | Authenticated local readiness check used by Flutter. |
+| GET | `/api/v1/runtime` | Python/FastAPI/Uvicorn runtime details and active Core schema revision. |
+| GET | `/api/v1/storage/health` | Read-only SQLite health check. |
 
-The service exposes versioned `/api/v1` aliases for the core routes where implemented. Request bounds, schemas and authorization are enforced by FastAPI/Pydantic and Core. Keep Flutter DTOs and tests aligned with the running backend rather than assuming that a legacy full-server method exists locally.
+## Core application routes
 
-## Not part of the embedded Android API
+| Capability | Method and path | Status |
+|---|---|---|
+| Projects | `GET/POST /projects`, `GET/POST /api/v1/projects` | Merged baseline: list and create. |
+| Project context | `GET /projects/{project_name}/context` and versioned alias | Proposed: invokes Core's project-context compiler. |
+| Project update | `PATCH /projects/{project_id}` and versioned alias | Proposed: rename, description update/clear and active/archive status. Rename updates existing conversation project scopes. |
+| Tasks | `GET/POST /tasks`, `GET/POST /api/v1/tasks` | Merged baseline: list and create. |
+| Task update | `PATCH /tasks/{task_id}` and versioned alias | Proposed: title, description (including explicit null), status and priority. |
+| Task delete | `DELETE /tasks/{task_id}` and versioned alias | Proposed: JSON body requires `{"confirm": true}`. |
+| Memory | `GET/POST /memories`, `GET /memories/search`, `GET/PATCH/DELETE /memories/{memory_id}` and versioned aliases | Merged baseline; delete requires explicit confirmation. |
+| Conversations | `GET/POST /conversations`, `PATCH/DELETE /conversations/{conversation_id}` and versioned aliases | Merged baseline; delete requires explicit confirmation. |
+| Message history | `GET /conversations/{conversation_id}/messages` and versioned alias | Cursor-paginated chronological history. |
+| Chat | `POST /conversations/{conversation_id}/messages` and versioned alias | Core ChatService; idempotent request ID, immutable project scope and persisted user/assistant messages. |
+| Chat stream | `POST /conversations/{conversation_id}/messages/stream` and versioned alias | Server-sent event deltas and persisted completion. |
+| Provider discovery | `GET /providers`, `GET /api/v1/providers` | Gemini, DeepSeek, OpenAI and configured custom OpenAI-compatible providers. |
+| Activity feed | `GET /activity`, `GET /api/v1/activity` | Proposed: bounded pagination and optional `event_type` / `entity_type` filters; sensitive payload fields are redacted. |
 
-The embedded server does not currently expose Agent execution, Audit browsing, registered Device administration, Notifications, MCP registry/tool management, or Python/Next.js `/server-update/*` operations. Those are full-server capabilities and must remain hidden in embedded Android mode until their required Core services, SQLite-compatible persistence, access controls, client contracts and tests are intentionally ported.
+## Local files — proposed
 
-## Cloud credentials and provider routing
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/files` | Upload file bytes. `Content-Type` must be PDF, plain text, PNG, JPEG or WebP. `X-RHM-File-Name` is a percent-encoded UTF-8 name; optional `X-RHM-Project-Id` associates the file with a project. |
+| GET | `/files` | List files; optional `project_id`, `limit` (1–100), and `offset`. |
+| GET | `/files/{file_id}` | Read file metadata. |
+| GET | `/files/{file_id}/content` | Download file bytes after rechecking the stored SHA-256. |
+| DELETE | `/files/{file_id}` | Delete metadata and blob; JSON body requires `{"confirm": true}`. |
 
-Android is cloud-provider-only; local Ollama/model inference is excluded. Provider credentials are stored through Android secure storage and transferred to the Python process over a private Kotlin MethodChannel. They are not stored in SQLite, ordinary preferences, diagnostics, logs or API responses. Cloud fallback is opt-in; a provider failure or quota/rate limit must not silently trigger another billable provider.
+The file repository uses generated opaque storage keys inside the app-private `rhm_files` directory. Original filenames are metadata only and never filesystem paths. Uploads are limited to 10 MiB per file, a strict allowlist of extensions and media types, file-signature checks and UTF-8 validation. HTML, SVG, scripts and executable types are rejected. The Flutter screen offers text and image previews; PDF opening uses the Android-installed document viewer.
 
-Custom provider URLs undergo validation and DNS checks, but transport-level resolved-IP pinning is a remaining DNS-rebinding security requirement.
+## Agent planning and approvals — proposed, execution disabled
 
-## Android APK updates
+| Method | Path | Purpose |
+|---|---|---|
+| GET/POST | `/agents` | List/create owner-scoped agent profiles. |
+| PATCH | `/agents/{agent_id}/enabled` | Enable/disable a profile. |
+| GET/POST/DELETE | `/agents/{agent_id}/projects/{project_id}/grant` | Read or change the explicit project grant. POST requires `confirm: true`; DELETE requires explicit confirmation. |
+| GET/POST | `/agent-plans` | List/create a bounded multi-agent DAG. Each task has a task ID, assigned profile, description and dependencies. |
+| GET | `/agent-plans/{plan_id}` | Read a saved plan. |
+| GET/POST | `/agent-runs` | List/create a planned (not executed) run. |
+| GET | `/agent-runs/{run_id}` | Read a planned run. |
+| POST | `/agent-runs/{run_id}/cancel` | Cancel a plan only before execution; requires `confirm: true`. |
+| GET/POST | `/agent-approvals` | List/create a human review record. |
+| POST | `/agent-approvals/{approval_id}/decision` | Persist `approved`, `rejected` or `cancelled` decision with `confirm: true`. |
 
-The APK updater is outside the authenticated local API. It queries the fixed public GitHub Releases endpoint, validates the stable release metadata and expected APK/checksum assets, downloads over HTTPS, verifies SHA-256, then delegates installation to Android. It never sends the local RHM Bearer token to GitHub and does not require FastAPI to be running.
+These operations persist profiles, project grants, plans, runs and approval decisions in SQLite and append audit events. They do **not** execute AgentLoop, tools, MCP calls, network actions or file mutations. An `approved` value means only that the user accepted the review record; it is not an execution permit. Tool execution must remain disabled until the runtime rechecks owner/project/profile/grant scope and capability intersection at invocation time, enforces concurrency admission, and records the exact result.
 
-A normal third-party Android app cannot silently replace itself; the user confirms installation in Android's package installer. The repository currently has no published stable release with the expected assets.
+## Project and task rules
 
-## Transport boundary
+- Project IDs and task IDs are UUID strings.
+- Project names are unique. A duplicate project name update returns HTTP 409.
+- Project status is limited to `active` or `archived`.
+- Task status is limited to `open`, `in_progress`, `done` or `cancelled`.
+- Task priority is limited to `low`, `normal`, `high` or `urgent`.
+- An empty PATCH returns HTTP 422. Unknown IDs return HTTP 404.
+- Task and file deletion require explicit confirmation.
+- Project rename preserves existing conversation scope by updating matching `Conversation.project_name` values in the same SQLite transaction.
+- The pinned Core Task model does not have due date, dependency, assignment or recurrence fields. These are not accepted by the Android API.
 
-HTTP is permitted only for same-device loopback traffic. Never change the listener to `0.0.0.0` or allow LAN access as a shortcut. Remote access requires a separately designed HTTPS, device-identity, authorization and replay-protection architecture plus security review.
+## Provider configuration
+
+Provider secrets do not travel through ordinary FastAPI JSON routes. Flutter stores keys in Android secure storage and supplies them to the Python process through a private Kotlin MethodChannel. Python retains keys in memory only. Provider responses, diagnostics and audit payloads must never include keys.
+
+Custom providers implement OpenAI-compatible `GET /models` and `POST /chat/completions`. The custom base URL must use HTTPS, and every DNS answer must be globally routable. The PR #22 candidate pins the selected IP for discovery and chat while preserving the configured hostname for the HTTP `Host` header and TLS SNI; redirects are disabled and HTTPX environment proxies are bypassed with `trust_env=False`. This transport hardening is present on the open branch, not yet in `main`.
+
+Cloud fallback is opt-in. A provider authentication error, rate limit, quota failure or network error must not silently trigger a second billable provider.
+
+## Native full application backup
+
+Backup and restore are native MethodChannel operations, not public FastAPI endpoints:
+- `exportDatabaseBackup`
+- `restoreDatabaseBackup`
+
+The encrypted bundle contains the SQLite database and the content of every local file in the app-private file repository. Python validates the ZIP manifest, database migration revision and integrity, local file set, sizes and SHA-256 hashes before replacing data. Kotlin encrypts the complete bundle using AES-256-GCM and PBKDF2-HMAC-SHA256. Provider keys and process Bearer tokens are excluded. See [Database backup and restore](DATABASE_BACKUP_AND_RESTORE.md).
+
+## Explicitly not provided by the embedded Android API
+
+There are no routes for actual AgentLoop execution, MCP server/tools/resources/prompts, device administration, Notifications, Python/Next.js server updates or cross-device synchronization. Agent plans and approval decisions are stored but no tool is executed. Keep MCP, external write actions, device administration and notifications hidden until their services, schemas, authorization, persistence, confirmation policy and integration tests are implemented.
+
+## Transport and lifecycle boundary
+
+FastAPI binds to `127.0.0.1:8765` and runs while the app is in use. It is not a 24/7 service. Android can kill the process. The app-private SQLite database and local file blobs survive ordinary process restarts but are removed by uninstall/clear-data unless separately backed up.
+
+Remote access needs a separately designed HTTPS and device-authentication architecture. Never relax loopback enforcement to make the app connect over LAN.

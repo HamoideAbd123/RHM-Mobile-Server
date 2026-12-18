@@ -24,6 +24,10 @@ bool isModuleAvailableInRuntime(
     'audio-library',
     'settings',
     'android-runtime',
+    'data-backup',
+    'activity',
+    'agents',
+    'files',
   };
   return embeddedModules.contains(module);
 }

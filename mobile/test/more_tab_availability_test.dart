@@ -53,6 +53,18 @@ void main() {
       isTrue,
     );
     expect(
+      isModuleAvailableInRuntime('data-backup', embeddedAndroidRuntime: embedded),
+      isTrue,
+    );
+    expect(
+      isModuleAvailableInRuntime('activity', embeddedAndroidRuntime: embedded),
+      isTrue,
+    );
+    expect(
+      isModuleAvailableInRuntime('agents', embeddedAndroidRuntime: embedded),
+      isTrue,
+    );
+    expect(
       isModuleAvailableInRuntime('agent', embeddedAndroidRuntime: embedded),
       isFalse,
     );

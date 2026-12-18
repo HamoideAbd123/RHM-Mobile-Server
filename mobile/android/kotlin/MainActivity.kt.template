@@ -54,6 +54,66 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "exportDatabaseBackup" -> {
+                    val raw = call.arguments as? Map<*, *>
+                    val passphrase = raw?.get("passphrase") as? String
+                    if (raw == null || raw.keys != setOf("passphrase") ||
+                        passphrase == null || passphrase.length !in 12..1024) {
+                        result.error(
+                            "invalid_backup_request",
+                            "Backup passphrase must contain at least 12 characters.",
+                            null
+                        )
+                    } else {
+                        val appContext = applicationContext
+                        embeddedPythonExecutor.execute {
+                            try {
+                                val metadata = RhmEmbeddedPythonRuntime
+                                    .exportDatabaseBackup(appContext, passphrase)
+                                mainHandler.post { result.success(metadata) }
+                            } catch (_: Exception) {
+                                mainHandler.post {
+                                    result.error(
+                                        "database_backup_failed",
+                                        "Unable to create an encrypted RHM database backup.",
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                "restoreDatabaseBackup" -> {
+                    val raw = call.arguments as? Map<*, *>
+                    val sourcePath = raw?.get("sourcePath") as? String
+                    val passphrase = raw?.get("passphrase") as? String
+                    if (raw == null || raw.keys != setOf("sourcePath", "passphrase") ||
+                        sourcePath.isNullOrBlank() || sourcePath.length > 4096 ||
+                        passphrase == null || passphrase.length !in 12..1024) {
+                        result.error(
+                            "invalid_backup_request",
+                            "Database backup selection or passphrase is invalid.",
+                            null
+                        )
+                    } else {
+                        val appContext = applicationContext
+                        embeddedPythonExecutor.execute {
+                            try {
+                                val metadata = RhmEmbeddedPythonRuntime
+                                    .restoreDatabaseBackup(appContext, sourcePath, passphrase)
+                                mainHandler.post { result.success(metadata) }
+                            } catch (_: Exception) {
+                                mainHandler.post {
+                                    result.error(
+                                        "database_restore_failed",
+                                        "Unable to restore this backup. Verify the password and file.",
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 "configureDynamicProviders" -> {
                     val raw = call.arguments as? List<*>
                     val profiles = raw?.map { entry ->

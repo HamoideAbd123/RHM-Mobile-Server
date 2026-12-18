@@ -84,6 +84,7 @@ KOTLIN_TEST_SOURCE="${MOBILE_DIR}/android/kotlin-test"
 KOTLIN_TEST_DIR="${ANDROID_APP}/src/test/java/com/rhm/rhm_mobile"
 mkdir -p "${KOTLIN_TEST_DIR}"
 cp "${KOTLIN_TEST_SOURCE}/RhmRuntimeServiceRegistryTest.kt.template" "${KOTLIN_TEST_DIR}/RhmRuntimeServiceRegistryTest.kt"
+cp "${KOTLIN_TEST_SOURCE}/RhmDatabaseBackupCryptoTest.kt.template" "${KOTLIN_TEST_DIR}/RhmDatabaseBackupCryptoTest.kt"
 python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" "${ANDROID_PROJECT}" <<'PY'
 from pathlib import Path
 import os
@@ -316,6 +317,21 @@ gradle.beforeProject { project ->
     project.buildscript.repositories.maven {
         name = "googleMavenBuildscript"
         url = uri("https://dl.google.com/dl/android/maven2/")
+    }
+
+    // file_picker 11.x skips Kotlin compilation on AGP 9 when
+    // android.builtInKotlin=false. Flutter's AGP 9 migration keeps that flag
+    // disabled until every plugin supports built-in Kotlin, so compile this
+    // plugin explicitly and keep its bytecode compatible with Java 17.
+    if (project.name == "file_picker") {
+        project.pluginManager.withPlugin("com.android.library") {
+            project.pluginManager.apply("org.jetbrains.kotlin.android")
+            project.tasks.configureEach { task ->
+                if (task.name.startsWith("compile") && task.name.endsWith("Kotlin")) {
+                    task.kotlinOptions.jvmTarget = "17"
+                }
+            }
+        }
     }
 }
 """ % (mirror_url, mirror_url, mirror_url),

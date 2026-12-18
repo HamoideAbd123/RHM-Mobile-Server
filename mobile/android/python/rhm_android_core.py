@@ -33,7 +33,10 @@ from rhm.core.provider_registry import (
 )
 from rhm.core.projects import create_project, list_projects
 from rhm.core.tasks import create_task, list_tasks
+from rhm.models.audit import Event
 from rhm.models.conversation import Conversation, ConversationMessage
+from rhm.models.audit import Event
+from rhm.models.project import Project
 from rhm.models.task import Task
 from rhm.core.memory import (
     add_memory as core_add_memory,
@@ -73,6 +76,8 @@ class AndroidCoreStore:
             "0003_android_conversation_merge.py",
             "0004_conversation_idempotency.py",
             "0005_conversation_project_scope.py",
+            "0006_android_agent_foundation.py",
+            "0007_android_local_files.py",
         )
         env_file = migration_dir / "env.py"
         if not version_file.is_file() or not env_file.is_file() or any(
@@ -84,7 +89,7 @@ class AndroidCoreStore:
         config = Config()
         config.set_main_option("script_location", str(migration_dir))
         config.set_main_option("sqlalchemy.url", self.database_url.replace("%", "%%"))
-        command.upgrade(config, "0005_conversation_project_scope")
+        command.upgrade(config, "0007_android_local_files")
 
         engine = create_engine(
             self.database_url,
@@ -206,6 +211,170 @@ class AndroidCoreStore:
                 }
                 for item in list_tasks(db, project_name=project_name, limit=limit)
             ]
+
+    def list_activity_events(
+        self,
+        *,
+        event_type: str | None = None,
+        entity_type: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[dict]:
+        """Return bounded, redacted local activity events for the current app owner."""
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError("Activity pagination is invalid")
+        if event_type is not None and not 1 <= len(event_type) <= 64:
+            raise ValueError("Activity event type is invalid")
+        if entity_type is not None and not 1 <= len(entity_type) <= 64:
+            raise ValueError("Activity entity type is invalid")
+
+        with self.session() as db:
+            statement = select(Event)
+            if event_type:
+                statement = statement.where(Event.event_type == event_type)
+            if entity_type:
+                statement = statement.where(Event.entity_type == entity_type)
+            events = list(
+                db.scalars(
+                    statement
+                    .order_by(desc(Event.created_at), desc(Event.id))
+                    .offset(offset)
+                    .limit(limit)
+                )
+            )
+            result = []
+            for item in events:
+                payload = item.payload if isinstance(item.payload, dict) else {}
+                safe_payload = {}
+                changed_fields = payload.get("changed_fields")
+                if (
+                    isinstance(changed_fields, list)
+                    and len(changed_fields) <= 16
+                    and all(
+                        isinstance(field, str)
+                        and field in {
+                            "name", "description", "status", "priority", "title"
+                        }
+                        for field in changed_fields
+                    )
+                ):
+                    safe_payload["changed_fields"] = sorted(set(changed_fields))
+                scope_count = payload.get("conversation_scopes_updated")
+                if (
+                    isinstance(scope_count, int)
+                    and not isinstance(scope_count, bool)
+                    and 0 <= scope_count <= 1000000
+                ):
+                    safe_payload["conversation_scopes_updated"] = scope_count
+
+                result.append({
+                    "id": str(item.id),
+                    "event_type": item.event_type,
+                    "actor": item.actor,
+                    "action": item.action,
+                    "entity_type": item.entity_type,
+                    "entity_id": str(item.entity_id) if item.entity_id else None,
+                    "created_at": item.created_at.isoformat(),
+                    "payload": safe_payload,
+                })
+            return result
+
+    def update_project(self, project_id: uuid.UUID, changes: dict) -> dict | None:
+        """Update existing Core project fields with validation and audit history."""
+        allowed_fields = {"name", "description", "status"}
+        if not isinstance(changes, dict) or not changes or set(changes) - allowed_fields:
+            raise ValueError("Project update fields are invalid")
+
+        with self.session() as db:
+            item = db.get(Project, project_id)
+            if item is None:
+                return None
+            previous_name = item.name
+
+            if "name" in changes:
+                name = changes["name"]
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError("Project name is invalid")
+                normalized_name = name.strip()
+                existing = db.scalar(
+                    select(Project).where(
+                        Project.name == normalized_name,
+                        Project.id != project_id,
+                    )
+                )
+                if existing is not None:
+                    raise ValueError("Project name already exists")
+                item.name = normalized_name
+
+            if "description" in changes:
+                description = changes["description"]
+                if description is not None and not isinstance(description, str):
+                    raise ValueError("Project description is invalid")
+                item.description = description.strip() if description else None
+
+            if "status" in changes:
+                status = changes["status"]
+                if status not in {"active", "archived"}:
+                    raise ValueError("Project status is invalid")
+                item.status = status
+
+            renamed_conversation_count = 0
+            if item.name != previous_name:
+                conversations = list(
+                    db.scalars(
+                        select(Conversation).where(
+                            Conversation.project_name == previous_name
+                        )
+                    )
+                )
+                for conversation in conversations:
+                    conversation.project_name = item.name
+                renamed_conversation_count = len(conversations)
+
+            record_event(
+                db,
+                event_type="project",
+                actor="user",
+                action="project.updated",
+                entity_type="project",
+                entity_id=item.id,
+                payload={
+                    "changed_fields": sorted(changes),
+                    "conversation_scopes_updated": renamed_conversation_count,
+                },
+            )
+            db.commit()
+            db.refresh(item)
+            return {
+                "id": str(item.id),
+                "name": item.name,
+                "description": item.description,
+                "status": item.status,
+                "created_at": item.created_at.isoformat(),
+                "updated_at": item.updated_at.isoformat(),
+            }
+
+    def delete_task(self, task_id: uuid.UUID) -> bool:
+        """Delete one task after the API has enforced explicit confirmation."""
+        with self.session() as db:
+            item = db.get(Task, task_id)
+            if item is None:
+                return False
+            record_event(
+                db,
+                event_type="task",
+                actor="user",
+                action="task.deleted",
+                entity_type="task",
+                entity_id=item.id,
+                payload={
+                    "title": item.title,
+                    "project_id": str(item.project_id) if item.project_id else None,
+                },
+            )
+            db.delete(item)
+            db.commit()
+            return True
 
     def update_task(self, task_id: uuid.UUID, changes: dict) -> dict | None:
         """Apply a validated, audited task update in the Android SQLite store."""
