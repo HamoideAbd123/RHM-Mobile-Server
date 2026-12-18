@@ -130,6 +130,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String _status = 'اتصل بخادم RHM المحلي للبدء.';
   String? _error;
   bool _busy = false;
+  RhmStreamCancellation? _activeStreamCancellation;
   bool _offlineRecognition = false;
   bool _voiceReplyPending = false;
   String _voiceSpeechBuffer = '';
@@ -211,6 +212,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _composerDraftTimer?.cancel();
     _composerDraftTimer = null;
     unawaited(_persistComposerDraft(_prompt.text));
+    _activeStreamCancellation?.cancel();
+    _activeStreamCancellation = null;
     _api?.close();
     _prompt.dispose();
     _conversationSearch.dispose();
@@ -518,6 +521,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 onTextChanged: _scheduleComposerDraftSave,
                 directionFor: _directionFor,
                 onSend: _sendMessage,
+                onStop: _stopGeneration,
               ),
             ],
           ),
