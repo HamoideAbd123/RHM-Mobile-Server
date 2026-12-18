@@ -1001,7 +1001,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
                           padding: const EdgeInsets.all(12),
                           children: [
                             const Text(
-                              'ملفات الوكلاء وصلاحيات المشاريع. التنفيذ الخارجي معطّل في هذه النسخة.',
+                              'ملفات الوكلاء وصلاحيات المشاريع. التشغيل المتاح يقرأ سياق مشروع واحد فقط بعد تأكيدك، بلا كتابة أو MCP أو أدوات خارجية.',
                               style: TextStyle(height: 1.5),
                             ),
                             const SizedBox(height: 10),
