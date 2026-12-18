@@ -119,6 +119,7 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         self.assertIn("project.context", prompt)
         self.assertIn("No more tools are available", prompt)
         self.assertEqual(generate.call_args.kwargs["allow_cloud_fallback"], False)
+        self.assertEqual(generate.call_args.kwargs["timeout_seconds"], 120)
 
     def test_confirmation_is_required_and_does_not_change_planned_run(self):
         _project_id, _agent_id, run_id = self._create_run()
