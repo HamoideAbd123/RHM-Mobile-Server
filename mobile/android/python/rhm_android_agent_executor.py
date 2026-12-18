@@ -226,12 +226,22 @@ class AndroidReadOnlyAgentExecutor:
         # Only the pinned Core ToolRegistry/Tool Gateway can execute the tool.
         with self._core_store.session() as db:
             self._ensure_still_running(context["run_id"], context["owner_id"])
+            # Revalidate owner/profile/project/grant in the very same SQLite
+            # session used for the Tool Gateway dispatch. This closes the gap
+            # between consuming the one-use authorization and invoking the tool.
+            dispatch_context = self._control_plane.revalidate_running_tool_in_session(
+                db,
+                context["run_id"],
+                tool_name=spec.name,
+                arguments=arguments,
+                owner_id=context["owner_id"],
+            )
             try:
                 response = self._registry.execute(
                     db,
                     spec.name,
                     arguments,
-                    project_name=authorized["project_name"],
+                    project_name=dispatch_context["project_name"],
                 )
             except Exception:
                 # Tool Gateway policy/failure events are flushed in this session.
