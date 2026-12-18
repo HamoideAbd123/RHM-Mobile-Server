@@ -340,6 +340,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
     );
   }
 
+  Widget _buildSidebar() {
     final available = <RhmProviderInfo>[];
     final seenProviders = <String>{};
     for (final provider in _providers) {
