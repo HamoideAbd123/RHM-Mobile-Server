@@ -25,7 +25,7 @@ This matrix records implementation evidence rather than approval intent. CI comp
 | FastAPI local service | Embedded FastAPI/Uvicorn bound to 127.0.0.1:8765 with process-local bearer token | Merged baseline | End-to-end phone test, host/peer rejection, lifecycle |
 | SQLite | App-private SQLite and migrations; Agent v1 migrations 0008/0009 are merged with PR #26 | Merged baseline | Upgrade, interrupted migration, backup/restore on phone |
 | Conversations / Chat / SSE | ChatService, history, idempotency, project scope and SSE adapter | Merged baseline | Real providers, network interruption, retry and Stop PR #32 exact-head CI/device acceptance |
-| Chat Stop / provider cancellation | PR #32 propagates a cancellation token through Flutter, FastAPI, Core and streaming adapters; removes partial assistant output and prevents late commit | Candidate / not merged | Exact-head CI #1034, security review, actual Android/provider interruption latency |
+| Chat Stop / provider cancellation | PR #32 propagates a cancellation token through Flutter, FastAPI, Core and streaming adapters; removes partial assistant output and prevents late commit | Candidate / CI passed | Exact-head CI #1034 passed all stages; code/security review and actual Android/provider interruption latency/device acceptance remain |
 | Memory | Local Memory CRUD/search integrated through pinned Core | Merged baseline | Provenance, edit/delete and cross-project isolation on device |
 | Projects / Tasks | CRUD, project context, audited task updates; rename/archive/restore and delete | Merged baseline | Physical acceptance, historical conversation scope and audit behavior |
 | Provider onboarding / credential bridge | Built-in and custom provider management with Android secure storage boundary | Merged baseline | Live key-add/test/delete/rotate flows and secret redaction |
@@ -62,8 +62,8 @@ The merged Android Agent v1 is a narrow vertical slice:
 ## CI evidence and open gates
 
 - Main baseline CI #995 passed on earlier main commit `2a2d80f`; Agent PR #26 full CI #1000 passed on earlier candidate `d381782`. Exact final Agent head had newer regression test; run #1011 was still pending at last observation.
-- Chat Stop PR #32 exact head `77058ed`: CI #1034. Python/FastAPI/SQLite, ARM64 wheel, Flutter tests and Flutter analysis passed; Kotlin/APK remained pending at last observation.
-- Voice PR #34 exact head `67cba03`: CI #1039 was in progress at last observation. It depends on PR #32.
+- Chat Stop PR #32 exact head `77058ed`: CI #1034 completed successfully, including Python/FastAPI/SQLite, ARM64 wheel, Flutter tests/analyze, Kotlin, Debug APK build, package identity and artifact upload.
+- Voice PR #34 exact head `67cba03`: CI #1039 passed Python/FastAPI/SQLite, ARM64 wheel, Flutter tests/analyze; Kotlin in progress at last observation. It depends on PR #32.
 - Updater PR #29 exact head `5555874`: CI #1042 was running after removal of a duplicate typed_data import. Prior #1036 passed Flutter tests but failed analyze due to that duplicate import.
 - Debug APK package is `com.rhm.rhm_mobile.debug`; production package is `com.rhm.rhm_mobile`. Do not install Debug as an update to Production.
 - PR #29's signed manifest is a proposal until merged, built with protected production credentials and verified on device.
