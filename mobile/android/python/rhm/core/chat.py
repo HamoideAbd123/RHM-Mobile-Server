@@ -348,7 +348,7 @@ class ChatService:
 
             for index, route in enumerate(routes):
                 try:
-                    provider = build_provider(route.provider)
+                    provider = build_provider(route.provider, timeout_seconds=timeout_seconds)
                     stream_method = getattr(provider, "stream_chat", None)
                     if callable(stream_method):
                         chunks = stream_method(messages, route.model)
@@ -568,6 +568,7 @@ class ChatService:
         preferred_model: str | None = None,
         allow_cloud_fallback: bool = False,
         history: list[ChatMessage] | None = None,
+        timeout_seconds: int | None = None,
     ) -> LLMResponse:
         if not prompt.strip():
             raise ValueError("Prompt cannot be empty")
