@@ -3,7 +3,6 @@ import httpx
 import socket
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -478,43 +477,50 @@ class DynamicProviderRegistryTests(unittest.TestCase):
         self.assertTrue(closed.is_set())
         self.assertEqual(result, ["cancelled"])
 
-    def test_stream_cancellation_interrupts_a_real_blocked_httpx_socket(self):
-        started = threading.Event()
-        client_closed = threading.Event()
+    def test_stream_cancellation_interrupts_a_real_blocked_socket_read(self):
+        client_socket, provider_socket = socket.socketpair()
+        read_started = threading.Event()
+        peer_closed = threading.Event()
 
-        class BlockingHandler(BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
+        class BlockingSocketByteStream(httpx.SyncByteStream):
+            def __iter__(self):
+                first_chunk = client_socket.recv(4096)
+                if first_chunk:
+                    yield first_chunk
+                # The initial SSE fragment has no newline. HTTPX iter_lines()
+                # now asks for another chunk and blocks in this real socket read.
+                read_started.set()
+                while True:
+                    chunk = client_socket.recv(4096)
+                    if not chunk:
+                        peer_closed.set()
+                        break
+                    yield chunk
 
-            def do_POST(self):
-                self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self.send_header("Cache-Control", "no-cache")
-                self.end_headers()
-                # Deliberately omit the newline: iter_lines() must wait inside
-                # the actual socket read until cancellation shuts it down.
-                self.wfile.write(b"data: ")
-                self.wfile.flush()
-                started.set()
+            def close(self):
                 try:
-                    if not self.rfile.read(1):
-                        client_closed.set()
+                    client_socket.close()
                 except OSError:
-                    client_closed.set()
+                    pass
 
-            def log_message(self, *args):
-                pass
+        class NetworkStream:
+            def get_extra_info(self, name):
+                return client_socket if name == "socket" else None
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), BlockingHandler)
-        server.daemon_threads = True
-        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
-        server_thread.start()
-
+        response = httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=BlockingSocketByteStream(),
+            extensions={"network_stream": NetworkStream()},
+        )
+        client = httpx.Client(
+            transport=httpx.MockTransport(lambda request: response)
+        )
         cancellation = StreamCancellation()
         provider = OpenAICompatibleProvider(
             "custom_acme",
             "test-cancel-secret",
-            f"http://127.0.0.1:{server.server_port}/v1",
+            "https://provider.example/v1",
             timeout_seconds=10,
         )
         result = []
@@ -533,29 +539,30 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             except Exception as error:
                 result.append(type(error).__name__)
 
+        # Send an incomplete SSE line so HTTPX must wait for the next socket
+        # read. The test uses a real socketpair, not a timing-only fake stream.
+        provider_socket.sendall(b"data: ")
         worker = threading.Thread(target=consume, daemon=True)
         try:
-            worker.start()
-            self.assertTrue(
-                started.wait(timeout=5),
-                f"HTTP request did not reach local server; provider_result={result!r}; "
-                f"worker_alive={worker.is_alive()}; server_alive={server_thread.is_alive()}",
-            )
-            cancellation.cancel()
-            worker.join(timeout=3)
+            with patch("rhm.core.providers.httpx.Client", return_value=client):
+                worker.start()
+                self.assertTrue(
+                    read_started.wait(timeout=2),
+                    f"HTTPX did not enter the blocked socket read; result={result!r}",
+                )
+                cancellation.cancel()
+                worker.join(timeout=3)
 
             self.assertFalse(
                 worker.is_alive(),
-                "cancellation did not interrupt the real blocked HTTPX socket read",
+                "cancellation did not interrupt the blocked socket read",
             )
             self.assertEqual(result, ["cancelled"])
-            self.assertTrue(client_closed.wait(timeout=2))
+            self.assertTrue(peer_closed.wait(timeout=2))
         finally:
             cancellation.cancel()
-            server.shutdown()
-            server.server_close()
-            server_thread.join(timeout=2)
-
+            client.close()
+            provider_socket.close()
 
     def test_stream_cancellation_before_provider_start_does_not_open_http_client(self):
         cancellation = StreamCancellation()
