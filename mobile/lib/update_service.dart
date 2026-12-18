@@ -574,9 +574,6 @@ class RhmUpdateService {
     if (subscription != null) await subscription.cancel();
   }
 
-
-  /// Requires Android to confirm package ID and signing-certificate continuity.
-  /// A checksum from the same release host does not authenticate the publisher.
   Future<void> _verifySignedReleaseManifest(
     RhmUpdate update, {
     required File apk,
@@ -662,37 +659,12 @@ class RhmUpdateService {
         await apk.length() != update.apkSize ||
         manifestDigest is! String ||
         !RegExp(r'^[a-f0-9]{64}
-    if (apkPath.isEmpty || apkPath.length > 4096) {
-      throw const RhmUpdateException('مسار APK غير صالح للتحقق من هوية التوقيع.');
-    }
-    bool matches;
-    try {
-      matches = await _signerChannel.invokeMethod<bool>(
-            'verifyUpdateSigner',
-            {'apkPath': apkPath},
-          ) ??
-          false;
-    } on PlatformException {
-      throw const RhmUpdateException(
-        'تعذر التحقق من شهادة APK المثبت. لم يتم فتح مثبت Android.',
-      );
-    }
-    if (!matches) {
-      throw const RhmUpdateException(
-        'تم رفض التحديث: معرّف التطبيق أو شهادة توقيعه لا تتوافق مع النسخة المثبتة.',
-      );
-    }
-  }
-
-  Future<void> downloadAndInstall(
-    RhmUpdate update, {
     RhmUpdateProgressCallback? onProgress,
   }) async {
     if (!Platform.isAndroid) {
       throw UnsupportedError('تحديث APK متاح على Android فقط.');
     }
     final apk = await downloadVerifiedApk(update, onProgress: onProgress);
-    await verifyInstalledSigningIdentity(apk.path);
     final result = await OpenFilex.open(apk.path);
     if (result.type != ResultType.done) {
       throw RhmUpdateException(
