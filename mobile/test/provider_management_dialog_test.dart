@@ -9,39 +9,6 @@ List<RhmProviderInfo> _providers() => const [
       RhmProviderInfo('deepseek', 'available', true, ['deepseek-flash']),
     ];
 
-Future<String?> _openDialog(
-  WidgetTester tester, {
-  List<RhmProviderInfo>? providers,
-  List<Map<String, String>> custom = const [],
-}) async {
-  Future<String?>? result;
-  await tester.pumpWidget(
-    MaterialApp(
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: ElevatedButton(
-              onPressed: () {
-                result = showDialog<String>(
-                  context: context,
-                  builder: (_) => RhmProviderManagementDialog(
-                    builtInProviders: providers ?? _providers(),
-                    customProviders: custom,
-                  ),
-                );
-              },
-              child: const Text('Open provider management'),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-  await tester.tap(find.text('Open provider management'));
-  await tester.pumpAndSettle();
-  return Future<String?>.value(null);
-}
-
 void main() {
   testWidgets('shows built-in provider state without displaying secrets', (tester) async {
     Future<String?>? result;
