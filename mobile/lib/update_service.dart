@@ -88,6 +88,7 @@ class RhmUpdateService {
   final Directory? _downloadDirectory;
   StreamSubscription<List<int>>? _activeDownloadSubscription;
   Completer<void>? _activeDownloadCompleter;
+  Completer<void>? _activeDownloadCancellation;
   bool _cancelRequested = false;
   bool _closed = false;
 
@@ -307,22 +308,55 @@ class RhmUpdateService {
     }
   }
 
+  Future<T> _awaitWithCancellation<T>(
+    Future<T> operation,
+    Future<void>? cancellation,
+  ) {
+    if (cancellation == null) return operation;
+    return Future.any<T>([
+      operation,
+      cancellation.then<T>((_) {
+        throw const RhmUpdateCancelledException();
+      }),
+    ]);
+  }
+
   Future<http.Response> _send(
     http.Request request, {
     required Duration timeout,
     int? maxBodyBytes,
+    Future<void>? cancellation,
   }) async {
     try {
-      final streamed = await _http.send(request).timeout(timeout);
+      http.BaseRequest outgoingRequest = request;
+      if (cancellation != null) {
+        outgoingRequest = http.AbortableRequest(
+          request.method,
+          request.url,
+          abortTrigger: cancellation,
+        )
+          ..followRedirects = request.followRedirects
+          ..maxRedirects = request.maxRedirects
+          ..persistentConnection = request.persistentConnection
+          ..headers.addAll(request.headers)
+          ..bodyBytes = request.bodyBytes;
+      }
+
+      final streamed = await _awaitWithCancellation(
+        _http.send(outgoingRequest).timeout(timeout),
+        cancellation,
+      );
       final builder = BytesBuilder(copy: false);
       var received = 0;
-      await for (final chunk in streamed.stream.timeout(timeout)) {
-        received += chunk.length;
-        if (maxBodyBytes != null && received > maxBodyBytes) {
-          throw const RhmUpdateException('تجاوز ملف بيانات التحديث الحجم المسموح.');
+      await _awaitWithCancellation(() async {
+        await for (final chunk in streamed.stream.timeout(timeout)) {
+          received += chunk.length;
+          if (maxBodyBytes != null && received > maxBodyBytes) {
+            throw const RhmUpdateException('تجاوز ملف بيانات التحديث الحجم المسموح.');
+          }
+          builder.add(chunk);
         }
-        builder.add(chunk);
-      }
+      }(), cancellation);
       return http.Response.bytes(
         builder.takeBytes(),
         streamed.statusCode,
@@ -332,6 +366,10 @@ class RhmUpdateService {
         persistentConnection: streamed.persistentConnection,
         reasonPhrase: streamed.reasonPhrase,
       );
+    } on RhmUpdateCancelledException {
+      rethrow;
+    } on http.RequestAbortedException {
+      throw const RhmUpdateCancelledException();
     } on TimeoutException {
       throw const RhmUpdateException('انتهت مهلة الاتصال بخدمة تحديث RHM.');
     } on RhmUpdateException {
@@ -343,7 +381,10 @@ class RhmUpdateService {
     }
   }
 
-  Future<String> _fetchExpectedChecksum(RhmUpdate update) async {
+  Future<String> _fetchExpectedChecksum(
+    RhmUpdate update, {
+    Future<void>? cancellation,
+  }) async {
     final request = http.Request('GET', update.checksumDownloadUri)
       ..followRedirects = true
       ..maxRedirects = 5
@@ -353,6 +394,7 @@ class RhmUpdateService {
       request,
       timeout: const Duration(seconds: 30),
       maxBodyBytes: maxChecksumBytes,
+      cancellation: cancellation,
     );
     final finalUri = response.request?.url ?? update.checksumDownloadUri;
     if (!_isTrustedAssetResponse(finalUri) ||
@@ -386,8 +428,14 @@ class RhmUpdateService {
   }) async {
     if (_closed) throw const RhmUpdateException('خدمة التحديث مغلقة.');
     _cancelRequested = false;
-    final expectedDigest = await _fetchExpectedChecksum(update);
-    if (_cancelRequested) throw const RhmUpdateCancelledException();
+    final cancellation = Completer<void>();
+    _activeDownloadCancellation = cancellation;
+    try {
+      final expectedDigest = await _fetchExpectedChecksum(
+        update,
+        cancellation: cancellation.future,
+      );
+      if (_cancelRequested) throw const RhmUpdateCancelledException();
     final directory = _downloadDirectory ?? await getTemporaryDirectory();
     if (!await directory.exists()) {
       await directory.create(recursive: true);
@@ -413,7 +461,24 @@ class RhmUpdateService {
 
       http.StreamedResponse response;
       try {
-        response = await _http.send(request).timeout(const Duration(minutes: 5));
+        final abortableRequest = http.AbortableRequest(
+          request.method,
+          request.url,
+          abortTrigger: cancellation.future,
+        )
+          ..followRedirects = request.followRedirects
+          ..maxRedirects = request.maxRedirects
+          ..persistentConnection = request.persistentConnection
+          ..headers.addAll(request.headers)
+          ..bodyBytes = request.bodyBytes;
+        response = await _awaitWithCancellation(
+          _http.send(abortableRequest).timeout(const Duration(minutes: 5)),
+          cancellation.future,
+        );
+      } on RhmUpdateCancelledException {
+        rethrow;
+      } on http.RequestAbortedException {
+        throw const RhmUpdateCancelledException();
       } on TimeoutException {
         throw const RhmUpdateException('انتهت مهلة تنزيل تحديث RHM. يمكنك إعادة المحاولة واستكمال التنزيل.');
       } on http.ClientException {
@@ -498,6 +563,7 @@ class RhmUpdateService {
         update,
         apk: verifiedApk,
         expectedDigest: expectedDigest,
+        cancellation: cancellation.future,
       );
       if (_cancelRequested) {
         throw const RhmUpdateCancelledException();
@@ -506,6 +572,11 @@ class RhmUpdateService {
     } catch (_) {
       if (await verifiedApk.exists()) await verifiedApk.delete();
       rethrow;
+    }
+    } finally {
+      if (identical(_activeDownloadCancellation, cancellation)) {
+        _activeDownloadCancellation = null;
+      }
     }
   }
 
@@ -569,6 +640,10 @@ class RhmUpdateService {
 
   Future<void> cancelDownload() async {
     _cancelRequested = true;
+    final cancellation = _activeDownloadCancellation;
+    if (cancellation != null && !cancellation.isCompleted) {
+      cancellation.complete();
+    }
     final subscription = _activeDownloadSubscription;
     final completer = _activeDownloadCompleter;
     if (completer != null && !completer.isCompleted) {
@@ -583,6 +658,7 @@ class RhmUpdateService {
     RhmUpdate update, {
     required File apk,
     required String expectedDigest,
+    Future<void>? cancellation,
   }) async {
     final manifestRequest = http.Request('GET', update.manifestDownloadUri)
       ..followRedirects = true
@@ -599,11 +675,13 @@ class RhmUpdateService {
       manifestRequest,
       timeout: const Duration(seconds: 30),
       maxBodyBytes: maxManifestBytes,
+      cancellation: cancellation,
     );
     final signatureResponse = await _send(
       signatureRequest,
       timeout: const Duration(seconds: 30),
       maxBodyBytes: maxManifestSignatureBytes,
+      cancellation: cancellation,
     );
     final manifestFinalUri =
         manifestResponse.request?.url ?? update.manifestDownloadUri;
