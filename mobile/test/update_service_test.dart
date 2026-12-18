@@ -510,7 +510,7 @@ void main() {
 
     test('cancels safely while the signed manifest is being fetched', () async {
       final bytes = _apkBytes();
-      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
       final update = RhmUpdateService.parseRelease(
         _releaseForApk(bytes, checksumText),
         currentVersion: '0.1.5',
