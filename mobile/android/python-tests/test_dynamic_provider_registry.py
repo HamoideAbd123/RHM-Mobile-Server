@@ -79,7 +79,7 @@ class DynamicProviderRegistryTests(unittest.TestCase):
         ) as client_factory:
             status = discover_openai_compatible("custom_acme")
 
-        client_factory.assert_called_once_with(timeout=2.0, follow_redirects=False)
+        client_factory.assert_called_once_with(timeout=2.0, follow_redirects=False, trust_env=False)
         request_args, request_kwargs = client.get.call_args
         self.assertEqual(request_args[0], "https://8.8.8.8/v1/models")
         self.assertEqual(request_kwargs["headers"]["Host"], "api.acme.example")
@@ -200,7 +200,7 @@ class DynamicProviderRegistryTests(unittest.TestCase):
         self.assertEqual(first.models, ["acme-chat-latest"])
         self.assertEqual(second.models, ["acme-chat-latest"])
         self.assertEqual(client.get.call_count, 1)
-        client_factory.assert_called_once_with(timeout=2.0, follow_redirects=False)
+        client_factory.assert_called_once_with(timeout=2.0, follow_redirects=False, trust_env=False)
 
     def test_dynamic_registry_replaces_profiles_and_clears_credentials(self):
         configure_dynamic_providers([PROFILE])
