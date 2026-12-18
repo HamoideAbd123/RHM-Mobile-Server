@@ -148,6 +148,7 @@ class RhmUpdateService {
       'github-releases.githubusercontent.com',
     };
     return uri.scheme == 'https' &&
+        uri.port == 443 &&
         allowedHosts.contains(uri.host) &&
         uri.userInfo.isEmpty;
   }
