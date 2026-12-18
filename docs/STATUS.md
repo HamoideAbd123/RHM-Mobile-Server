@@ -25,9 +25,9 @@ Main uses Flutter, Kotlin, Chaquopy CPython in-process, FastAPI on `127.0.0.1:87
 
 - Main CI #995 passed on the earlier baseline commit `2a2d80f`; it validates Python/FastAPI/SQLite, Flutter tests/analyze, Kotlin, ARM64 Debug packaging, package identity and artifact upload for that baseline.
 - Agent PR #26's full CI #1000 passed on earlier candidate head `d381782`. PR #26 is now merged. The final PR head included a later SQLite grant-revocation regression test; run #1011 was still running at its last observed status. Do not extrapolate older CI to a different SHA.
-- Chat Stop PR #32: [CI #1034](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50363821312), head `77058ed`. At last observation Python/FastAPI/SQLite, ARM64 Python wheel, Flutter tests and Flutter analysis passed; Kotlin tests were in progress and APK/package identity/artifact steps had not completed.
-- Signed updater PR #29: [CI #1042](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50365449446), head `5555874`, running after fixing a duplicate direct `dart:typed_data` import. Prior run #1036 failed only Flutter analysis due to the duplicated import; all Flutter tests had passed.
-- Push-to-talk PR #34: [CI #1039](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50364990638), head `67cba03`, running. It depends on PR #32 and must be retargeted to main after the parent is accepted.
+- Chat Stop PR #32: [CI #1034](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50363821312), exact head `77058ed`: **passed all stages** including Python/FastAPI/SQLite, ARM64 wheel, Flutter unit/widget tests, Flutter analysis, Kotlin, Debug APK build, Debug package identity and artifact upload. Android device acceptance and code/security review remain open.
+- Signed updater PR #29: [CI #1042](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50365449446), exact head `5555874`, is still running at the ARM64 `pydantic-core` wheel step; subsequent Flutter/Kotlin/APK stages are pending. Prior #1036 passed Flutter tests but failed analysis due to a duplicate direct `dart:typed_data` import, removed in this head.
+- Push-to-talk PR #34: [CI #1039](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50364990638), exact head `67cba03`, passed Python/FastAPI/SQLite, ARM64 wheel, Flutter tests and Flutter analysis; Kotlin tests are in progress and APK/package identity remains pending. It depends on PR #32 and must be retargeted to main after the parent is accepted.
 
 The uploaded CI artifacts are Debug APKs with package ID `com.rhm.rhm_mobile.debug`, not production updates.
 
@@ -47,7 +47,7 @@ It is not general AgentLoop, model-selected tools, MCP, shell, writes, multi-ste
 
 PR #32 is a focused rebase of the cancellable Chat Stop implementation onto current main after Agent v1 merged. It adds a Stop button, closes the Flutter HTTP response subscription, propagates a thread-safe cancellation token through FastAPI and Core to OpenAI-compatible/Ollama streaming adapters, interrupts an active HTTPX response read, stops queued TTS, removes uncommitted partial assistant content, restores the prompt and prevents late provider completion from persisting a stopped turn.
 
-Cancellation during DNS/connect/request establishment is still bounded by HTTPX connection/write timeouts rather than guaranteed instantaneous. Exact-head CI #1034 and security review remain open.
+Cancellation during DNS/connect/request establishment is still bounded by HTTPX connection/write timeouts rather than guaranteed instantaneous. Exact-head CI #1034 passed; code/security review and physical Android/provider interruption-latency acceptance remain open.
 
 ## Voice — dependent candidate PR #34
 
