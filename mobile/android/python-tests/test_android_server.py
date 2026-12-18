@@ -19,6 +19,7 @@ from rhm_android_server import (
     recover_interrupted_application_restore,
     _write_application_restore_journal,
     _preflight_application_backup_entries,
+    _inspect_database_snapshot,
 )
 
 TOKEN = "rhm-test-token-" + ("x" * 48)
@@ -966,6 +967,25 @@ class AndroidServerTests(unittest.TestCase):
         )
         self.assertEqual(file_metadata["name"], "notes.md")
         self.assertEqual(file_path.read_bytes(), b"Original local file content.")
+
+    def test_schema_0009_backup_requires_one_use_agent_action_authorizations(self):
+        import sqlite3
+
+        database_path = self.app.state.core_store.database_path
+        snapshot_path = Path(self.temp_dir.name) / "missing-agent-authorizations.sqlite"
+        export_database_snapshot(database_path, snapshot_path)
+
+        # Keep the 0009 Alembic revision but remove a mandatory 0009 table.
+        # The backup validator must reject this internally inconsistent snapshot.
+        connection = sqlite3.connect(snapshot_path)
+        try:
+            connection.execute("DROP TABLE agent_action_authorizations")
+            connection.commit()
+        finally:
+            connection.close()
+
+        with self.assertRaisesRegex(ValueError, "missing required RHM tables"):
+            _inspect_database_snapshot(snapshot_path)
 
     def test_application_backup_preflight_rejects_zip_bombs_and_compression(self):
         import zipfile
