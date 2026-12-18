@@ -272,7 +272,11 @@ class RhmUpdateService {
       ..headers['accept'] = 'application/vnd.github+json'
       ..headers['x-github-api-version'] = '2022-11-28'
       ..headers['user-agent'] = 'RHM-Android-Updater';
-    final response = await _send(request, timeout: const Duration(seconds: 20));
+    final response = await _send(
+      request,
+      timeout: const Duration(seconds: 20),
+      maxBodyBytes: 256 * 1024,
+    );
     if (response.statusCode != 200) {
       if (response.statusCode == 404) {
         throw const RhmUpdateException('لا يوجد إصدار مستقر منشور لتطبيق RHM حتى الآن.');
@@ -570,8 +574,6 @@ class RhmUpdateService {
     if (subscription != null) await subscription.cancel();
   }
 
-  static const MethodChannel _signerChannel =
-      MethodChannel('com.rhm.rhm_mobile/embedded_python');
 
   /// Requires Android to confirm package ID and signing-certificate continuity.
   /// A checksum from the same release host does not authenticate the publisher.
