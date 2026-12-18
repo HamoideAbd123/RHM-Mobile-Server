@@ -1,4 +1,5 @@
 import json
+import socket
 import threading
 from dataclasses import dataclass
 from collections.abc import Iterator
@@ -26,6 +27,30 @@ class LLMResponse:
     model: str
     content: str
     routing_reason: str | None = None
+
+
+def _interrupt_stream_response(response: httpx.Response) -> None:
+    """Interrupt a blocked socket read, then close the HTTPX response.
+
+    Response.close() alone does not reliably wake a synchronous iter_lines()
+    blocked in socket.recv() on another thread. HTTPX exposes the active
+    httpcore NetworkStream as a response extension; shutting down its socket
+    wakes that reader so the cancellation signal can be observed promptly.
+    """
+    try:
+        network_stream = response.extensions.get("network_stream")
+        if network_stream is not None:
+            stream_socket = network_stream.get_extra_info("socket")
+            if stream_socket is not None:
+                stream_socket.shutdown(socket.SHUT_RDWR)
+    except Exception:
+        # Cancellation is best-effort during transport teardown. Always make
+        # the normal response close attempt below as a fallback.
+        pass
+    try:
+        response.close()
+    except Exception:
+        pass
 
 
 class StreamCancelled(RuntimeError):
@@ -56,10 +81,7 @@ class StreamCancellation:
                 self._response = response
                 close_now = False
         if close_now:
-            try:
-                response.close()
-            except Exception:
-                pass
+            _interrupt_stream_response(response)
             self.raise_if_cancelled()
 
     def detach_response(self, response) -> None:
@@ -72,10 +94,7 @@ class StreamCancellation:
         with self._lock:
             response = self._response
         if response is not None:
-            try:
-                response.close()
-            except Exception:
-                pass
+            _interrupt_stream_response(response)
 
 
 class ProviderError(RuntimeError):
