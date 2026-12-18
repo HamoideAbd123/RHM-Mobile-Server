@@ -386,8 +386,8 @@ class _RhmAppUpdateScreenState extends State<RhmAppUpdateScreen> {
                             ),
                           const SizedBox(height: 8),
                           Text(
-                            'سيُتحقق من حجم الملف وتوقيع سلامته عبر SHA-256 قبل '
-                            'فتح مثبت Android. سيطلب Android موافقتك لإكمال التثبيت.',
+                            'سيُتحقق من حجم APK وSHA-256 وتوافق شهادة توقيعه مع التطبيق المثبت '
+                            'قبل فتح المثبّت. سيطلب Android موافقتك لإكمال التثبيت.',
                             style: TextStyle(
                               fontSize: 12,
                               height: 1.5,
