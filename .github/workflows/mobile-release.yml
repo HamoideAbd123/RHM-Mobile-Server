@@ -167,6 +167,7 @@ jobs:
             --apk dist/app-release.apk \
             --tag "${GITHUB_REF_NAME}" \
             --version "${VERSION}" \
+            --minimum-app-version "0.1.14" \
             --output dist/app-release.manifest.json
 
       - name: Sign release manifest with the production APK key
