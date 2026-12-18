@@ -15,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 class RhmUpdate {
   const RhmUpdate({
     required this.version,
+    required this.installedVersion,
     required this.tagName,
     required this.apkDownloadUri,
     required this.checksumDownloadUri,
@@ -30,6 +31,7 @@ class RhmUpdate {
   });
 
   final String version;
+  final String installedVersion;
   final String tagName;
   final Uri apkDownloadUri;
   final Uri checksumDownloadUri;
@@ -248,6 +250,7 @@ class RhmUpdateService {
 
     return RhmUpdate(
       version: version,
+      installedVersion: currentVersion,
       tagName: tag,
       apkDownloadUri: apkUri,
       checksumDownloadUri: checksumUri,
@@ -710,8 +713,13 @@ class RhmUpdateService {
     }
 
     const requiredRootKeys = {
+      'abi',
       'apk',
+      'channel',
+      'dependencies',
+      'minimum_app_version',
       'package_name',
+      'platform',
       'schema_version',
       'tag_name',
       'version',
@@ -732,7 +740,246 @@ class RhmUpdateService {
 
     final manifestSize = apkRecord['size'];
     final manifestDigest = apkRecord['sha256'];
+    final minimumAppVersion = root['minimum_app_version'];
+    final dependencies = root['dependencies'];
+    const canonicalVersionPattern =
+        r'^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)
+      throw const RhmUpdateException(
+        'بيان الإصدار لا يطابق النسخة أو الحزمة أو بصمة APK المعلن عنها.',
+      );
+    }
+
+    final signatureText = utf8.decode(
+      signatureResponse.bodyBytes,
+      allowMalformed: false,
+    ).trim();
+    List<int> signatureBytes;
+    try {
+      signatureBytes = base64Decode(signatureText);
+    } on FormatException {
+      throw const RhmUpdateException('توقيع بيان الإصدار ليس Base64 صالحًا.');
+    }
+    if (signatureBytes.isEmpty || signatureBytes.length > 4096) {
+      throw const RhmUpdateException('حجم توقيع بيان الإصدار غير صالح.');
+    }
+
+    bool verified;
+    try {
+      verified = await _signerChannel.invokeMethod<bool>(
+            'verifyReleaseManifest',
+            {
+              'apkPath': apk.path,
+              'manifestBase64': base64Encode(manifestResponse.bodyBytes),
+              'signatureBase64': signatureText,
+            },
+          ) ??
+          false;
+    } on PlatformException {
+      throw const RhmUpdateException(
+        'تعذر التحقق من توقيع بيان الإصدار باستخدام شهادة APK.',
+      );
+    }
+    if (!verified) {
+      throw const RhmUpdateException(
+        'تم رفض التحديث: توقيع بيان الإصدار لا يطابق شهادة APK.',
+      );
+    }
+  }
+
+  Future<void> verifyInstalledSigningIdentity(String apkPath) async {
+    if (apkPath.isEmpty || apkPath.length > 4096) {
+      throw const RhmUpdateException('مسار APK غير صالح للتحقق من هوية التوقيع.');
+    }
+    bool matches;
+    try {
+      matches = await _signerChannel.invokeMethod<bool>(
+            'verifyUpdateSigner',
+            {'apkPath': apkPath},
+          ) ??
+          false;
+    } on PlatformException {
+      throw const RhmUpdateException(
+        'تعذر التحقق من شهادة APK المثبت. لم يتم فتح مثبت Android.',
+      );
+    }
+    if (!matches) {
+      throw const RhmUpdateException(
+        'تم رفض التحديث: معرّف التطبيق أو شهادة توقيعه لا تتوافق مع النسخة المثبتة.',
+      );
+    }
+  }
+
+  Future<void> downloadAndInstall(
+    RhmUpdate update, {
+    RhmUpdateProgressCallback? onProgress,
+  }) async {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError('تحديث APK متاح على Android فقط.');
+    }
+    final apk = await downloadVerifiedApk(update, onProgress: onProgress);
+    try {
+      await verifyInstalledSigningIdentity(apk.path);
+      if (_cancelRequested) {
+        throw const RhmUpdateCancelledException();
+      }
+    } catch (_) {
+      if (await apk.exists()) await apk.delete();
+      rethrow;
+    }
+    final result = await OpenFilex.open(apk.path);
+    if (result.type != ResultType.done) {
+      throw RhmUpdateException(
+        'تعذر فتح مثبت Android: ${result.message}. بقي الملف المحقق في مساحة التطبيق.',
+      );
+    }
+  }
+
+  void close() {
+    _closed = true;
+    _http.close();
+  }
+}
+
+class RhmAppUpdateNotifications {
+  RhmAppUpdateNotifications._();
+
+  static final RhmAppUpdateNotifications instance =
+      RhmAppUpdateNotifications._();
+
+  static const _notifiedVersionKey = 'rhm.app_update.notified_version';
+  static const _channelId = 'rhm_app_updates';
+  static const _notificationId = 0x52484d;
+  final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(
+      resetOnError: false,
+      migrateOnAlgorithmChange: true,
+      migrateWithBackup: true,
+    ),
+  );
+  bool _initialized = false;
+
+  Future<void> initialize({bool requestPermission = false}) async {
+    if (!_initialized) {
+      const settings = InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS: DarwinInitializationSettings(),
+      );
+      await _plugin.initialize(settings);
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await android?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _channelId,
+          'RHM App Updates',
+          description: 'Notifications about new RHM Android app releases.',
+          importance: Importance.high,
+        ),
+      );
+      _initialized = true;
+    }
+    if (requestPermission) {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await android?.requestNotificationsPermission();
+    }
+  }
+
+  Future<void> showTestNotification() async {
+    await initialize(requestPermission: true);
+    await _plugin.show(
+      _notificationId + 1,
+      'اختبار إشعارات تحديث RHM',
+      'إشعارات التحديث تعمل على هذا الهاتف.',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          'RHM App Updates',
+          channelDescription: 'Notifications about new RHM Android app releases.',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+    );
+  }
+
+  Future<bool> notifyIfNew(RhmUpdate update) async {
+    final lastNotified = await _storage.read(key: _notifiedVersionKey);
+    if (lastNotified == update.version) return false;
+    await initialize();
+    await _plugin.show(
+      _notificationId,
+      'يتوفر تحديث جديد لتطبيق RHM',
+      'الإصدار ${update.version} متاح. افتح RHM لمراجعة سجل التغييرات والتثبيت.',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          'RHM App Updates',
+          channelDescription: 'Notifications about new RHM Android app releases.',
+          importance: Importance.high,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.status,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+      payload: update.releaseUrl,
+    );
+    await _storage.write(key: _notifiedVersionKey, value: update.version);
+    return true;
+  }
+}
+
+
+class RhmAppUpdatePreferences {
+  RhmAppUpdatePreferences._();
+
+  static final RhmAppUpdatePreferences instance = RhmAppUpdatePreferences._();
+  static const _automaticChecksKey = 'rhm.app_update.automatic_checks_enabled';
+
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(
+      resetOnError: false,
+      migrateOnAlgorithmChange: true,
+      migrateWithBackup: true,
+    ),
+  );
+
+  Future<bool> isAutomaticCheckEnabled() async {
+    try {
+      final value = await _storage.read(key: _automaticChecksKey);
+      // Preserve the current updater behavior for existing installations.
+      return value == null || value == 'true';
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> setAutomaticCheckEnabled(bool enabled) async {
+    await _storage.write(
+      key: _automaticChecksKey,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+}
+;
     if (root['schema_version'] != 1 ||
+        root['platform'] != 'android' ||
+        root['abi'] != 'arm64-v8a' ||
+        root['channel'] != 'stable' ||
+        dependencies is! List ||
+        dependencies.isNotEmpty ||
+        minimumAppVersion is! String ||
+        !RegExp(canonicalVersionPattern).hasMatch(minimumAppVersion) ||
+        RhmUpdateService.isNewerVersion(
+          minimumAppVersion,
+          update.installedVersion,
+        ) ||
+        RhmUpdateService.isNewerVersion(
+          minimumAppVersion,
+          update.version,
+        ) ||
         root['tag_name'] != update.tagName ||
         root['version'] != update.version ||
         root['package_name'] != 'com.rhm.rhm_mobile' ||
@@ -741,7 +988,227 @@ class RhmUpdateService {
         manifestSize != update.apkSize ||
         await apk.length() != update.apkSize ||
         manifestDigest is! String ||
-        !RegExp(r'^[a-f0-9]{64}$').hasMatch(manifestDigest) ||
+        !RegExp(r'^[a-f0-9]{64}
+      throw const RhmUpdateException(
+        'بيان الإصدار لا يطابق النسخة أو الحزمة أو بصمة APK المعلن عنها.',
+      );
+    }
+
+    final signatureText = utf8.decode(
+      signatureResponse.bodyBytes,
+      allowMalformed: false,
+    ).trim();
+    List<int> signatureBytes;
+    try {
+      signatureBytes = base64Decode(signatureText);
+    } on FormatException {
+      throw const RhmUpdateException('توقيع بيان الإصدار ليس Base64 صالحًا.');
+    }
+    if (signatureBytes.isEmpty || signatureBytes.length > 4096) {
+      throw const RhmUpdateException('حجم توقيع بيان الإصدار غير صالح.');
+    }
+
+    bool verified;
+    try {
+      verified = await _signerChannel.invokeMethod<bool>(
+            'verifyReleaseManifest',
+            {
+              'apkPath': apk.path,
+              'manifestBase64': base64Encode(manifestResponse.bodyBytes),
+              'signatureBase64': signatureText,
+            },
+          ) ??
+          false;
+    } on PlatformException {
+      throw const RhmUpdateException(
+        'تعذر التحقق من توقيع بيان الإصدار باستخدام شهادة APK.',
+      );
+    }
+    if (!verified) {
+      throw const RhmUpdateException(
+        'تم رفض التحديث: توقيع بيان الإصدار لا يطابق شهادة APK.',
+      );
+    }
+  }
+
+  Future<void> verifyInstalledSigningIdentity(String apkPath) async {
+    if (apkPath.isEmpty || apkPath.length > 4096) {
+      throw const RhmUpdateException('مسار APK غير صالح للتحقق من هوية التوقيع.');
+    }
+    bool matches;
+    try {
+      matches = await _signerChannel.invokeMethod<bool>(
+            'verifyUpdateSigner',
+            {'apkPath': apkPath},
+          ) ??
+          false;
+    } on PlatformException {
+      throw const RhmUpdateException(
+        'تعذر التحقق من شهادة APK المثبت. لم يتم فتح مثبت Android.',
+      );
+    }
+    if (!matches) {
+      throw const RhmUpdateException(
+        'تم رفض التحديث: معرّف التطبيق أو شهادة توقيعه لا تتوافق مع النسخة المثبتة.',
+      );
+    }
+  }
+
+  Future<void> downloadAndInstall(
+    RhmUpdate update, {
+    RhmUpdateProgressCallback? onProgress,
+  }) async {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError('تحديث APK متاح على Android فقط.');
+    }
+    final apk = await downloadVerifiedApk(update, onProgress: onProgress);
+    try {
+      await verifyInstalledSigningIdentity(apk.path);
+      if (_cancelRequested) {
+        throw const RhmUpdateCancelledException();
+      }
+    } catch (_) {
+      if (await apk.exists()) await apk.delete();
+      rethrow;
+    }
+    final result = await OpenFilex.open(apk.path);
+    if (result.type != ResultType.done) {
+      throw RhmUpdateException(
+        'تعذر فتح مثبت Android: ${result.message}. بقي الملف المحقق في مساحة التطبيق.',
+      );
+    }
+  }
+
+  void close() {
+    _closed = true;
+    _http.close();
+  }
+}
+
+class RhmAppUpdateNotifications {
+  RhmAppUpdateNotifications._();
+
+  static final RhmAppUpdateNotifications instance =
+      RhmAppUpdateNotifications._();
+
+  static const _notifiedVersionKey = 'rhm.app_update.notified_version';
+  static const _channelId = 'rhm_app_updates';
+  static const _notificationId = 0x52484d;
+  final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(
+      resetOnError: false,
+      migrateOnAlgorithmChange: true,
+      migrateWithBackup: true,
+    ),
+  );
+  bool _initialized = false;
+
+  Future<void> initialize({bool requestPermission = false}) async {
+    if (!_initialized) {
+      const settings = InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS: DarwinInitializationSettings(),
+      );
+      await _plugin.initialize(settings);
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await android?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _channelId,
+          'RHM App Updates',
+          description: 'Notifications about new RHM Android app releases.',
+          importance: Importance.high,
+        ),
+      );
+      _initialized = true;
+    }
+    if (requestPermission) {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await android?.requestNotificationsPermission();
+    }
+  }
+
+  Future<void> showTestNotification() async {
+    await initialize(requestPermission: true);
+    await _plugin.show(
+      _notificationId + 1,
+      'اختبار إشعارات تحديث RHM',
+      'إشعارات التحديث تعمل على هذا الهاتف.',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          'RHM App Updates',
+          channelDescription: 'Notifications about new RHM Android app releases.',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+    );
+  }
+
+  Future<bool> notifyIfNew(RhmUpdate update) async {
+    final lastNotified = await _storage.read(key: _notifiedVersionKey);
+    if (lastNotified == update.version) return false;
+    await initialize();
+    await _plugin.show(
+      _notificationId,
+      'يتوفر تحديث جديد لتطبيق RHM',
+      'الإصدار ${update.version} متاح. افتح RHM لمراجعة سجل التغييرات والتثبيت.',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          'RHM App Updates',
+          channelDescription: 'Notifications about new RHM Android app releases.',
+          importance: Importance.high,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.status,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+      payload: update.releaseUrl,
+    );
+    await _storage.write(key: _notifiedVersionKey, value: update.version);
+    return true;
+  }
+}
+
+
+class RhmAppUpdatePreferences {
+  RhmAppUpdatePreferences._();
+
+  static final RhmAppUpdatePreferences instance = RhmAppUpdatePreferences._();
+  static const _automaticChecksKey = 'rhm.app_update.automatic_checks_enabled';
+
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(
+      resetOnError: false,
+      migrateOnAlgorithmChange: true,
+      migrateWithBackup: true,
+    ),
+  );
+
+  Future<bool> isAutomaticCheckEnabled() async {
+    try {
+      final value = await _storage.read(key: _automaticChecksKey);
+      // Preserve the current updater behavior for existing installations.
+      return value == null || value == 'true';
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> setAutomaticCheckEnabled(bool enabled) async {
+    await _storage.write(
+      key: _automaticChecksKey,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+}
+).hasMatch(manifestDigest) ||
         manifestDigest != expectedDigest) {
       throw const RhmUpdateException(
         'بيان الإصدار لا يطابق النسخة أو الحزمة أو بصمة APK المعلن عنها.',
