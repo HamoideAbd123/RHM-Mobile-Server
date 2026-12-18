@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -71,6 +72,67 @@ Map<String, dynamic> _releaseForApk(
 }
 
 void main() {
+  const signerChannel = MethodChannel('com.rhm.rhm_mobile/embedded_python');
+
+  group('RhmUpdateService installed signer preflight', () {
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, null);
+    });
+
+    test('accepts only an APK confirmed compatible by Android', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, (call) async {
+        expect(call.method, 'verifyUpdateSigner');
+        expect(call.arguments, {'apkPath': '/private/rhm-update.apk'});
+        return true;
+      });
+      final updater = RhmUpdateService(
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      );
+
+      await expectLater(
+        updater.verifyInstalledSigningIdentity('/private/rhm-update.apk'),
+        completes,
+      );
+      updater.close();
+    });
+
+    test('rejects a different package or incompatible signing lineage', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, (_) async => false);
+      final updater = RhmUpdateService(
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      );
+
+      await expectLater(
+        updater.verifyInstalledSigningIdentity('/private/wrong.apk'),
+        throwsA(isA<RhmUpdateException>().having(
+          (error) => error.message,
+          'message',
+          contains('لا تتوافق'),
+        )),
+      );
+      updater.close();
+    });
+
+    test('fails closed when Android signer verification is unavailable', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, (_) async {
+        throw PlatformException(code: 'verification_failed');
+      });
+      final updater = RhmUpdateService(
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      );
+
+      await expectLater(
+        updater.verifyInstalledSigningIdentity('/private/update.apk'),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      updater.close();
+    });
+  });
+
   group('RhmUpdateService.isNewerVersion', () {
     test('detects newer stable versions with or without a v prefix', () {
       expect(RhmUpdateService.isNewerVersion('v0.1.2', '0.1.1'), isTrue);

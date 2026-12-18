@@ -1,5 +1,7 @@
 package com.rhm.rhm_mobile
 
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
@@ -162,6 +164,25 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "verifyUpdateSigner" -> {
+                    val raw = call.arguments as? Map<*, *>
+                    val apkPath = raw?.get("apkPath") as? String
+                    if (raw == null || raw.keys != setOf("apkPath") ||
+                        apkPath.isNullOrBlank() || apkPath.length > 4096) {
+                        result.error(
+                            "invalid_update_signer_request",
+                            "APK signer verification request is invalid.",
+                            null
+                        )
+                    } else {
+                        val matches = try {
+                            hasCompatibleInstalledSigner(apkPath)
+                        } catch (_: Exception) {
+                            false
+                        }
+                        result.success(matches)
+                    }
+                }
                 "probe", "startServer", "stopServer", "getServerStatus" -> {
                     val appContext = applicationContext
                     val method = call.method
@@ -200,5 +221,60 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+    }
+
+    /**
+     * Confirms the downloaded APK can update this exact installed package.
+     * Single-signer key rotation is accepted only when Android's APK signing
+     * history includes the currently installed signer. Multi-signer apps
+     * require an exact current signer-set match.
+     */
+    private fun hasCompatibleInstalledSigner(apkPath: String): Boolean {
+        val apkFile = java.io.File(apkPath)
+        if (!apkFile.isFile || !apkFile.canRead()) return false
+
+        val manager = applicationContext.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+        val installed = manager.getPackageInfo(packageName, flags)
+        val candidate = manager.getPackageArchiveInfo(apkPath, flags) ?: return false
+        if (candidate.packageName != packageName) return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val installedSigning = installed.signingInfo ?: return false
+            val candidateSigning = candidate.signingInfo ?: return false
+            if (installedSigning.hasMultipleSigners() ||
+                candidateSigning.hasMultipleSigners()) {
+                if (!installedSigning.hasMultipleSigners() ||
+                    !candidateSigning.hasMultipleSigners()) return false
+                fun signerSet(info: android.content.pm.SigningInfo): Set<List<Byte>> =
+                    info.apkContentsSigners.map { it.toByteArray().toList() }.toSet()
+                return signerSet(installedSigning) == signerSet(candidateSigning)
+            }
+            val installedSigner = installedSigning.apkContentsSigners.singleOrNull()
+                ?: return false
+            val history = candidateSigning.signingCertificateHistory
+                ?: candidateSigning.apkContentsSigners
+            return history.any {
+                it.toByteArray().contentEquals(installedSigner.toByteArray())
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        val installedSignatures = installed.signatures
+            ?.map { it.toCharsString() }
+            ?.toSet()
+            ?: return false
+        @Suppress("DEPRECATION")
+        val candidateSignatures = candidate.signatures
+            ?.map { it.toCharsString() }
+            ?.toSet()
+            ?: return false
+        return installedSignatures.isNotEmpty() &&
+            installedSignatures == candidateSignatures
     }
 }

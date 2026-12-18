@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -496,6 +497,34 @@ class RhmUpdateService {
     if (subscription != null) await subscription.cancel();
   }
 
+  static const MethodChannel _signerChannel =
+      MethodChannel('com.rhm.rhm_mobile/embedded_python');
+
+  /// Requires Android to confirm package ID and signing-certificate continuity.
+  /// A checksum from the same release host does not authenticate the publisher.
+  Future<void> verifyInstalledSigningIdentity(String apkPath) async {
+    if (apkPath.isEmpty || apkPath.length > 4096) {
+      throw const RhmUpdateException('مسار APK غير صالح للتحقق من هوية التوقيع.');
+    }
+    bool matches;
+    try {
+      matches = await _signerChannel.invokeMethod<bool>(
+            'verifyUpdateSigner',
+            {'apkPath': apkPath},
+          ) ??
+          false;
+    } on PlatformException {
+      throw const RhmUpdateException(
+        'تعذر التحقق من شهادة APK المثبت. لم يتم فتح مثبت Android.',
+      );
+    }
+    if (!matches) {
+      throw const RhmUpdateException(
+        'تم رفض التحديث: معرّف التطبيق أو شهادة توقيعه لا تتوافق مع النسخة المثبتة.',
+      );
+    }
+  }
+
   Future<void> downloadAndInstall(
     RhmUpdate update, {
     RhmUpdateProgressCallback? onProgress,
@@ -504,6 +533,7 @@ class RhmUpdateService {
       throw UnsupportedError('تحديث APK متاح على Android فقط.');
     }
     final apk = await downloadVerifiedApk(update, onProgress: onProgress);
+    await verifyInstalledSigningIdentity(apk.path);
     final result = await OpenFilex.open(apk.path);
     if (result.type != ResultType.done) {
       throw RhmUpdateException(
