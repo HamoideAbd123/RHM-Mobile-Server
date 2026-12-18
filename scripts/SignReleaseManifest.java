@@ -46,13 +46,36 @@ public final class SignReleaseManifest {
         }
 
         try {
-            KeyStore keyStore = KeyStore.getInstance("JKS");
-            try (InputStream input = Files.newInputStream(keystorePath)) {
-                keyStore.load(input, storePassword);
+            Key key = null;
+            Certificate certificate = null;
+            Exception lastFailure = null;
+            // keytool defaults to PKCS12 on modern JDKs; retain JKS compatibility.
+            for (String type : new String[] {"PKCS12", "JKS"}) {
+                try {
+                    KeyStore candidate = KeyStore.getInstance(type);
+                    try (InputStream input = Files.newInputStream(keystorePath)) {
+                        candidate.load(input, storePassword);
+                    }
+                    if (!candidate.containsAlias(alias)) {
+                        continue;
+                    }
+                    Key candidateKey = candidate.getKey(alias, keyPassword);
+                    Certificate candidateCertificate = candidate.getCertificate(alias);
+                    if (candidateKey instanceof PrivateKey && candidateCertificate != null) {
+                        key = candidateKey;
+                        certificate = candidateCertificate;
+                        break;
+                    }
+                } catch (Exception exception) {
+                    lastFailure = exception;
+                }
             }
-
-            Key key = keyStore.getKey(alias, keyPassword);
-            Certificate certificate = keyStore.getCertificate(alias);
+            if (!(key instanceof PrivateKey) || certificate == null) {
+                throw new IllegalStateException(
+                    "Unable to load the configured production keystore alias",
+                    lastFailure
+                );
+            }
             if (!(key instanceof PrivateKey)) {
                 throw new IllegalStateException("Configured alias does not contain a private key");
             }
