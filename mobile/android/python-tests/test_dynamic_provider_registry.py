@@ -85,6 +85,63 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             [("gemini", "gemini-chat-primary")],
         )
 
+    def test_explicit_provider_fallback_requires_request_and_app_opt_in(self):
+        statuses = [
+            ProviderStatus("gemini", "cloud", "available", True, ["gemini-primary", "gemini-alt"]),
+            ProviderStatus("openai", "cloud", "available", True, ["gpt-primary", "gpt-alt"]),
+            ProviderStatus("deepseek", "cloud", "available", True, ["deepseek-primary", "deepseek-alt"]),
+        ]
+        request = ModelRequest(
+            task_type="chat",
+            prompt="hello",
+            preferred_provider="gemini",
+            allow_cloud_fallback=True,
+        )
+
+        with patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", False):
+            disabled = ModelRouter().fallback_routes(request, statuses=statuses)
+        self.assertEqual(
+            [(route.provider, route.model) for route in disabled],
+            [("gemini", "gemini-primary")],
+        )
+
+        with patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", True):
+            enabled = ModelRouter().fallback_routes(request, statuses=statuses)
+        self.assertEqual(
+            [(route.provider, route.model) for route in enabled],
+            [
+                ("gemini", "gemini-primary"),
+                ("openai", "gpt-primary"),
+                ("deepseek", "deepseek-primary"),
+            ],
+        )
+
+    def test_explicit_model_is_first_and_fallback_uses_one_default_model_per_provider(self):
+        statuses = [
+            ProviderStatus("gemini", "cloud", "available", True, ["gemini-primary", "gemini-alt"]),
+            ProviderStatus("openai", "cloud", "available", True, ["gpt-primary", "gpt-alt"]),
+            ProviderStatus("deepseek", "cloud", "available", True, ["deepseek-primary", "deepseek-alt"]),
+        ]
+        with patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", True):
+            routes = ModelRouter().fallback_routes(
+                ModelRequest(
+                    task_type="chat",
+                    prompt="hello",
+                    preferred_provider="gemini",
+                    preferred_model="gemini-alt",
+                    allow_cloud_fallback=True,
+                ),
+                statuses=statuses,
+            )
+        self.assertEqual(
+            [(route.provider, route.model) for route in routes],
+            [
+                ("gemini", "gemini-alt"),
+                ("openai", "gpt-primary"),
+                ("deepseek", "deepseek-primary"),
+            ],
+        )
+
     def test_explicit_provider_defaults_to_one_catalog_model(self):
         statuses = [
             ProviderStatus(
