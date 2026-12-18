@@ -1,0 +1,81 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import '../lib/api_models.dart';
+
+void main() {
+  group('RhmProviderInfo model registry parsing', () {
+    test('remains compatible with provider responses from older runtimes', () {
+      final info = RhmProviderInfo.fromJson({
+        'provider': 'gemini',
+        'status': 'available',
+        'configured': true,
+        'models': ['model-a'],
+      });
+
+      expect(info.provider, 'gemini');
+      expect(info.models, ['model-a']);
+      expect(info.adapterProtocol, isNull);
+      expect(info.adapterFeatures, isEmpty);
+      expect(info.modelCatalog, isEmpty);
+    });
+
+    test('parses adapter capabilities and identifier-only model metadata', () {
+      final info = RhmProviderInfo.fromJson({
+        'provider': 'gemini',
+        'status': 'available',
+        'configured': true,
+        'models': ['candidate-chat-model'],
+        'adapter': {
+          'adapter_id': 'openai_compatible_chat_completions_v1',
+          'protocol': 'openai_compatible_chat_completions',
+          'input_modalities': ['text'],
+          'output_modalities': ['text'],
+          'features': {
+            'chat_completions': 'implemented',
+            'streaming_sse': 'implemented',
+            'tool_call_dispatch': 'not_implemented',
+          },
+          'capability_scope': 'android_adapter_contract_not_vendor_model_claim',
+        },
+        'model_catalog': [
+          {
+            'provider_id': 'gemini',
+            'model_id': 'candidate-chat-model',
+            'metadata_source': 'provider_models_catalog',
+            'metadata_state': 'identifier_only',
+            'model_capabilities': null,
+            'context_window': null,
+            'max_output_tokens': null,
+          },
+        ],
+      });
+
+      expect(
+        info.adapterProtocol,
+        'openai_compatible_chat_completions',
+      );
+      expect(info.adapterFeatures['streaming_sse'], 'implemented');
+      expect(info.adapterFeatures['tool_call_dispatch'], 'not_implemented');
+      expect(info.modelCatalog, hasLength(1));
+      expect(info.modelCatalog.single.modelId, 'candidate-chat-model');
+      expect(info.modelCatalog.single.metadataState, 'identifier_only');
+      expect(info.modelCatalog.single.modelCapabilities, isNull);
+      expect(info.modelCatalog.single.contextWindow, isNull);
+    });
+
+    test('rejects malformed model catalog entries', () {
+      expect(
+        () => RhmProviderInfo.fromJson({
+          'provider': 'gemini',
+          'status': 'available',
+          'configured': true,
+          'models': ['candidate-chat-model'],
+          'model_catalog': [
+            {'provider_id': 'gemini', 'model_id': 42},
+          ],
+        }),
+        throwsA(isA<RhmApiException>()),
+      );
+    });
+  });
+}
