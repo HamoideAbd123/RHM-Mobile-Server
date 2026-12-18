@@ -307,7 +307,17 @@ class AndroidReadOnlyAgentExecutor:
             tool_data, _envelope_digest = self._execute_project_context(context)
             self._ensure_still_running(run_id, owner_id)
 
-            final_prompt = self._build_final_prompt(context, tool_data)
+            # The read-only grant is checked again immediately before project
+            # context is sent to a cloud provider. Revocation between retrieval
+            # and provider submission must fail closed.
+            completion_context = self._control_plane.revalidate_running_tool(
+                run_id,
+                tool_name=_ALLOWED_TOOL,
+                arguments={"name": context["project_name"]},
+                owner_id=owner_id,
+            )
+            self._ensure_still_running(run_id, owner_id)
+            final_prompt = self._build_final_prompt(completion_context, tool_data)
             # ChatService supplies the provider adapter, project scoping, memory
             # retrieval and prompt-injection boundary. Use its pinned internal
             # generation method so only the AgentRun is written as the final result.
@@ -315,11 +325,14 @@ class AndroidReadOnlyAgentExecutor:
                 self._ensure_still_running(run_id, owner_id)
                 response = ChatService(db)._generate(
                     final_prompt,
-                    project_name=context["project_name"],
-                    preferred_provider=context["provider"],
-                    preferred_model=context["model"],
+                    project_name=completion_context["project_name"],
+                    preferred_provider=completion_context["provider"],
+                    preferred_model=completion_context["model"],
                     allow_cloud_fallback=False,
-                    timeout_seconds=context["timeout_seconds"],
+                    timeout_seconds=min(
+                        completion_context["timeout_seconds"],
+                        _MAX_PROVIDER_REQUEST_TIMEOUT_SECONDS,
+                    ),
                 )
 
             self._ensure_still_running(run_id, owner_id)
