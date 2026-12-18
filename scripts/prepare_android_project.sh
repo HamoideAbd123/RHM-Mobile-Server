@@ -318,6 +318,21 @@ gradle.beforeProject { project ->
         name = "googleMavenBuildscript"
         url = uri("https://dl.google.com/dl/android/maven2/")
     }
+
+    // file_picker 11.x skips Kotlin compilation on AGP 9 when
+    // android.builtInKotlin=false. Flutter's AGP 9 migration keeps that flag
+    // disabled until every plugin supports built-in Kotlin, so compile this
+    // plugin explicitly and keep its bytecode compatible with Java 17.
+    if (project.name == "file_picker") {
+        project.pluginManager.withPlugin("com.android.library") {
+            project.pluginManager.apply("org.jetbrains.kotlin.android")
+            project.tasks.configureEach { task ->
+                if (task.name.startsWith("compile") && task.name.endsWith("Kotlin")) {
+                    task.kotlinOptions.jvmTarget = "17"
+                }
+            }
+        }
+    }
 }
 """ % (mirror_url, mirror_url, mirror_url),
         encoding="utf-8",
