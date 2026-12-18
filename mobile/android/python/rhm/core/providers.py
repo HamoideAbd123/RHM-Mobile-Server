@@ -154,6 +154,8 @@ class OpenAICompatibleProvider:
             content = data["choices"][0]["message"]["content"]
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("Provider response content must be a non-empty string")
+        except httpx.TimeoutException:
+            raise ProviderError(self.provider, "timeout") from None
         except httpx.HTTPStatusError:
             status = response.status_code
             if status == 402:
