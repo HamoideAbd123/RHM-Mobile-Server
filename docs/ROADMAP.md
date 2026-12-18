@@ -45,9 +45,9 @@ It is not a general AgentLoop, LLM-selected tools, multi-step scheduling, MCP, s
 
 PR #40 includes a microphone control using pinned `speech_to_text 7.3.0`, locale-aware interim transcription, explicit stop, optional on-device recognition without silent online fallback, manual transcript review before Send, and the existing Chat/SSE/TTS path. This is a bounded push-to-talk cascade, not full-duplex Realtime, VAD, WebSocket or WebRTC. Arabic/Sudanese quality, offline language availability, microphone permission revocation and background/foreground behavior remain phone-acceptance items.
 
-### Update Manager signer hardening — PR #42 candidate
+### Update Manager signer hardening — PR #44 candidate
 
-[PR #42](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/42) carries the signed-manifest and installed-signer-continuity implementation onto current main. It binds the APK name, size, SHA-256, package ID, tag and version; tests JKS/PKCS12 signing, rejects nonstandard trusted-host redirect ports and supports cancellation of checksum/manifest requests. Current head `f31fcbdfe7378691fbc4eed1e11c6c34cf517eb5`; exact-head CI [#50383981054](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50383981054) is in progress. Production update-in-place remains a separate hard gate.
+[PR #44](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44) is the clean replacement based directly on current main after PR #40. It binds the APK name, size, SHA-256, package ID, tag, version, platform, ABI, channel, minimum supported app version and declared dependencies; verifies the detached signature and installed signer lineage; tests JKS/PKCS12; validates HTTPS asset hosts on port 443; and makes checksum/manifest/APK downloads abortable. Current head `488300d5af133fe4d0797b8f3c78d46af7f7943f`; exact-head CI [#50387018096](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50387018096) is running. Production update-in-place remains a separate hard gate.
 
 PRs #25, #28, #30 and #33 are superseded/closed; do not merge those older branches.
 
@@ -90,7 +90,7 @@ PRs #25, #28, #30 and #33 are superseded/closed; do not merge those older branch
 ## P2 — Update Manager and release security
 
 - [x] Stable release discovery, foreground checks, best-effort WorkManager checks, resumable download, checksum validation and Android installer handoff are implemented.
-- [ ] Complete PR #42 signed-manifest and signer-continuity candidate only after exact-head CI and security review pass.
+- [ ] Complete PR #44 signed-manifest and signer-continuity candidate only after exact-head CI and security review pass.
 - [ ] Verify production package ID and signer lineage against the original installed app on the target phone.
 - [ ] Confirm protected release secrets and the persistent original keystore are available; never rotate/generate a replacement without an explicit migration plan.
 - [ ] Test checksum rejection, Wi-Fi loss/resume, process death, storage exhaustion and installer approval.
@@ -114,12 +114,12 @@ PRs #25, #28, #30 and #33 are superseded/closed; do not merge those older branch
 Desktop runtime (F1–F6), optional device synchronization (G1–G9), Tailscale, PostgreSQL continuity, local inference/Ollama, inbound MCP and Android 24/7 server behavior are not part of this Android MVP. They require separate product approval, threat model and acceptance plan; do not silently add them to the mobile baseline.
 
  
-## Verified continuation — 2026-12-18 (PR #40 merged, PR #42 in review)
+## Verified continuation — 2026-12-18 (PR #40 merged, PR #44 in review)
 
 PR [#40](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/40) is merged at `ca7f6049c927dabf63a4e0292d60f1c84a76d289`. Exact-head CI [#50371635955](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50371635955) passed. It integrates cancellable Chat/SSE requests and push-to-talk dictation. The PTT path uses pinned `speech_to_text 7.3.0`, interim transcription, manual transcript review, explicit stop and optional on-device recognition without silent online fallback. It is not full-duplex Realtime or VAD. Device tests for Arabic/Sudanese quality, offline languages, microphone permissions, lifecycle and interruption latency remain open.
 
 The previous Chat cancellation candidate PR #31 is superseded by PR #40. The PTT integration was reconciled into PR #40; do not merge the older stacked candidates.
 
-The signed Android updater is now under [PR #42](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/42), current head `f31fcbdfe7378691fbc4eed1e11c6c34cf517eb5`. It adds detached signed release-manifest validation, JKS/PKCS12 signing-tool tests, Android installed-signer lineage preflight, trusted redirect validation and cancellation of checksum/manifest requests. Exact-head CI [#50383981054](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50383981054) is in progress; it has passed Python/FastAPI/SQLite, canonical manifest generation and JKS/PKCS12 signer tests, while the Android wheel/Flutter/Kotlin/APK gates are pending. The older updater PR #29 is superseded. No production release is authorized until CI, signing-key continuity and physical update-in-place/data-preservation acceptance pass.
+The signed Android updater is now under [PR #44](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44), current head `488300d5af133fe4d0797b8f3c78d46af7f7943f`, based directly on main. Exact-head CI [#50387018096](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50387018096) is in progress. The current candidate requires exact-head CI, code review, production signer continuity and physical update-in-place/data-preservation acceptance. Older PR #42 was closed as superseded after its branch was found to be behind/diverged from main. No production release is authorized yet.
 
 Main CI [#50373350839](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50373350839) passed on this main SHA and uploaded an ARM64 Debug APK artifact. Debug package ID remains `com.rhm.rhm_mobile.debug`; production package ID remains `com.rhm.rhm_mobile`.
