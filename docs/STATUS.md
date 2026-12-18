@@ -24,7 +24,7 @@ The Android app uses Flutter for UI, Kotlin for lifecycle/platform integration, 
 
 - Main CI [#995](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50259241220), exact main commit `2a2d80f`, passed the baseline Python/FastAPI/SQLite, Flutter, analysis, Kotlin and ARM64 Debug APK gates.
 - Agent v1 PR #26 exact-head CI [#1011](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50358439891) passed Python/FastAPI/SQLite, Android pydantic-core wheel, Flutter tests/analyze, Kotlin tests, ARM64 Debug APK, package ID and artifact upload before PR #26 was merged.
-- The latest main SHA `5133a06` includes PR #26 and the docs traceability merge. The CI artifact remains a Debug package (`com.rhm.rhm_mobile.debug`), not a production update.
+- The current main SHA `ca7f6049c927dabf63a4e0292d60f1c84a76d289` includes PR #26 Agent v1 and PR #40 Chat/SSE cancellation plus push-to-talk. The CI artifact remains a Debug package (`com.rhm.rhm_mobile.debug`), not a production update.
 
 ## Provider Gateway
 
@@ -85,6 +85,6 @@ PR #40 is merged into main. Its exact-head CI #50371635955 passed, and main CI #
 
 PR #44 is the active signed-updater candidate. It is based directly on current main, carries platform/ABI/channel/minimum-version metadata and installed signer-lineage verification. Exact-head CI #50387018096 is running on `488300d5af133fe4d0797b8f3c78d46af7f7943f`; host Python/FastAPI/SQLite and manifest/signer tests are being checked. Android wheel, Flutter, Kotlin, ARM64 APK and artifact gates must all pass before merge.
 
-The older Chat candidate PR #31 and updater candidate PR #29 are superseded/closed. PR #35's PTT work is integrated into the PR #40 release line. No stable production release or data-preserving update-in-place test is claimed.
+The older Chat candidate PR #31 and updater candidates PR #29 and #42 are superseded/closed. PR #35's PTT work is integrated into PR #40; PR #44 is the active updater review. No stable production release or data-preserving update-in-place test is claimed.
 
 The current Android baseline is ``ca7f6049c927dabf63a4e0292d60f1c84a76d289``, app version `0.1.14+15`. Debug APKs use `com.rhm.rhm_mobile.debug`; production installs use `com.rhm.rhm_mobile`. Do not use a Debug APK to update Production.
