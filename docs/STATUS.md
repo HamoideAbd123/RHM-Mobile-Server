@@ -37,11 +37,11 @@ The merged baseline contains Flutter, Kotlin/Chaquopy, loopback FastAPI/Uvicorn,
 ## Remaining embedded-runtime gaps
 
 - **Physical-device acceptance:** cold start/stop, process death, persistence, project/task/memory/chat flows, files, backup/restore, provider calls, permissions, low-memory and update-in-place still require testing on the target Android phone.
-- **Provider Gateway:** dynamic onboarding and provider routing exist. Complete model-capability parity, secure credential UX and live Gemini → OpenAI → DeepSeek acceptance remain to be closed against the Notion P0–P4 gates.
-- **Agent execution:** Agent profiles/grants/plans/approvals are durable control-plane records only. AgentLoop, bounded concurrency admission, execution-time grant revalidation, crash recovery, true cancellation and audited tool dispatch are not implemented.
+- **Provider Gateway:** dynamic onboarding and provider routing are merged. PR #24 adds bounded provider-declared model metadata and an explicit Android adapter contract; its exact-head CI run #958 passed, but the PR remains open and live Gemini → OpenAI → DeepSeek acceptance is still required.
+- **Agent execution:** main contains durable profiles/grants/plans/approval records. Draft PR #25 adds one confirmed `project.context` read-only run with single-use authorization, grant revalidation, startup recovery and bounded cloud completion. It is not merged; general AgentLoop/MCP/write tools and immediate HTTP cancellation remain out of scope.
 - **MCP:** embedded Android MCP transport/registry, resources/prompts, Tool Gateway integration, OAuth identity/scopes and tool invocation are not implemented.
 - **Voice:** STT/TTS, local audio library and chat SSE are partial. Full-duplex transport, VAD, provider-side cancellation, reconnect/recovery and Arabic/Sudanese evaluation remain incomplete.
-- **Update Manager:** release discovery and installer handoff exist. Independent manifest signing, resumable/progress-aware downloads, WorkManager checks, signed release channels and update rollback acceptance remain incomplete.
+- **Update Manager:** release discovery, foreground/background WorkManager checks, progress-aware resumable downloads, checksum validation and installer handoff exist. Independent release-manifest authentication, signed release channels, rollback and physical update-in-place acceptance remain incomplete.
 - Cross-device synchronization, laptop runtime, device administration, full-server notifications and local inference remain deferred by the Android standalone MVP decision.
 
 ## Release state
@@ -51,6 +51,14 @@ The merged baseline contains Flutter, Kotlin/Chaquopy, loopback FastAPI/Uvicorn,
 - The GitHub latest-release endpoint returned 404 at the latest verification. No stable APK/checksum release is currently verified as published.
 - Do not push a stable release tag until physical-device acceptance, production signing identity continuity, update-in-place data preservation and backup/restore recovery tests have passed.
 - Android package installation/update continues through Android's installer and user approval; silent installation is not promised.
+
+## Active pull-request verification
+
+- PR #23: documentation synchronization; current branch is being updated to remove stale Termux/PostgreSQL guidance and align release/update instructions.
+- PR #24: provider model capability registry; exact-head CI run [#958](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50248321028) passed the then-current head `b5badd257fd8139d201d5fd210311aa1a2c5119a`; the PR remains open.
+- PR #25: bounded read-only Agent execution; current head `591a8ca7d6157fd5f105db70560e16ee2e0e0138`; exact-head CI run [#963](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50258271791) is in progress. An earlier head failed a Flutter result-text finder; the test was scoped to its result dialog. The latest candidate also disables unscoped global-memory retrieval in Agent completions and adds a regression test proving project-only context.
+
+The current Agent PR must not be marked ready or merged until exact-head CI and security review pass. No CI result proves physical-device behavior.
 
 ## Device acceptance checklist
 
