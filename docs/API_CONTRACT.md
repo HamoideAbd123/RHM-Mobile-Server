@@ -45,22 +45,30 @@
 
 The file repository uses generated opaque storage keys inside the app-private `rhm_files` directory. Original filenames are metadata only and never filesystem paths. Uploads are limited to 10 MiB per file, a strict allowlist of extensions and media types, file-signature checks and UTF-8 validation. HTML, SVG, scripts and executable types are rejected. The Flutter screen offers text and image previews; PDF opening uses the Android-installed document viewer.
 
-## Agent planning and approvals — proposed, execution disabled
+## Agent planning, approvals and Android read-only execution v1
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET/POST | `/agents` | List/create owner-scoped agent profiles. |
 | PATCH | `/agents/{agent_id}/enabled` | Enable/disable a profile. |
-| GET/POST/DELETE | `/agents/{agent_id}/projects/{project_id}/grant` | Read or change the explicit project grant. POST requires `confirm: true`; DELETE requires explicit confirmation. |
-| GET/POST | `/agent-plans` | List/create a bounded multi-agent DAG. Each task has a task ID, assigned profile, description and dependencies. |
+| GET/POST/DELETE | `/agents/{agent_id}/projects/{project_id}/grant` | Read or change an explicit project grant. Mutations require confirmation. |
+| GET/POST | `/agent-plans` | List/create a bounded multi-agent DAG definition; it is not executed. |
 | GET | `/agent-plans/{plan_id}` | Read a saved plan. |
-| GET/POST | `/agent-runs` | List/create a planned (not executed) run. |
-| GET | `/agent-runs/{run_id}` | Read a planned run. |
-| POST | `/agent-runs/{run_id}/cancel` | Cancel a plan only before execution; requires `confirm: true`. |
+| GET/POST | `/agent-runs` | List/create a planned run. |
+| GET | `/agent-runs/{run_id}` | Read run state and safe result/error metadata. |
+| POST | `/agent-runs/{run_id}/execute` | Execute one explicitly confirmed, fixed `project.context` read-only operation, then one cloud summary completion. Body: `{"confirm": true}`; additional fields are rejected. |
+| POST | `/agent-runs/{run_id}/cancel` | Cancel a planned or running read-only run; requires `confirm: true`. Cancellation is cooperative between stages. |
 | GET/POST | `/agent-approvals` | List/create a human review record. |
 | POST | `/agent-approvals/{approval_id}/decision` | Persist `approved`, `rejected` or `cancelled` decision with `confirm: true`. |
 
-These operations persist profiles, project grants, plans, runs and approval decisions in SQLite and append audit events. They do **not** execute AgentLoop, tools, MCP calls, network actions or file mutations. An `approved` value means only that the user accepted the review record; it is not an execution permit. Tool execution must remain disabled until the runtime rechecks owner/project/profile/grant scope and capability intersection at invocation time, enforces concurrency admission, and records the exact result.
+### Execution constraints
+
+Android v1 is not the general Core AgentLoop. The server hard-codes one read-only tool (`project.context`) and never accepts a tool identifier or tool arguments from the client. At run start and immediately before tool dispatch, it revalidates the local owner, project, enabled profile, project grant, and capability/tool intersection (`project.read` / `project.context`). The Core Tool Registry and Tool Gateway enforce the read-only risk and allowlist.
+
+Only one run may be active. Provider execution uses the selected cloud provider/model, disables cross-provider fallback, and bounds the request timeout to 120 seconds. Startup recovery marks interrupted active runs as failed rather than retrying a potentially billable provider call. A user must confirm each run; an earlier approval record is not an execution token.
+
+No MCP, shell, file mutation, task/project/memory write, device action, arbitrary HTTP call, LLM-selected tool dispatch, parallel agent scheduling or general multi-step AgentLoop is exposed. See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md).
+
 
 ## Project and task rules
 
