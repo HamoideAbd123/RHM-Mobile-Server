@@ -73,6 +73,12 @@ class ModelRouter:
                 raise ValueError(
                     f"{provider} credentials or a discoverable chat model are not configured."
                 )
+            if cloud_fallback:
+                routes.extend(
+                    route
+                    for route in self._enabled_cloud_fallbacks(statuses)
+                    if route.provider != provider
+                )
             return routes
 
         if model:
