@@ -1,7 +1,7 @@
 # RHM Mobile Server — verified project status
 
 **Verification date:** 2026-12-18  
-**Main SHA:** `2a2d80ffe9f4b33f8bef092e21898288d3a32cf6`  
+**Main SHA:** `5133a06ae4967de435cd563ad5e3624d824f7f44`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
@@ -22,9 +22,9 @@ The Android app uses Flutter for UI, Kotlin for lifecycle/platform integration, 
 
 ## CI evidence
 
-- Main CI [#995](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50259241220), exact main commit `2a2d80f`: passed host Python/FastAPI/SQLite tests, ARM64 Python wheel build, Flutter unit/widget tests, Flutter analysis, Kotlin runtime tests, Android ARM64 Debug APK build, package identity validation and artifact upload.
-- The uploaded main artifact is `rhm-mobile-android-arm64-debug` (artifact ID `17211130055`). It is a Debug package, not a production update.
-- PR #26 candidate CI [#996](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50352896817), head `3423dbda1e70b5990d11dc894c490c14f3b19af6`: in progress at last observation. Do not call it green until all jobs complete successfully on this exact SHA.
+- Main CI [#995](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50259241220), exact main commit `2a2d80f`, passed the baseline Python/FastAPI/SQLite, Flutter, analysis, Kotlin and ARM64 Debug APK gates.
+- Agent v1 PR #26 exact-head CI [#1011](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50358439891) passed Python/FastAPI/SQLite, Android pydantic-core wheel, Flutter tests/analyze, Kotlin tests, ARM64 Debug APK, package ID and artifact upload before PR #26 was merged.
+- The latest main SHA `5133a06` includes PR #26 and the docs traceability merge. The CI artifact remains a Debug package (`com.rhm.rhm_mobile.debug`), not a production update.
 
 ## Provider Gateway
 
@@ -32,14 +32,13 @@ PR #24 is merged into main. The implementation now separates provider and model 
 
 Still required: live Gemini, OpenAI and DeepSeek acceptance on the phone with user-owned credentials; quota/auth/network/timeout cases; confirmation that secrets never enter logs/backups; and model discovery/selection behavior for real accounts. CI does not validate live credentials.
 
-## Agent runtime candidate
+## Agent runtime v1 — merged baseline
 
-- Superseded PR #25 was based on a pre-PR24 history and could not merge cleanly with current main.
-- PR #26 is the reconciled candidate: [read-only Agent runtime over current main](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/26).
-- Its only executable action is one explicitly confirmed `project.context` read through the pinned Core Tool Gateway, followed by one cloud summary. It includes run-scoped one-use authorization, project-grant revalidation, bounded provider timeout, CAS lifecycle transitions, restart recovery and project-only context.
-- The candidate is not merged. Exact-head CI, authorization/privacy code review and Android device testing remain required.
-- General AgentLoop, LLM-selected tools, multiple tools/steps, multi-agent scheduling, MCP, shell, file writes and external side effects remain unsupported.
-- Cancellation is cooperative during an in-flight provider request: the request is bounded and a late result is discarded, but the transport is not forcibly aborted immediately.
+- PR #26 is merged into main. Its fixed execution path is one freshly confirmed `project.context` read through the pinned Core Tool Gateway followed by one cloud summary.
+- It includes one-use run authorization, project/profile/grant revalidation, CAS lifecycle, one-active-run admission, restart recovery, project-only provider context and bounded provider timeout.
+- Exact-head CI #1011 passed Python/FastAPI/SQLite, Android wheel build, Flutter tests/analyze, Kotlin tests, ARM64 Debug APK/package identity and artifact upload.
+- It is not a general AgentLoop: no LLM-selected tools, multiple tools/steps, multi-agent scheduling, MCP, shell, file writes or external side effects.
+- Agent cancellation while the provider request is in flight remains cooperative and bounded; the Chat/SSE client cancellation work is separately implemented in PR #31 and not yet merged.
 
 ## Android device acceptance — not proven by CI
 
@@ -60,13 +59,15 @@ Still required on the target Android device:
 - Main declares `0.1.14+15`.
 - Production package: `com.rhm.rhm_mobile`; CI Debug package: `com.rhm.rhm_mobile.debug`.
 - The latest-release endpoint did not return a stable Release; no production APK/checksum pair is verified as published.
-- A SHA-256 sidecar from the same GitHub Release is not independent publisher authentication. Signed release-manifest metadata remains a future hardening item.
+- A SHA-256 sidecar from the same GitHub Release is not independent publisher authentication. PR #29 is the unmerged candidate adding a detached signed release manifest and installed signer-lineage preflight; exact-head CI and physical-device update-in-place remain open.
 - Production release tagging is blocked until physical-device acceptance, original signer/keystore continuity and update-in-place data preservation are documented. Never generate a replacement signing key merely to make CI pass.
 
 ## Active development PRs
 
-- PR #26: reconciled single-tool read-only Agent execution candidate. See exact-head CI #996 and the security/device acceptance gates above.
-- PR #25: earlier candidate branch, not based on the latest Provider Gateway main. Do not merge it; PR #26 is the reconciled replacement.
+- [PR #31 — cancellable Chat/SSE](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/31), head `12f1d3dc53a74eb1d471159b1edad911624a8e73`, is based on current main `5133a06`. It closes the active HTTPX provider response on client disconnect and bounds the SSE cleanup wait. CI #1038 is running; host Python/FastAPI/SQLite passed at last observation, wheel/Flutter/Kotlin/APK gates are still pending.
+- [PR #35 — push-to-talk voice](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/35), head `831763b603069a8716455a392a77ecc49e9ddb00`, is stacked on PR #31. CI #1043 is running after a previous cancelled attempt. It is PTT, not full-duplex Realtime.
+- [PR #29 — signed update manifest and signer continuity](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/29), head `5555874c2bfd93793fe2d90d84ed2a65acd4fd3e`. CI #1042 is running. It is not merged; no stable production release is authorized until physical signer continuity/update-in-place passes.
+- PRs #25, #28, #30 and #33 are superseded and closed; use PRs #31, #35 and #29 respectively.
 
 ## Deferred by product decision
 

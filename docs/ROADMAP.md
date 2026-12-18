@@ -1,7 +1,7 @@
 # RHM Mobile Server roadmap
 
 **Review date:** 2026-12-18  
-**Main SHA:** `2a2d80ffe9f4b33f8bef092e21898288d3a32cf6`  
+**Main SHA:** `5133a06ae4967de435cd563ad5e3624d824f7f44`  
 **App version:** `0.1.14+15`  
 **Product scope:** standalone Android runtime, app-private SQLite, cloud AI inference.
 
@@ -29,20 +29,36 @@
 
 Main CI #995 passed on exact SHA `2a2d80f`. This validates automated tests/building, not physical-device behavior.
 
-## Current implementation wave — Agent execution
+## Current implementation state — Agent, Chat cancellation, voice and updater
 
-PR [#26](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/26) rebases the bounded read-only Agent runtime on top of PR #24's merged Provider Gateway. It uses one fixed `project.context` read-only tool, a fresh per-run user confirmation, a single-use action authorization, project-grant revalidation, one active run, restart recovery and a bounded cloud summary.
+### Agent v1 — merged
 
-PR #26 is not merged. Exact-head CI #996 is in progress at last verification. Code review and real-device acceptance are required before merge. The earlier pre-rebase PR #25 must not be merged.
+PR [#26](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/26) is merged into main. Its single allowed Android operation is a freshly confirmed `project.context` read-only call through the pinned Core Tool Gateway, followed by one cloud summary. It includes one-use authorization, project-grant/profile revalidation, one active run, CAS lifecycle, restart recovery and project-only provider context. Exact-head CI #1011 passed Python/FastAPI/SQLite, Android wheel build, Flutter tests/analyze, Kotlin, ARM64 Debug APK/package identity and artifact upload.
 
-This slice is deliberately not general AgentLoop, MCP, LLM-selected tool execution, multi-step scheduling, shell access, file mutation or write-capable automation.
+It is not a general AgentLoop, LLM-selected tools, multi-step scheduling, MCP, shell access, file mutation or write-capable automation. Physical-device authorization/revocation/provider/recovery testing remains open.
 
-## P0 — candidate acceptance
+### Chat/SSE cancellation — PR #31 candidate
 
-- [ ] Finish PR #26 exact-head Python/FastAPI/SQLite, Flutter, analysis, Kotlin and ARM64 APK/package identity CI.
-- [ ] Review authorization envelope, atomic single-use consumption, project-grant revalidation, project-only context, timeout and cancellation/recovery logic.
-- [ ] Test execution on the target phone with a real provider, revocation, process interruption, low memory and persistent run UI.
-- [ ] Confirm that the only exposed operation is read-only `project.context`; no arbitrary tools are accepted.
+[PR #31](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/31) is based on current main. A thread-safe signal is propagated through FastAPI, AndroidCoreStore, ChatService and provider adapters. FastAPI polls client disconnect while provider I/O is active and closes the HTTPX response; cleanup is bounded. Flutter cancels the response subscription, stops TTS, restores the prompt and keeps the idempotency request ID. CI #1038 is in progress; Python/FastAPI/SQLite tests passed, while the ARM64 wheel/Flutter/Kotlin/APK stages remain pending.
+
+### Push-to-talk — PR #35 candidate
+
+[PR #35](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/35) is stacked on PR #31. It adds a microphone control using pinned `speech_to_text 7.3.0`, locale-aware interim transcription, explicit stop, optional on-device recognition without silent online fallback, manual transcript review before Send, and the existing Chat/SSE/TTS path. CI #1043 is in progress. It is a bounded push-to-talk cascade, not full-duplex Realtime, VAD, WebSocket or WebRTC.
+
+### Update Manager signer hardening — PR #29 candidate
+
+[PR #29](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/29) adds an independently signed release manifest, strict manifest/package/version/hash checks, installed signer-lineage preflight and fail-closed installer handoff. CI #1042 is in progress. It remains unmerged; production release acceptance and update-in-place testing are separate hard gates.
+
+PRs #25, #28, #30 and #33 are superseded/closed; do not merge those older branches.
+
+## P0 — Agent v1 phone acceptance
+
+- [x] Implement the bounded single-tool read-only runtime and integrate it with the pinned Core Tool Gateway.
+- [x] Add fresh per-run confirmation, one-use authorization envelope, grant/profile revalidation, replay prevention, one-active-run admission, CAS lifecycle and restart recovery.
+- [x] Validate that the only exposed operation is read-only `project.context`; arbitrary client-selected tools and write-capable actions are rejected.
+- [x] Complete the exact PR #26 CI gate (#1011) for Python/FastAPI/SQLite, Flutter tests/analyze, Kotlin and ARM64 Debug APK/package identity.
+- [ ] On the target phone, test real-provider run, owner/project grant revocation, permission change, process interruption, low-memory recovery and persisted result UI.
+- [ ] Verify authorization audit redaction and provider request context isolation using real project data on-device.
 
 ## P1 — live Provider Gateway acceptance
 
@@ -55,16 +71,17 @@ This slice is deliberately not general AgentLoop, MCP, LLM-selected tool executi
 
 ## P1 — Voice
 
-- [ ] Implement/validate a coordinated full-duplex transport only after a provider protocol is selected.
+- [ ] Complete and merge PTT candidate PR #35 only after exact-head CI, code review and privacy checks pass.
+- [ ] Test PTT on the target Huawei/Android phone: Arabic and Sudanese dialect, language packs, noise, permission denial/revocation, background/foreground and interruption latency.
+- [ ] Verify offline mode stays on-device and fails closed when the requested offline language/model is not available.
+- [ ] Implement/validate a coordinated full-duplex transport only after the product selects a provider protocol.
 - [ ] Add voice activity detection and turn-boundary state handling.
-- [ ] Make cancellation abort the upstream provider stream, not merely suppress late UI output.
-- [ ] Add reconnect/recovery, bounded buffers and resource limits.
-- [ ] Test Arabic/Sudanese speech, interruptions, noisy environments, microphone permissions and accessibility on the target phone.
-- [ ] Keep the feature labelled partial until those gates pass.
+- [ ] Add provider-side session cancellation, reconnect/recovery, bounded audio buffers and resource limits.
+- [ ] Keep full-duplex voice labelled partial until device acceptance passes; PTT is not a substitute for full duplex.
 
 ## P1 — MCP / Tool Gateway
 
-- [ ] After PR #26 is accepted, design Android MCP transport as a separate reviewed slice.
+- [ ] After Agent v1 passes physical-device acceptance, design Android MCP transport as a separate reviewed slice.
 - [ ] Begin with a read-only GitHub pilot through the pinned Core Tool Gateway only.
 - [ ] Require strict allowlists, scoped OAuth credentials, TLS, revocation, owner/project authorization, untrusted-output treatment and audit events.
 - [ ] Require explicit confirmation for every side effect.
@@ -73,8 +90,8 @@ This slice is deliberately not general AgentLoop, MCP, LLM-selected tool executi
 ## P2 — Update Manager and release security
 
 - [x] Stable release discovery, foreground checks, best-effort WorkManager checks, resumable download, checksum validation and Android installer handoff are implemented.
-- [ ] Add an independently authenticated signed release manifest (a checksum sidecar from the same release host is not publisher authentication).
-- [ ] Verify production package ID and signer fingerprint against the original installed app.
+- [ ] Complete PR #29 signed-manifest and signer-continuity candidate only after exact-head CI and security review pass.
+- [ ] Verify production package ID and signer lineage against the original installed app on the target phone.
 - [ ] Confirm protected release secrets and the persistent original keystore are available; never rotate/generate a replacement without an explicit migration plan.
 - [ ] Test checksum rejection, Wi-Fi loss/resume, process death, storage exhaustion and installer approval.
 - [ ] Test update-in-place and preservation of SQLite, local files, secure provider keys and preferences.
