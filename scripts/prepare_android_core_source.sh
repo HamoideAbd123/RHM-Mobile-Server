@@ -39,6 +39,10 @@ required_files=(
   "rhm_android_migrations/versions/0003_android_conversation_merge.py"
   "rhm_android_migrations/versions/0004_conversation_idempotency.py"
   "rhm_android_migrations/versions/0005_conversation_project_scope.py"
+  "rhm_android_migrations/versions/0006_android_agent_foundation.py"
+  "rhm_android_migrations/versions/0007_android_local_files.py"
+  "rhm_android_migrations/versions/0008_android_readonly_agent_runtime.py"
+  "rhm_android_migrations/versions/0009_android_agent_action_authorizations.py"
   "rhm_android_server.py"
   "rhm_android_core.py"
 )
