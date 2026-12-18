@@ -27,6 +27,191 @@ extension _ChatScreenVoice on _ChatScreenState {
     }
   }
 
+  Future<void> _toggleVoiceInput() async {
+    if (_voiceInitializing) return;
+    if (_voiceListening) {
+      await _stopVoiceInput();
+      return;
+    }
+    await _startVoiceInput();
+  }
+
+  Future<void> _startVoiceInput() async {
+    if (_voiceInitializing || _voiceListening) return;
+    if (_busy) _stopGeneration();
+
+    final epoch = ++_voiceInputEpoch;
+    _voicePlaybackEpoch++;
+    _voiceSpeechBuffer = '';
+    _voiceReplyPending = false;
+    unawaited(_tts.stop());
+    _voiceInputDraft.begin(_prompt.text);
+
+    _setState(() {
+      _voiceInitializing = true;
+      _error = null;
+      _status = 'جارٍ تهيئة التعرف الصوتي على الجهاز…';
+    });
+
+    try {
+      // SpeechToText is a shared singleton. Rebind its callbacks to this
+      // mounted ChatScreen even if Voice Diagnostics initialized it earlier.
+      _speech.errorListener = (error) =>
+          _handleVoiceRecognitionError(epoch, error);
+      _speech.statusListener = (status) =>
+          _handleVoiceRecognitionStatus(epoch, status);
+      if (!_speechInitialized) {
+        final available = await _speech.initialize();
+        if (!available) {
+          throw const FormatException(
+            'خدمة التعرف الصوتي غير متاحة. تحقق من تثبيت خدمة كلام متوافقة في Android.',
+          );
+        }
+        _speechInitialized = true;
+      }
+      if (!await _speech.hasPermission) {
+        throw const FormatException(
+          'إذن الميكروفون غير ممنوح. افتح إعدادات Android واسمح لـ RHM باستخدام الميكروفون.',
+        );
+      }
+
+      final locales = await _speech.locales();
+      final requested = _locale.toLowerCase().replaceAll('_', '-');
+      final language = requested.split('-').first;
+      final matching = locales.where((item) {
+        final candidate = item.localeId.toLowerCase().replaceAll('_', '-');
+        return candidate == requested ||
+            candidate.startsWith('$requested-') ||
+            candidate.split('-').first == language;
+      }).toList()
+        ..sort((left, right) {
+          final leftId = left.localeId.toLowerCase().replaceAll('_', '-');
+          final rightId = right.localeId.toLowerCase().replaceAll('_', '-');
+          return (leftId == requested ? 0 : 1)
+              .compareTo(rightId == requested ? 0 : 1);
+        });
+      if (matching.isEmpty) {
+        throw FormatException(
+          'لا توجد لغة تعرف صوتي مثبتة تطابق $_locale. افحص اللغات من صفحة تشخيص الصوت.',
+        );
+      }
+      if (!mounted || epoch != _voiceInputEpoch) return;
+
+      final selectedLocale = matching.first;
+      _setState(() {
+        _voiceInitializing = false;
+        _voiceListening = true;
+        _status = _offlineRecognition
+            ? 'استمع RHM الآن عبر تعرف محلي على الجهاز (${selectedLocale.localeId}). راجع النص قبل الإرسال.'
+            : 'استمع RHM الآن عبر خدمة التعرف في Android (${selectedLocale.localeId}). قد تستخدم الخدمة الشبكة؛ راجع النص قبل الإرسال.';
+      });
+
+      await _speech.listen(
+        onResult: (result) => _applyVoiceRecognitionResult(result, epoch),
+        listenOptions: SpeechListenOptions(
+          localeId: selectedLocale.localeId,
+          partialResults: true,
+          cancelOnError: true,
+          onDevice: _offlineRecognition,
+          listenFor: const Duration(seconds: 45),
+          listenMode: ListenMode.dictation,
+        ),
+      );
+    } catch (error) {
+      if (!mounted || epoch != _voiceInputEpoch) return;
+      _setState(() {
+        _voiceInitializing = false;
+        _voiceListening = false;
+        _error = error is FormatException
+            ? error.message
+            : 'تعذر بدء الإملاء الصوتي. تحقق من إذن الميكروفون وخدمة التعرف والاتصال.';
+        _status = 'لم يبدأ الاستماع. لم تُرسل أي بيانات صوتية إلى RHM.';
+      });
+    } finally {
+      if (mounted && epoch == _voiceInputEpoch && _voiceInitializing) {
+        _setState(() => _voiceInitializing = false);
+      }
+    }
+  }
+
+  void _applyVoiceRecognitionResult(
+    SpeechRecognitionResult result,
+    int epoch,
+  ) {
+    if (!mounted || epoch != _voiceInputEpoch) return;
+    final text = _voiceInputDraft.update(result.recognizedWords);
+    _prompt.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _scheduleComposerDraftSave(text);
+    if (result.finalResult) {
+      _setState(() {
+        _voiceListening = false;
+        _voiceReplyPending = _voiceInputDraft.hasRecognizedText;
+        _status = _voiceInputDraft.hasRecognizedText
+            ? 'اكتمل التعرف. راجع النص ثم اضغط إرسال؛ سيقرأ RHM الرد صوتيًا.'
+            : 'انتهى الاستماع دون نص واضح. حاول مجددًا أو اكتب رسالتك.';
+      });
+    } else {
+      _setState(() {
+        _status = 'جارٍ تحويل صوتك إلى نص…';
+      });
+    }
+  }
+
+  void _handleVoiceRecognitionStatus(int epoch, String status) {
+    if (!mounted || epoch != _voiceInputEpoch) return;
+    if (status == 'listening') {
+      _setState(() => _voiceListening = true);
+    } else if (status == 'notListening' || status == 'done') {
+      _setState(() {
+        _voiceListening = false;
+        if (_voiceInputDraft.hasRecognizedText) {
+          _voiceReplyPending = true;
+        }
+      });
+    }
+  }
+
+  void _handleVoiceRecognitionError(
+    int epoch,
+    SpeechRecognitionError error,
+  ) {
+    if (!mounted || epoch != _voiceInputEpoch) return;
+    _setState(() {
+      _voiceListening = false;
+      _voiceInitializing = false;
+      _error = error.permanent
+          ? 'توقفت خدمة التعرف الصوتي بسبب خطأ في الإعداد أو الإذن. راجع تشخيص الصوت.'
+          : 'انقطع التعرف الصوتي قبل اكتمال العبارة. احتفظ RHM بالنص الجزئي للمراجعة.';
+      if (_voiceInputDraft.hasRecognizedText) {
+        _voiceReplyPending = true;
+      }
+    });
+  }
+
+  Future<void> _stopVoiceInput() async {
+    if (!_voiceListening && !_voiceInitializing) return;
+    _setState(() {
+      _voiceListening = false;
+      _voiceInitializing = false;
+      _status = 'جارٍ إنهاء الاستماع وحفظ النص المتعرف عليه…';
+    });
+    try {
+      await _speech.stop();
+    } catch (_) {
+      // Keep recognized text even if the platform stop call fails.
+    }
+    if (!mounted) return;
+    _setState(() {
+      _voiceReplyPending = _voiceInputDraft.hasRecognizedText;
+      _status = _voiceInputDraft.hasRecognizedText
+          ? 'تم إيقاف الاستماع. راجع النص ثم اضغط إرسال.'
+          : 'أوقف الاستماع دون نص؛ يمكنك المحاولة مرة أخرى.';
+    });
+  }
+
   Future<void> _speakResponse(String text) async {
     if (!mounted) return;
     final language = _locale.split('-').first.toLowerCase();
