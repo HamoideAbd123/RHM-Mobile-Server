@@ -164,7 +164,7 @@ The signed Android release workflow is merged. PR #19's update settings and diag
 - Reads the fixed public GitHub Releases endpoint without sending the local API token.
 - Checks the exact APK and SHA-256 assets.
 - Downloads and validates the APK, then opens Android's package installer.
-- PR #42 is the unmerged candidate for a detached signed release manifest and installed-signer-lineage preflight; do not treat this as part of main until exact-head CI passes and it is merged.
+- PR #44 is the unmerged candidate for a detached signed release manifest, platform/ABI/channel/minimum-version validation and installed-signer-lineage preflight; do not treat this as part of main until exact-head CI passes and it is merged.
 - Requires the user to approve installation on a normal personal Android device.
 
 A workflow existing in the repository is not proof that a stable release is published. Verify the release tag and assets. Debug and production package IDs are separate and use separate app storage.
@@ -183,4 +183,4 @@ See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md). PR
 - The embedded runtime now contains the merged workspace, Activity, Files, encrypted Backup/Restore and Agent control plane. Agent v1 is restricted to one freshly confirmed `project.context` read-only action; there is no general AgentLoop or write-capable tool executor.
 - PR #40 integrates Chat/SSE cancellation and push-to-talk. Its exact-head CI passed in run [#50371635955](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50371635955). On-device cancellation latency and voice acceptance remain open.
 - Custom OpenAI-compatible provider URLs are pinned to validated public DNS addresses for discovery and chat; the configured host is preserved for HTTP Host/TLS SNI, redirects are disabled, and environment proxies are not trusted.
-- PR #42 is the open signed-updater hardening candidate. It is not yet merged or a published production release. The update-in-place test must preserve SQLite, local files, secure provider credentials and preferences.
+- PR #44 is the open signed-updater hardening candidate. It is not yet merged or a published production release. The update-in-place test must preserve SQLite, local files, secure provider credentials and preferences.
