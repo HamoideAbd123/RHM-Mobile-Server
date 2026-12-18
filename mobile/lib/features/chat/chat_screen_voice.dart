@@ -69,14 +69,14 @@ extension _ChatScreenVoice on _ChatScreenState {
     });
 
     try {
-      // SpeechToText is a shared singleton. Rebind its callbacks to this
-      // mounted ChatScreen even if Voice Diagnostics initialized it earlier.
-      _speech.errorListener = (error) =>
-          _handleVoiceRecognitionError(epoch, error);
-      _speech.statusListener = (status) =>
-          _handleVoiceRecognitionStatus(epoch, status);
+      // SpeechToText is a shared singleton. Supply listeners during first
+      // initialization and rebind the mutable callbacks afterward as well:
+      // initialize() returns early on an already initialized singleton.
       if (!_speechInitialized) {
-        final available = await _speech.initialize();
+        final available = await _speech.initialize(
+          onError: (error) => _handleVoiceRecognitionError(epoch, error),
+          onStatus: (status) => _handleVoiceRecognitionStatus(epoch, status),
+        );
         if (!available) {
           throw const FormatException(
             'خدمة التعرف الصوتي غير متاحة. تحقق من تثبيت خدمة كلام متوافقة في Android.',
@@ -84,6 +84,10 @@ extension _ChatScreenVoice on _ChatScreenState {
         }
         _speechInitialized = true;
       }
+      _speech.errorListener = (error) =>
+          _handleVoiceRecognitionError(epoch, error);
+      _speech.statusListener = (status) =>
+          _handleVoiceRecognitionStatus(epoch, status);
       if (!await _speech.hasPermission) {
         throw const FormatException(
           'إذن الميكروفون غير ممنوح. افتح إعدادات Android واسمح لـ RHM باستخدام الميكروفون.',
