@@ -1,6 +1,6 @@
 # RHM Mobile Server
 
-RHM is an Android application with an embedded local runtime: Flutter UI, Kotlin lifecycle/secure bridges, Chaquopy-hosted CPython, loopback FastAPI, app-private SQLite, and cloud AI providers.
+RHM is an Android application with an embedded local runtime: Flutter UI, Kotlin lifecycle/secure bridges, Chaquopy-hosted CPython, loopback FastAPI, app-private SQLite and local file blobs, with cloud AI providers.
 
 ## Accepted Android architecture
 
@@ -28,7 +28,7 @@ The pinned Core source is recorded in `mobile/android/python/RHM_CORE_SOURCE_SHA
 
 ## Verified main-branch implementation
 
-Main currently points to `2a2d80ffe9f4b33f8bef092e21898288d3a32cf6` and declares app version `0.1.14+15`.
+Main currently points to `5133a06ae4967de435cd563ad5e3624d824f7f44` and declares app version `0.1.14+15`.
 
 Merged implementation includes:
 
@@ -40,38 +40,42 @@ Merged implementation includes:
 - Project rename/archive/restore, confirmed task deletion, Activity feed, private Files, encrypted app backup/restore and Agent control-plane records (PR #22).
 - Documentation/architecture synchronization (PR #23).
 - Conservative provider/model capability registry, provider-declared model metadata, explicit fallback opt-in and timeout/error contract (PR #24).
+- Narrow Android read-only Agent execution: fixed `project.context` tool, fresh confirmation, one-use action authorization, project-grant revalidation, SQLite writer-lock serialization, bounded provider summary and interrupted-run recovery (PR #26).
 
-The merged app contains Conversations/Chat/SSE, Memory, Projects/Tasks, Activity, local Files, encrypted Backup/Restore and provider management. Its Android Chat Completions adapter exposes text chat and SSE only; model metadata is informational and does not authorize adapter capabilities.
+The merged app contains Conversations/Chat/SSE, Memory, Projects/Tasks, Activity, local Files, encrypted Backup/Restore, provider management and the first restricted Agent execution slice. The Android Chat Completions adapter exposes text chat and SSE only; model metadata is informational and does not authorize adapter capabilities.
 
-## Active Agent execution candidate
+## Active implementation candidates
 
-PR [#26](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/26) rebases the first Android read-only Agent runtime onto the current Provider Gateway baseline. It is not merged. It permits one freshly confirmed, fixed `project.context` read-only operation followed by one cloud summary. The candidate includes one-use authorization, project grant revalidation, bounded provider timeout, run lifecycle/recovery and project-only provider context.
+These are open review branches, **not merged features**:
 
-It is **not** general AgentLoop, LLM-selected tools, MCP, shell access, file mutation, multi-agent scheduling or background automation. PR #25 is the earlier pre-Provider-Gateway branch and is superseded by the reconciled PR #26 candidate.
+- [PR #29 — signed updater manifest and installed signer preflight](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/29). Adds canonical release metadata signed with the production APK key, candidate APK certificate verification and installed-package signer continuity. Exact-head CI #1042 is running; the previous #1036 failed Flutter analysis due to a duplicate `dart:typed_data` import, now removed.
+- [PR #32 — cancellable Chat/SSE generation rebased onto Agent v1](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/32). Adds a Stop action, closes the HTTP response subscription, propagates cancellation through FastAPI/Core/provider adapters, stops TTS and prevents partial-turn persistence. CI #1034 is running; Python/FastAPI/SQLite, Flutter tests and Flutter analysis passed at the last observation, with Kotlin/APK steps still pending.
+- [PR #34 — push-to-talk dictation on cancellable Chat](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/34). Adds bounded speech-to-text dictation, transcript draft handling and voice diagnostics. It depends on PR #32. CI #1039 is running; no final result is yet confirmed.
 
-## Release and test state
+The earlier PR #28 and PR #30 branches are based on an older chat-cancellation history and are superseded by the rebased PR #32 and dependent PR #34. Do not merge those older branches directly.
 
-- App version in main: `0.1.14+15`.
-- Main CI run [#995](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50259241220) passed Python/FastAPI/SQLite, Flutter tests and analysis, Kotlin tests, ARM64 packaging, package identity and artifact upload.
-- PR #26 exact-head CI run [#996](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50352896817) is the candidate validation gate; its result must be checked on the exact head before merge.
-- The CI artifact is a Debug APK with package ID `com.rhm.rhm_mobile.debug`; it is not a production update and cannot replace `com.rhm.rhm_mobile`.
-- No stable production Release with verified APK/checksum assets is currently confirmed. Do not create a stable tag until physical-device acceptance and production signing continuity are proven.
-
-A green CI run does not replace testing on the actual Android phone: lifecycle/process death, provider keys and requests, SQLite/data persistence, Files, encrypted backup/restore, voice permissions, and update-in-place all need device acceptance.
-
-## Security boundaries
+## Scope and security boundaries
 
 - FastAPI binds to loopback only and application routes require a process-local bearer token.
 - Provider keys remain in Android secure storage / controlled process memory; never put secrets in source, logs, backups, CI artifacts or Notion.
 - No silent billable provider fallback: cross-provider fallback requires both app policy and the request to opt in.
 - Custom provider transports require HTTPS and public DNS answers, pin the selected IP, preserve the hostname for Host/SNI, disable redirects and bypass environment proxies.
 - Backup archives contain SQLite and local file blobs but exclude provider keys and bearer tokens.
-- SHA-256 from the same release source is an integrity check, not independent publisher authentication. A signed release manifest remains a hardening task.
+- MCP is not exposed by the embedded Android runtime. The runtime availability allowlist and regression test deliberately keep the MCP destination hidden until Android transport, scoped authorization, TLS, revocation and audit gates are implemented.
+- A checksum sidecar from the same release host is not independent publisher authentication. PR #29 proposes a signed release manifest, but it is not yet merged into main.
 - Android's package installer requires user approval on ordinary devices; silent self-installation is not promised.
+
+## Release and acceptance state
+
+- Main version: `0.1.14+15`.
+- Main CI #995 passed on the earlier main baseline; PR #26's earlier full run #1000 also passed on its earlier candidate head. Newer exact-head CI remains required for each open branch.
+- CI debug artifacts use `com.rhm.rhm_mobile.debug`; production uses `com.rhm.rhm_mobile`. A debug APK is not a production update.
+- No stable production Release with verified signed manifest, APK/checksum assets and device update-in-place acceptance is confirmed.
+- A green CI run does not replace testing on the actual Android phone: lifecycle/process death, provider keys and requests, SQLite/data persistence, Files, encrypted backup/restore, microphone permissions, voice quality and update-in-place all need device acceptance.
 
 ## Build and test
 
-See the repository workflow and scripts for the supported toolchain. CI runs host Python integration tests, builds the ARM64 `pydantic-core` wheel, runs Flutter tests/analyze and Kotlin tests, then builds and validates the Android ARM64 Debug APK.
+CI runs host Python integration tests, builds the ARM64 `pydantic-core` wheel, runs Flutter tests/analyze and Kotlin tests, then builds and validates the Android ARM64 Debug APK.
 
 - [Notion specification implementation matrix](docs/NOTION_SPEC_IMPLEMENTATION_2026-12-17.md)
 - [Verified project status](docs/STATUS.md)
