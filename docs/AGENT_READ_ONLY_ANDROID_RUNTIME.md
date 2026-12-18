@@ -2,7 +2,7 @@
 
 **State:** feature-branch candidate; not merged to `main` and not in a published APK.  
 **Core source pin:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`.  
-**SQLite revision:** `0008_android_readonly_agent_runtime`.
+**SQLite revision:** `0009_android_agent_action_authorizations`.
 
 ## Scope
 
@@ -37,7 +37,7 @@ A user creates an Agent profile, grants it `project.read` and `project.context` 
 ## SQLite and source pin
 
 - Migration `0008_android_readonly_agent_runtime` normalizes legacy `read_project` profile/grant identifiers to the fixed `project.context` tool name.
-- `AndroidCoreStore.initialize()` now requires and upgrades through revision 0008.
+- `AndroidCoreStore.initialize()` now requires and upgrades through revision 0009. Revision 0008 normalizes the tool identifier; revision 0009 persists one-use run-scoped action authorization.
 - The source-preparation check explicitly verifies the pinned Core `tool_gateway.py`, `tool_registry.py` and Android read-only `service.py` facade.
 - Backup validation accepts the new supported schema revision and retains the existing encrypted backup policy. Provider keys and process bearer tokens remain excluded.
 
