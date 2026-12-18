@@ -37,17 +37,17 @@ PR [#26](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/26) is merged i
 
 It is not a general AgentLoop, LLM-selected tools, multi-step scheduling, MCP, shell access, file mutation or write-capable automation. Physical-device authorization/revocation/provider/recovery testing remains open.
 
-### Chat/SSE cancellation — PR #31 candidate
+### Chat/SSE cancellation — merged in PR #40
 
-[PR #31](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/31) is based on current main. A thread-safe signal is propagated through FastAPI, AndroidCoreStore, ChatService and provider adapters. FastAPI polls client disconnect while provider I/O is active and closes the HTTPX response; cleanup is bounded. Flutter cancels the response subscription, stops TTS, restores the prompt and keeps the idempotency request ID. CI #1038 is in progress; Python/FastAPI/SQLite tests passed, while the ARM64 wheel/Flutter/Kotlin/APK stages remain pending.
 
-### Push-to-talk — PR #35 candidate
 
-[PR #35](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/35) is stacked on PR #31. It adds a microphone control using pinned `speech_to_text 7.3.0`, locale-aware interim transcription, explicit stop, optional on-device recognition without silent online fallback, manual transcript review before Send, and the existing Chat/SSE/TTS path. CI #1043 is in progress. It is a bounded push-to-talk cascade, not full-duplex Realtime, VAD, WebSocket or WebRTC.
+### Push-to-talk — integrated in PR #40; voice remains partial
 
-### Update Manager signer hardening — PR #29 candidate
+PR #40 includes a microphone control using pinned `speech_to_text 7.3.0`, locale-aware interim transcription, explicit stop, optional on-device recognition without silent online fallback, manual transcript review before Send, and the existing Chat/SSE/TTS path. This is a bounded push-to-talk cascade, not full-duplex Realtime, VAD, WebSocket or WebRTC. Arabic/Sudanese quality, offline language availability, microphone permission revocation and background/foreground behavior remain phone-acceptance items.
 
-[PR #29](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/29) adds an independently signed release manifest, strict manifest/package/version/hash checks, installed signer-lineage preflight and fail-closed installer handoff. CI #1042 is in progress. It remains unmerged; production release acceptance and update-in-place testing are separate hard gates.
+### Update Manager signer hardening — PR #42 candidate
+
+[PR #42](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/42) carries the signed-manifest and installed-signer-continuity implementation onto current main. It binds the APK name, size, SHA-256, package ID, tag and version; tests JKS/PKCS12 signing, rejects nonstandard trusted-host redirect ports and supports cancellation of checksum/manifest requests. Current head `f31fcbdfe7378691fbc4eed1e11c6c34cf517eb5`; exact-head CI [#50383981054](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50383981054) is in progress. Production update-in-place remains a separate hard gate.
 
 PRs #25, #28, #30 and #33 are superseded/closed; do not merge those older branches.
 
@@ -71,7 +71,7 @@ PRs #25, #28, #30 and #33 are superseded/closed; do not merge those older branch
 
 ## P1 — Voice
 
-- [ ] Complete and merge PTT candidate PR #35 only after exact-head CI, code review and privacy checks pass.
+
 - [ ] Test PTT on the target Huawei/Android phone: Arabic and Sudanese dialect, language packs, noise, permission denial/revocation, background/foreground and interruption latency.
 - [ ] Verify offline mode stays on-device and fails closed when the requested offline language/model is not available.
 - [ ] Implement/validate a coordinated full-duplex transport only after the product selects a provider protocol.
@@ -90,7 +90,7 @@ PRs #25, #28, #30 and #33 are superseded/closed; do not merge those older branch
 ## P2 — Update Manager and release security
 
 - [x] Stable release discovery, foreground checks, best-effort WorkManager checks, resumable download, checksum validation and Android installer handoff are implemented.
-- [ ] Complete PR #29 signed-manifest and signer-continuity candidate only after exact-head CI and security review pass.
+- [ ] Complete PR #42 signed-manifest and signer-continuity candidate only after exact-head CI and security review pass.
 - [ ] Verify production package ID and signer lineage against the original installed app on the target phone.
 - [ ] Confirm protected release secrets and the persistent original keystore are available; never rotate/generate a replacement without an explicit migration plan.
 - [ ] Test checksum rejection, Wi-Fi loss/resume, process death, storage exhaustion and installer approval.
