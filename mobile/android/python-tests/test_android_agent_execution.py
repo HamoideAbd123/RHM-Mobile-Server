@@ -121,6 +121,71 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         self.assertEqual(generate.call_args.kwargs["allow_cloud_fallback"], False)
         self.assertEqual(generate.call_args.kwargs["timeout_seconds"], 120)
 
+    def test_revoked_project_grant_is_rechecked_before_tool_invocation(self):
+        import uuid
+        from sqlalchemy import text
+
+        project_id, _agent_id, run_id = self._create_run(suffix="revoked-grant")
+        control = self.app.state.agent_control_plane
+        context = control.start_run_for_execution(run_id, confirmed=True)
+        with self.app.state.core_store.session() as db:
+            db.execute(
+                text(
+                    "DELETE FROM agent_project_grants WHERE owner_id=:owner "
+                    "AND project_id=:project AND agent_id=:agent"
+                ),
+                {
+                    "owner": "android-local-owner-v1",
+                    "project": uuid.UUID(project_id).hex,
+                    "agent": context["agent_id"],
+                },
+            )
+            db.commit()
+
+        executor = self.app.state.agent_executor
+        with patch.object(executor._registry, "execute") as execute_tool:
+            with self.assertRaises(PermissionError):
+                executor._execute_project_context(context)
+        execute_tool.assert_not_called()
+
+    def test_android_agent_runtime_rejects_local_ollama_profiles(self):
+        from sqlalchemy import text
+
+        _project_id, agent_id, run_id = self._create_run(suffix="no-ollama")
+        with self.app.state.core_store.session() as db:
+            db.execute(
+                text(
+                    "UPDATE agent_profiles SET provider='ollama' "
+                    "WHERE owner_id=:owner AND agent_id=:agent"
+                ),
+                {"owner": "android-local-owner-v1", "agent": agent_id},
+            )
+            db.commit()
+
+        response = self.client.post(
+            f"/agent-runs/{run_id}/execute",
+            headers=self.headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(response.status_code, 403, response.text)
+        current = self.client.get(f"/agent-runs/{run_id}", headers=self.headers)
+        self.assertEqual(current.json()["status"], "planned")
+
+    def test_execute_endpoint_rejects_caller_supplied_tool_names(self):
+        _project_id, _agent_id, run_id = self._create_run(suffix="fixed-tool")
+        response = self.client.post(
+            f"/agent-runs/{run_id}/execute",
+            headers=self.headers,
+            json={
+                "confirm": True,
+                "tool_name": "task.delete",
+                "arguments": {"id": "arbitrary"},
+            },
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+        current = self.client.get(f"/agent-runs/{run_id}", headers=self.headers)
+        self.assertEqual(current.json()["status"], "planned")
+
     def test_confirmation_is_required_and_does_not_change_planned_run(self):
         _project_id, _agent_id, run_id = self._create_run()
         response = self.client.post(
