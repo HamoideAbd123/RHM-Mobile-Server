@@ -16,12 +16,12 @@ A user creates an Agent profile, grants it `project.read` and `project.context` 
 2. `POST /agent-runs/{run_id}/execute` accepts only `{"confirm": true}`. Extra caller-supplied fields are rejected.
 3. The server transitions the run to `running` with a compare-and-set update and enforces one active run for the Android owner.
 4. It reloads the profile, project and grant, then intersects capabilities and tools. The only accepted capability/tool pair is `project.read` / `project.context`.
-5. It revalidates the same project grant and enabled profile again immediately before sending the retrieved context to the selected cloud provider. A revocation between the read and cloud submission blocks the provider call.
 5. It issues a short-lived process-HMAC action envelope bound to owner, project, agent, run, exact tool, and canonical argument hash. The envelope is single-use and is never accepted from the client.
 6. It revalidates the run and grant immediately before dispatch. Only the pinned Core `ToolRegistry` / `Tool Gateway` can invoke `project.context`; no other `ToolSpec` is reachable from this executor.
-7. Project-context output is treated as untrusted data. A final single cloud completion is generated with the profile's selected provider/model, no cross-provider fallback, and a profile-bounded HTTP timeout of at most 120 seconds.
-8. The final text, state transition and audit event are persisted. A failed provider or invalid result is stored as a safe failure record.
-9. Startup recovery marks any `queued`, `assigned` or `running` run left by a process interruption as failed. It never silently replays a potentially billable provider request.
+7. It revalidates the same enabled profile and project grant once more immediately before sending retrieved context to the selected cloud provider. A revocation between retrieval and cloud submission blocks the provider call.
+8. Project-context output is treated as untrusted data. A final single cloud completion is generated with the profile's selected provider/model, no cross-provider fallback, and a profile-bounded HTTP timeout of at most 120 seconds.
+9. The final text, state transition and audit event are persisted. A failed provider or invalid result is stored as a safe failure record.
+10. Startup recovery marks any `queued`, `assigned` or `running` run left by a process interruption as failed. It never silently replays a potentially billable provider request.
 
 ## Security boundaries
 
@@ -46,10 +46,12 @@ A user creates an Agent profile, grants it `project.read` and `project.context` 
 - Confirmed read-only execution returns and persists a result.
 - Missing confirmation leaves the run planned.
 - Revoking a project grant after run start blocks the tool before invocation.
+- Revoking a project grant after the read but before cloud submission blocks the provider request.
 - Local Ollama profiles are rejected.
 - Caller-supplied tool names/arguments are rejected by the API schema.
 - Only one run can be active.
 - Running cancellation cannot be overwritten by a late completion.
+- Cancellation while the provider request is in flight discards the late result.
 - Interrupted runs are failed and not replayed.
 - Action-envelope argument binding, expiration, signature and replay checks.
 - Provider request timeout is bounded and normalized separately from network errors.
