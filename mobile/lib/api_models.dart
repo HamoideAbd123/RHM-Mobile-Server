@@ -39,6 +39,7 @@ class RhmModelCatalogEntry {
     required this.modelId,
     required this.metadataSource,
     required this.metadataState,
+    this.displayName,
     this.modelCapabilities,
     this.contextWindow,
     this.maxOutputTokens,
@@ -48,6 +49,7 @@ class RhmModelCatalogEntry {
   final String modelId;
   final String metadataSource;
   final String metadataState;
+  final String? displayName;
   final Map<String, dynamic>? modelCapabilities;
   final int? contextWindow;
   final int? maxOutputTokens;
@@ -58,6 +60,7 @@ class RhmModelCatalogEntry {
         value['model_id'] is! String ||
         value['metadata_source'] is! String ||
         value['metadata_state'] is! String ||
+        (value['display_name'] != null && value['display_name'] is! String) ||
         (value['model_capabilities'] != null &&
             value['model_capabilities'] is! Map)) {
       throw const RhmApiException('Invalid model catalog entry.');
@@ -74,6 +77,7 @@ class RhmModelCatalogEntry {
       modelId: value['model_id'] as String,
       metadataSource: value['metadata_source'] as String,
       metadataState: value['metadata_state'] as String,
+      displayName: value['display_name'] as String?,
       modelCapabilities: rawCapabilities is Map
           ? Map<String, dynamic>.from(rawCapabilities)
           : null,
