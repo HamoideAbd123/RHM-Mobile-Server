@@ -56,7 +56,7 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('minimal composer has no project or voice controls', (tester) async {
+  testWidgets('composer exposes an explicit voice dictation control', (tester) async {
     final controller = TextEditingController();
     await tester.pumpWidget(
       MaterialApp(
@@ -65,10 +65,12 @@ void main() {
           body: RhmChatComposer(
             controller: controller,
             isBusy: false,
+            isListening: false,
             onTextChanged: (_) {},
             directionFor: (_) => TextDirection.rtl,
             onSend: () {},
             onStop: () {},
+            onVoiceInput: () {},
           ),
         ),
       ),
@@ -76,7 +78,8 @@ void main() {
 
     expect(find.byType(TextField), findsOneWidget);
     expect(find.byType(DropdownButton<String>), findsNothing);
-    expect(find.byIcon(Icons.mic_none_rounded), findsNothing);
+    expect(find.byTooltip('إملاء صوتي'), findsOneWidget);
+    expect(find.byIcon(Icons.mic_none_rounded), findsOneWidget);
     expect(find.byIcon(Icons.volume_off_outlined), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -113,6 +116,37 @@ void main() {
     expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     await tester.tap(find.byTooltip('إيقاف التوليد'));
+    expect(stopped, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
+  testWidgets('voice dictation stop remains available while generation is busy', (tester) async {
+    final controller = TextEditingController();
+    var stopped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: RhmTheme.dark,
+        home: Scaffold(
+          body: RhmChatComposer(
+            controller: controller,
+            isBusy: true,
+            isListening: true,
+            onTextChanged: (_) {},
+            directionFor: (_) => TextDirection.rtl,
+            onSend: () {},
+            onStop: () {},
+            onVoiceInput: () => stopped = true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byTooltip('إيقاف الاستماع'), findsOneWidget);
+    expect(find.byIcon(Icons.stop_circle_outlined), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+    await tester.tap(find.byTooltip('إيقاف الاستماع'));
     expect(stopped, isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
