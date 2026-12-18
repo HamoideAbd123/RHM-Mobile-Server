@@ -83,7 +83,7 @@ class OpenAICompatibleProvider:
         response = None
         received_content = False
         try:
-            with httpx.Client(timeout=60, follow_redirects=False) as client:
+            with httpx.Client(timeout=60, follow_redirects=False, trust_env=False) as client:
                 with client.stream(
                     "POST",
                     f"{self.base_url}/chat/completions",
@@ -142,7 +142,7 @@ class OpenAICompatibleProvider:
             ],
         }
         try:
-            with httpx.Client(timeout=60, follow_redirects=False) as client:
+            with httpx.Client(timeout=60, follow_redirects=False, trust_env=False) as client:
                 response = client.post(
                     f"{self.base_url}/chat/completions",
                     headers=self._request_headers,
