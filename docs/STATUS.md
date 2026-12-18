@@ -1,79 +1,76 @@
 # RHM Mobile Server — verified project status
 
 **Status date:** 2026-12-18  
-**Main baseline:** `41e00d87aea26d7a1563b8820ccea15790345435`  
-**Expanded implementation branch:** `feature/notion-spec-completion-2026-12-17` / PR #22 (open; not merged)  
-**Candidate merge commit:** `5fb2735ddc046f529308a0f12e407bc4a5cc34b1` (contains current `main` and the feature branch as parents)  
+**Main baseline:** `e2f1779a1af562e5e8f5dd7f4888f2d04e002095`  
+**Merged implementation:** PR #22, merge commit `e2f1779a1af562e5e8f5dd7f4888f2d04e002095`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`  
-**Application version in main baseline:** `0.1.14+15`
+**Application version in main:** `0.1.14+15`
 
 ## Merged in main
 
 - PR #16: embedded Android runtime feasibility and Core/SQLite foundation.
 - PR #17: dynamic cloud-provider onboarding, secure credential bridge, custom OpenAI-compatible providers and provider lifecycle management.
 - PR #18: signed Android production release workflow.
-- PR #19: automatic app-update settings, diagnostics and download verification.
-- PR #21: project-context retrieval and audited Task PATCH/API parity (merged 2026-12-18, merge commit `41e00d87aea26d7a1563b8820ccea15790345435`).
+- PR #19: app-update settings, diagnostics and download verification.
+- PR #21: project-context retrieval and audited Task PATCH/API parity.
+- PR #22: project rename/archive/restore and conversation-scope propagation; task deletion; authenticated Activity feed; app-private local Files; encrypted full-app backup/restore; Agent profiles, grants, planned runs, approval records and validated multi-agent DAG plans; custom-provider DNS/IP pinning and proxy/redirect hardening.
 
-The main baseline contains Flutter, Kotlin/Chaquopy, loopback FastAPI/Uvicorn, app-private SQLite, Projects/Tasks list/create, project context, Task PATCH, Memory CRUD/search, Conversation CRUD/history, Core ChatService/SSE and built-in/dynamic cloud-provider discovery.
+The merged baseline contains Flutter, Kotlin/Chaquopy, loopback FastAPI/Uvicorn, app-private SQLite, Conversations/Chat/SSE, Memory, Projects/Tasks, dynamic cloud-provider onboarding, Activity, Files, encrypted Backup/Restore, and the Agent control plane.
 
-## Proposed Notion-spec work in the implementation branch
+## Architecture and product boundary
 
-- Project rename/archive/restore and propagation of project renames to existing conversation scopes.
-- Explicit-confirmation task deletion and its UI/audit integration; project context and Task PATCH are already in `main` through PR #21.
-- Authenticated Activity feed with filters, pagination and safe payload redaction.
-- App-private Files repository with allowlisted uploads, 10 MiB size bound, file-signature checks, SHA-256 verification, explicit delete and text/image/PDF previews.
-- Owner-scoped Agent profiles, explicit project grants, planned runs, human approval records and multi-agent DAG plan persistence using pinned Core contracts.
-- Full encrypted application backup containing SQLite and local file blobs, with AES-256-GCM/PBKDF2, manifest/hash/schema validation and recovery copies.
-- Updated README, API contract, architecture, backup guide and Notion implementation matrix.
+- Flutter is the Android UI.
+- Kotlin owns Android lifecycle, secure native bridges and platform integrations.
+- Chaquopy hosts the selected Python Core/FastAPI services in the app process.
+- FastAPI binds only to `127.0.0.1:8765` and requires the process-local bearer token for application routes.
+- SQLite and file blobs are app-private. PostgreSQL and the separate Core repository are not modified by this mobile integration.
+- Cloud inference is used; local Ollama inference is not part of the Android MVP.
+- No Termux, PRoot, Debian userland, boot receiver, always-on daemon or laptop connection is required for normal app operation.
+- Multi-device synchronization is deferred and optional.
 
-**Important execution boundary:** Agent profiles/plans/approvals are only a control plane. No AgentLoop, background execution, Tool Gateway, MCP or external write side effect is enabled. An approved review record does not run the requested operation.
+## CI evidence
 
-The PR #22 branch-only features are not in `main` or any published APK. PR #22 remains open and must pass CI on its exact latest head and code review before merge. Do not expect the new Activity, Files, Agent-planning or full-backup screens/routes in an installed APK until PR #22 is merged and a new signed production release is published.
-
-## CI evidence and limitations
-
-The candidate merge commit above triggered a new CI run. The run must be checked against the exact latest branch SHA; do not treat queued, in-progress, cancelled, or older runs as proof of success. Earlier intermediate heads had failures during development; those results do not determine the result for the current candidate.
-
-CI must pass all of:
-1. Python FastAPI/Core SQLite integration tests, including project/task, activity, Agent control-plane/DAG, local file and full backup/restore cases.
-2. Flutter API, widget tests and static analysis.
-3. Kotlin runtime/backup crypto unit tests.
-4. Android ARM64 debug packaging and package identity checks.
-
-Even green CI does not validate Chaquopy on a physical phone, real provider keys, Android document picker/MediaStore, process death during full restore, low-storage behavior or update-in-place data retention.
+- PR-head CI run [#926](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50231685343) completed successfully on `5f57f635e336f493db119be6c6086f111574d0e3`. It passed Python/FastAPI/SQLite tests, Flutter tests and analysis, Kotlin runtime/backup tests, Android ARM64 debug packaging, package identity checks and artifact upload.
+- Post-merge CI run [#928](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50240995098) completed successfully on the exact main merge commit `e2f1779a1af562e5e8f5dd7f4888f2d04e002095`, including all the same build and test stages.
+- Green CI proves the automated pipeline and debug packaging passed. It does not replace real-device acceptance or establish that a stable production APK was published.
 
 ## Remaining embedded-runtime gaps
 
-- Actual AgentLoop execution, bounded concurrent scheduling, runtime admission/recovery and tool invocation are not implemented. Current Agent runs are planned records only.
-- MCP client/transport, registry, tools, resources/prompts and Core Tool Gateway invocation are not integrated.
-- Full-duplex realtime voice, VAD, provider cancellation, reconnect/recovery and Arabic/Sudanese acceptance remain incomplete.
-- Cross-device synchronization is deferred by the December 15 standalone decision.
-- Device administration, notifications and server-side Python/Next.js update operations are not mounted in the embedded API.
-- Core Task has no due date, dependencies, assignee or recurring schedule fields; do not claim these exist.
-
-The embedded navigation gate may expose Activity, local Files and Agent planning/approval screens from this proposed branch, but must continue to hide unsupported execution, MCP, Devices, Notifications and server-update destinations.
+- **Physical-device acceptance:** cold start/stop, process death, persistence, project/task/memory/chat flows, files, backup/restore, provider calls, permissions, low-memory and update-in-place still require testing on the target Android phone.
+- **Provider Gateway:** dynamic onboarding and provider routing exist. Complete model-capability parity, secure credential UX and live Gemini → OpenAI → DeepSeek acceptance remain to be closed against the Notion P0–P4 gates.
+- **Agent execution:** Agent profiles/grants/plans/approvals are durable control-plane records only. AgentLoop, bounded concurrency admission, execution-time grant revalidation, crash recovery, true cancellation and audited tool dispatch are not implemented.
+- **MCP:** embedded Android MCP transport/registry, resources/prompts, Tool Gateway integration, OAuth identity/scopes and tool invocation are not implemented.
+- **Voice:** STT/TTS, local audio library and chat SSE are partial. Full-duplex transport, VAD, provider-side cancellation, reconnect/recovery and Arabic/Sudanese evaluation remain incomplete.
+- **Update Manager:** release discovery and installer handoff exist. Independent manifest signing, resumable/progress-aware downloads, WorkManager checks, signed release channels and update rollback acceptance remain incomplete.
+- Cross-device synchronization, laptop runtime, device administration, full-server notifications and local inference remain deferred by the Android standalone MVP decision.
 
 ## Release state
 
-The signed production release workflow and in-app update diagnostics are merged, but a workflow is not a published release. Verify the actual stable tag, latest GitHub Release and APK/checksum assets before claiming an APK is available. Android update installation requires user approval through the package installer on normal personal devices.
+- The Android signed production release workflow and in-app update UI are merged.
+- `mobile/pubspec.yaml` currently declares `0.1.14+15`.
+- The GitHub latest-release endpoint returned 404 at the latest verification. No stable APK/checksum release is currently verified as published.
+- Do not push a stable release tag until physical-device acceptance, production signing identity continuity, update-in-place data preservation and backup/restore recovery tests have passed.
+- Android package installation/update continues through Android's installer and user approval; silent installation is not promised.
 
 ## Device acceptance checklist
 
 Still required on the user's phone:
-- Cold start, embedded server start/stop and restart after Android kills the app.
-- Project context/rename/archive, task edit/delete, Memory CRUD, conversation history and streamed chat.
-- Real Gemini/DeepSeek/OpenAI requests, quotas, rate limits and network-failure behavior.
-- Activity filters/pagination and audit redaction.
-- File uploads, Arabic filenames, document preview, delete, storage exhaustion and file integrity validation.
-- Full app backup and restore on the same and a clean second installation, including local file contents, wrong-passphrase and tamper rejection.
-- Agent profile/grant/plan/approval persistence across app process death; verify no external operation is executed.
-- Signed update over the previous production version with SQLite, file blobs and secure-stored provider keys preserved.
-- Arabic RTL, English LTR, voice permissions, low-memory and storage-limit behavior.
+- Cold start, embedded server start/stop, Android process death and safe restart.
+- Conversation history, streamed chat, retries, project context and project/task mutations.
+- Memory CRUD/search, provenance and cross-project isolation.
+- Activity filters, pagination and redaction.
+- Local file upload/download/preview/delete, Arabic filenames and low-storage behavior.
+- Full encrypted backup and restore on the same and a clean second installation; wrong-passphrase, tamper, process-death and storage-boundary cases.
+- Agent plan/approval persistence and confirmation that no external action runs without execution-time authorization.
+- Real Gemini/OpenAI/DeepSeek requests, quotas, network failures and custom-provider pinned transport.
+- Signed update over the previous production install with SQLite, file blobs and provider credentials preserved.
+- Arabic RTL, English LTR, voice permissions, accessibility, low-memory and resource behavior.
 
-## Explicit guardrails
+## Execution guardrails
 
-- No changes to the separate Core repository.
-- No direct unreviewed changes to `main`.
-- No stable release or signed APK claim without verifying GitHub Release assets.
-- No API keys, tokens, passphrases, private keys or signing secrets in repository code, test fixtures or logs.
+- All new work starts from the latest `main` on a feature branch and goes through a reviewable PR.
+- Do not modify the separate Core repository or the user's existing Termux/PostgreSQL environment as part of Android work.
+- Do not merge unreviewed changes directly to `main`.
+- No secrets, API keys, passphrases, private keys or production data in code, fixtures, GitHub artifacts or logs.
+- Keep Agent execution and MCP hidden/disabled until authorization, transport and audit requirements pass.
+- A feature is complete only with code, tests, CI evidence and device acceptance where applicable.
