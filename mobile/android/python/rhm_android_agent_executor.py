@@ -318,9 +318,10 @@ class AndroidReadOnlyAgentExecutor:
             )
             self._ensure_still_running(run_id, owner_id)
             final_prompt = self._build_final_prompt(completion_context, tool_data)
-            # ChatService supplies the provider adapter, project scoping, memory
-            # retrieval and prompt-injection boundary. Use its pinned internal
-            # generation method so only the AgentRun is written as the final result.
+            # Reuse ChatService's provider adapter and prompt-injection boundary,
+            # but disable its normal memory search: regular chat also retrieves
+            # unscoped global memories, which this project-only confirmation does
+            # not authorize. The project.context result remains the sole tool input.
             with self._core_store.session() as db:
                 self._ensure_still_running(run_id, owner_id)
                 response = ChatService(db)._generate(
@@ -329,6 +330,7 @@ class AndroidReadOnlyAgentExecutor:
                     preferred_provider=completion_context["provider"],
                     preferred_model=completion_context["model"],
                     allow_cloud_fallback=False,
+                    include_relevant_memories=False,
                     timeout_seconds=min(
                         completion_context["timeout_seconds"],
                         _MAX_PROVIDER_REQUEST_TIMEOUT_SECONDS,
