@@ -715,7 +715,7 @@ void main() {
         List<Object?> dependencies = const [],
       }) async {
         final bytes = _apkBytes();
-        final checksumText = '\${_checksum(bytes)}  app-release.apk\n';
+        final checksumText = '${_checksum(bytes)}  app-release.apk\n';
         final update = RhmUpdateService.parseRelease(
           _releaseForApk(bytes, checksumText),
           currentVersion: '0.1.5',
@@ -742,7 +742,7 @@ void main() {
           if (request.url == update.apkDownloadUri) {
             return http.Response.bytes(bytes, 200, request: request);
           }
-          fail('Unexpected update request: \${request.url}');
+          fail('Unexpected update request: ${request.url}');
         });
         final updater = RhmUpdateService(
           httpClient: client,
@@ -753,7 +753,7 @@ void main() {
           throwsA(isA<RhmUpdateException>()),
         );
         expect(
-          await File('\${directory.path}/rhm-update-0.1.6.apk').exists(),
+          await File('${directory.path}/rhm-update-0.1.6.apk').exists(),
           isFalse,
         );
         updater.close();
