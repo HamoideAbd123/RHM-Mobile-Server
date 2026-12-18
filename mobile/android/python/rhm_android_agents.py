@@ -8,6 +8,7 @@ An approval decision is a durable human decision record, not an execution permit
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -1169,6 +1170,202 @@ class AndroidAgentControlPlane:
             if recovered:
                 db.commit()
         return recovered
+
+    def approve_action_envelope(
+        self,
+        run_id: str,
+        *,
+        envelope_digest: str,
+        arguments_sha256: str,
+        tool_name: str,
+        policy_version: str,
+        issued_at: float,
+        expires_at: float,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict:
+        if tool_name != "project.context":
+            raise PermissionError("Only project.context can receive an Android action approval")
+        for digest in (envelope_digest, arguments_sha256):
+            if not isinstance(digest, str) or len(digest) != 64:
+                raise ValueError("Action approval digests must be SHA-256 values")
+        if policy_version != "android-agent-read-only-v1":
+            raise PermissionError("Unsupported action policy version")
+        now = time.time()
+        if issued_at > now + 5 or expires_at <= now or expires_at - issued_at > 30:
+            raise PermissionError("Action approval is expired or outside its validity window")
+
+        context = self.revalidate_running_tool(
+            run_id,
+            tool_name=tool_name,
+            arguments={"name": self.get_run(run_id, owner_id=owner_id)["project_name"]}
+                if "project_name" in self.get_run(run_id, owner_id=owner_id)
+                else {"name": self._project_name_for_run(run_id, owner_id)},
+            owner_id=owner_id,
+        )
+        authorization_id = uuid.uuid4().hex
+        with self._core_store.session() as db:
+            row = db.execute(
+                text(
+                    "SELECT status, agent_id, project_id FROM agent_runs "
+                    "WHERE owner_id=:owner AND run_id=:run"
+                ),
+                {"owner": owner_id, "run": run_id},
+            ).mappings().first()
+            if row is None or row["status"] != AgentRunStatus.RUNNING.value:
+                raise PermissionError("A running agent task is required for action approval")
+            if (
+                row["agent_id"] != context["agent_id"]
+                or str(uuid.UUID(str(row["project_id"]))) != context["project_id"]
+            ):
+                raise PermissionError("Action approval scope changed before persistence")
+            db.execute(
+                text(
+                    """
+                    INSERT INTO agent_action_authorizations (
+                        authorization_id, owner_id, run_id, agent_id, project_id,
+                        tool_name, arguments_sha256, envelope_sha256, policy_version,
+                        approved_by, approved_at, expires_at, consumed_at
+                    ) VALUES (
+                        :authorization_id, :owner, :run, :agent, :project,
+                        :tool, :arguments_sha256, :envelope_sha256, :policy,
+                        :approved_by, :approved_at, :expires_at, NULL
+                    )
+                    """
+                ),
+                {
+                    "authorization_id": authorization_id,
+                    "owner": owner_id,
+                    "run": run_id,
+                    "agent": context["agent_id"],
+                    "project": uuid.UUID(context["project_id"]).hex,
+                    "tool": tool_name,
+                    "arguments_sha256": arguments_sha256,
+                    "envelope_sha256": envelope_digest,
+                    "policy": policy_version,
+                    "approved_by": owner_id,
+                    "approved_at": now,
+                    "expires_at": expires_at,
+                },
+            )
+            record_event(
+                db,
+                event_type="agent_run",
+                actor="user",
+                action="agent_action.approved",
+                entity_type="agent_run",
+                payload={
+                    "run_id": run_id,
+                    "authorization_id": authorization_id,
+                    "tool": tool_name,
+                    "envelope_sha256": envelope_digest,
+                    "policy_version": policy_version,
+                    "expires_at": expires_at,
+                },
+            )
+            db.commit()
+        return {
+            "authorization_id": authorization_id,
+            "run_id": run_id,
+            "envelope_sha256": envelope_digest,
+            "expires_at": expires_at,
+        }
+
+    def _project_name_for_run(
+        self,
+        run_id: str,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> str:
+        with self._core_store.session() as db:
+            row = db.execute(
+                text(
+                    "SELECT p.name FROM agent_runs r "
+                    "JOIN projects p ON p.id = r.project_id "
+                    "WHERE r.owner_id=:owner AND r.run_id=:run"
+                ),
+                {"owner": owner_id, "run": run_id},
+            ).first()
+            if row is None:
+                raise KeyError("Agent run project not found")
+            return row[0]
+
+    def consume_action_envelope(
+        self,
+        run_id: str,
+        *,
+        envelope_digest: str,
+        arguments_sha256: str,
+        tool_name: str,
+        policy_version: str,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict:
+        if tool_name != "project.context":
+            raise PermissionError("Only project.context can be dispatched on Android")
+        if policy_version != "android-agent-read-only-v1":
+            raise PermissionError("Unsupported action policy version")
+        project_name = self._project_name_for_run(run_id, owner_id)
+        context = self.revalidate_running_tool(
+            run_id,
+            tool_name=tool_name,
+            arguments={"name": project_name},
+            owner_id=owner_id,
+        )
+        now = time.time()
+        with self._core_store.session() as db:
+            row = db.execute(
+                text(
+                    "SELECT * FROM agent_action_authorizations "
+                    "WHERE owner_id=:owner AND run_id=:run"
+                ),
+                {"owner": owner_id, "run": run_id},
+            ).mappings().first()
+            if row is None:
+                raise PermissionError("No current user approval exists for this action")
+            expected = {
+                "agent_id": context["agent_id"],
+                "project_id": uuid.UUID(context["project_id"]).hex,
+                "tool_name": tool_name,
+                "arguments_sha256": arguments_sha256,
+                "envelope_sha256": envelope_digest,
+                "policy_version": policy_version,
+                "approved_by": owner_id,
+            }
+            if any(row[key] != value for key, value in expected.items()):
+                raise PermissionError("Stored user approval does not match this action")
+            if row["consumed_at"] is not None or row["expires_at"] <= now:
+                raise PermissionError("Action approval has expired or was already consumed")
+            result = db.execute(
+                text(
+                    """
+                    UPDATE agent_action_authorizations
+                    SET consumed_at=:now
+                    WHERE authorization_id=:id AND owner_id=:owner
+                      AND run_id=:run AND consumed_at IS NULL AND expires_at>:now
+                    """
+                ),
+                {
+                    "now": now,
+                    "id": row["authorization_id"],
+                    "owner": owner_id,
+                    "run": run_id,
+                },
+            )
+            if result.rowcount != 1:
+                raise PermissionError("Action approval was already consumed or expired")
+            record_event(
+                db,
+                event_type="agent_run",
+                actor="rhm",
+                action="agent_action.authorization_consumed",
+                entity_type="agent_run",
+                payload={
+                    "run_id": run_id,
+                    "authorization_id": row["authorization_id"],
+                    "tool": tool_name,
+                    "envelope_sha256": envelope_digest,
+                },
+            )
+            db.commit()
+        return context
 
     def list_runs(
         self,
