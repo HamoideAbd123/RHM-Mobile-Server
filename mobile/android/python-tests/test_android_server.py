@@ -19,6 +19,7 @@ from rhm_android_server import (
     recover_interrupted_application_restore,
     _write_application_restore_journal,
     _preflight_application_backup_entries,
+    _inspect_database_snapshot,
 )
 
 TOKEN = "rhm-test-token-" + ("x" * 48)
@@ -68,7 +69,7 @@ class AndroidServerTests(unittest.TestCase):
         self.assertGreater(metadata["size"], 0)
         self.assertEqual(
             metadata["schema_revision"],
-            "0007_android_local_files",
+            "0009_android_agent_action_authorizations",
         )
         self.assertEqual(len(metadata["sha256"]), 64)
 
@@ -232,7 +233,7 @@ class AndroidServerTests(unittest.TestCase):
                     headers={"Authorization": f"Bearer {TOKEN}"},
                 )
                 self.assertEqual(accepted.status_code, 200)
-                self.assertEqual(accepted.json()["core_schema_revision"], "0007_android_local_files")
+                self.assertEqual(accepted.json()["core_schema_revision"], "0009_android_agent_action_authorizations")
         finally:
             server.stop()
 
@@ -369,7 +370,7 @@ class AndroidServerTests(unittest.TestCase):
         store = AndroidCoreStore(db_path, self.migrations_path)
         try:
             store.initialize()
-            self.assertEqual(store.schema_revision, "0007_android_local_files")
+            self.assertEqual(store.schema_revision, "0009_android_agent_action_authorizations")
             store.initialize()
             with store.engine.connect() as connection:
                 self.assertEqual(
@@ -736,7 +737,7 @@ class AndroidServerTests(unittest.TestCase):
 
     def test_embedded_server_restart_closes_store_left_by_dead_worker(self):
         class FakeStore:
-            schema_revision = "0007_android_local_files"
+            schema_revision = "0009_android_agent_action_authorizations"
             closed = False
 
             def close(self):
@@ -977,6 +978,25 @@ class AndroidServerTests(unittest.TestCase):
         )
         self.assertEqual(file_metadata["name"], "notes.md")
         self.assertEqual(file_path.read_bytes(), b"Original local file content.")
+
+    def test_schema_0009_backup_requires_one_use_agent_action_authorizations(self):
+        import sqlite3
+
+        database_path = self.app.state.core_store.database_path
+        snapshot_path = Path(self.temp_dir.name) / "missing-agent-authorizations.sqlite"
+        export_database_snapshot(database_path, snapshot_path)
+
+        # Keep the 0009 Alembic revision but remove a mandatory 0009 table.
+        # The backup validator must reject this internally inconsistent snapshot.
+        connection = sqlite3.connect(snapshot_path)
+        try:
+            connection.execute("DROP TABLE agent_action_authorizations")
+            connection.commit()
+        finally:
+            connection.close()
+
+        with self.assertRaisesRegex(ValueError, "missing required RHM tables"):
+            _inspect_database_snapshot(snapshot_path)
 
     def test_application_backup_preflight_rejects_zip_bombs_and_compression(self):
         import zipfile
@@ -1366,6 +1386,92 @@ class AndroidServerTests(unittest.TestCase):
         )
         self.assertEqual(invalid_limit.status_code, 422)
 
+    def test_read_only_agent_run_requires_confirmation_and_uses_only_project_context(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Read-only execution project", "description": "Project context fixture."},
+        )
+        self.assertEqual(project.status_code, 200)
+        project_id = project.json()["id"]
+
+        profile = self.client.post(
+            "/agents",
+            headers=headers,
+            json={
+                "name": "Read-only Project Analyst",
+                "role": "project_analyst",
+                "instructions": "Summarize the authorized project context.",
+                "description": "Read-only project context analysis.",
+                "capabilities": ["project.read"],
+                "allowed_tools": ["project.context"],
+                "provider": None,
+                "model": None,
+                "max_steps": 3,
+                "timeout_seconds": 120,
+                "max_delegation_depth": 0,
+            },
+        )
+        self.assertEqual(profile.status_code, 200)
+        agent_id = profile.json()["agent_id"]
+
+        grant = self.client.post(
+            f"/agents/{agent_id}/projects/{project_id}/grant",
+            headers=headers,
+            json={
+                "confirm": True,
+                "capabilities": ["project.read"],
+                "allowed_tools": ["project.context"],
+            },
+        )
+        self.assertEqual(grant.status_code, 200)
+
+        planned = self.client.post(
+            "/agent-runs",
+            headers=headers,
+            json={
+                "agent_id": agent_id,
+                "project_id": project_id,
+                "title": "Summarize this project",
+                "prompt": "Summarize the project's current goals and open work.",
+            },
+        )
+        self.assertEqual(planned.status_code, 200)
+        run_id = planned.json()["run_id"]
+
+        not_confirmed = self.client.post(
+            f"/agent-runs/{run_id}/execute",
+            headers=headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(not_confirmed.status_code, 409)
+        still_planned = self.client.get(
+            f"/agent-runs/{run_id}",
+            headers=headers,
+        )
+        self.assertEqual(still_planned.json()["status"], "planned")
+
+        with patch(
+            "rhm_android_agent_executor.ChatService._generate",
+            return_value=SimpleNamespace(content="The project goals and open work are summarized."),
+        ):
+            executed = self.client.post(
+                f"/agent-runs/{run_id}/execute",
+                headers=headers,
+                json={"confirm": True},
+            )
+
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertEqual(executed.json()["status"], "completed")
+        self.assertEqual(
+            executed.json()["execution_mode"],
+            "read_only_project_context_v1",
+        )
+        self.assertIn("project goals", executed.json()["result"])
+        self.assertTrue(executed.json()["execution_enabled"])
+        self.assertFalse(executed.json()["can_execute"])
+
     def test_agent_profiles_project_grants_planned_runs_and_approvals_are_durable(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
         project = self.client.post(
@@ -1385,7 +1491,7 @@ class AndroidServerTests(unittest.TestCase):
                 "instructions": "Plan research and summarize approved local context.",
                 "description": "Plans work without executing external tools.",
                 "capabilities": ["project.read"],
-                "allowed_tools": ["read_project"],
+                "allowed_tools": ["project.context"],
                 "max_steps": 8,
                 "timeout_seconds": 120,
                 "max_delegation_depth": 0,
@@ -1414,11 +1520,11 @@ class AndroidServerTests(unittest.TestCase):
             json={
                 "confirm": True,
                 "capabilities": ["project.read"],
-                "allowed_tools": ["read_project"],
+                "allowed_tools": ["project.context"],
             },
         )
         self.assertEqual(grant.status_code, 200)
-        self.assertEqual(grant.json()["allowed_tools"], ["read_project"])
+        self.assertEqual(grant.json()["allowed_tools"], ["project.context"])
 
         run_response = self.client.post(
             "/agent-runs",
@@ -1434,7 +1540,9 @@ class AndroidServerTests(unittest.TestCase):
         run = run_response.json()
         run_id = run["run_id"]
         self.assertEqual(run["status"], "planned")
-        self.assertFalse(run["execution_enabled"])
+        self.assertTrue(run["execution_enabled"])
+        self.assertEqual(run["execution_mode"], "read_only_project_context_v1")
+        self.assertTrue(run["can_execute"])
 
         approval_response = self.client.post(
             "/agent-approvals",
@@ -1442,10 +1550,10 @@ class AndroidServerTests(unittest.TestCase):
             json={
                 "run_id": run_id,
                 "summary": "Read the current project summary.",
-                "operation_name": "read_project",
+                "operation_name": "project.context",
                 "operation_arguments": {"project_id": project_id},
                 "requested_capabilities": ["project.read"],
-                "requested_tools": ["read_project"],
+                "requested_tools": ["project.context"],
             },
         )
         self.assertEqual(approval_response.status_code, 200)
@@ -1514,7 +1622,7 @@ class AndroidServerTests(unittest.TestCase):
                     "role": "planner",
                     "instructions": "Prepare a bounded plan without executing external actions.",
                     "capabilities": ["project.read"],
-                    "allowed_tools": ["read_project"],
+                    "allowed_tools": ["project.context"],
                 },
             )
             self.assertEqual(profile.status_code, 200)
@@ -1526,7 +1634,7 @@ class AndroidServerTests(unittest.TestCase):
                 json={
                     "confirm": True,
                     "capabilities": ["project.read"],
-                    "allowed_tools": ["read_project"],
+                    "allowed_tools": ["project.context"],
                 },
             )
             self.assertEqual(grant.status_code, 200)
@@ -1595,7 +1703,7 @@ class AndroidServerTests(unittest.TestCase):
                 "role": "planner",
                 "instructions": "Create plans but never execute tools or actions.",
                 "capabilities": ["project.read"],
-                "allowed_tools": ["read_project"],
+                "allowed_tools": ["project.context"],
             },
         ).json()
         agent_id = profile["agent_id"]
@@ -1627,7 +1735,7 @@ class AndroidServerTests(unittest.TestCase):
             json={
                 "confirm": True,
                 "capabilities": ["project.read"],
-                "allowed_tools": ["read_project"],
+                "allowed_tools": ["project.context"],
             },
         )
         cycle = self.client.post("/agent-plans", headers=headers, json=payload)
@@ -1672,7 +1780,7 @@ class AndroidServerTests(unittest.TestCase):
                 "role": "reader",
                 "instructions": "Read the authorized project and plan a summary.",
                 "capabilities": ["project.read"],
-                "allowed_tools": ["read_project"],
+                "allowed_tools": ["project.context"],
             },
         ).json()
         agent_id = profile["agent_id"]
@@ -1696,7 +1804,7 @@ class AndroidServerTests(unittest.TestCase):
             json={
                 "confirm": False,
                 "capabilities": ["project.read"],
-                "allowed_tools": ["read_project"],
+                "allowed_tools": ["project.context"],
             },
         )
         self.assertEqual(grant_without_confirmation.status_code, 400)
@@ -1707,7 +1815,7 @@ class AndroidServerTests(unittest.TestCase):
             json={
                 "confirm": True,
                 "capabilities": ["project.read"],
-                "allowed_tools": ["read_project"],
+                "allowed_tools": ["project.context"],
             },
         )
         run = self.client.post(
@@ -1727,9 +1835,9 @@ class AndroidServerTests(unittest.TestCase):
             json={
                 "run_id": run["run_id"],
                 "summary": "Unsafe credential payload.",
-                "operation_name": "read_project",
+                "operation_name": "project.context",
                 "operation_arguments": {"api_key": "must-not-persist"},
-                "requested_tools": ["read_project"],
+                "requested_tools": ["project.context"],
             },
         )
         self.assertEqual(secret_arguments.status_code, 422)
@@ -1762,7 +1870,8 @@ class AndroidServerTests(unittest.TestCase):
         )
         self.assertEqual(cancelled.status_code, 200)
         self.assertEqual(cancelled.json()["status"], "cancelled")
-        self.assertFalse(cancelled.json()["execution_enabled"])
+        self.assertTrue(cancelled.json()["execution_enabled"])
+        self.assertFalse(cancelled.json()["can_execute"])
 
 
     def test_project_patch_renames_archives_and_records_audit(self):

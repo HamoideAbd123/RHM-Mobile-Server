@@ -8,6 +8,7 @@ An approval decision is a durable human decision record, not an execution permit
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -139,7 +140,9 @@ class AndroidAgentControlPlane:
             "updated_at": row["updated_at"],
             "started_at": row["started_at"],
             "completed_at": row["completed_at"],
-            "execution_enabled": False,
+            "execution_enabled": True,
+            "execution_mode": "read_only_project_context_v1",
+            "can_execute": row["status"] == AgentRunStatus.PLANNED.value,
         }
 
     @staticmethod
@@ -744,11 +747,664 @@ class AndroidAgentControlPlane:
                     "run_id": run_id,
                     "agent_id": agent_id,
                     "project_id": str(project_id),
-                    "execution_enabled": False,
+                    "execution_enabled": True,
+                    "execution_mode": "read_only_project_context_v1",
                 },
             )
             db.commit()
         return self.get_run(run_id, owner_id=owner_id)
+
+    def _authorized_read_only_context(
+        self,
+        db,
+        run_row: dict[str, Any],
+        *,
+        owner_id: str,
+        tool_name: str,
+        arguments: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        from rhm.core.agent_registry import (
+            AgentAuthorizationPolicy,
+            AgentAuthorizationGrant,
+        )
+
+        if tool_name != "project.context":
+            raise PermissionError("Only the read-only project.context tool is enabled")
+        if arguments is not None and set(arguments) != {"name"}:
+            raise PermissionError("The read-only tool argument envelope is invalid")
+
+        project_id = uuid.UUID(str(run_row["project_id"]))
+        project = db.get(Project, project_id)
+        if project is None:
+            raise PermissionError("The authorized project no longer exists")
+        if arguments is not None and arguments.get("name") != project.name:
+            raise PermissionError("The requested project does not match the run scope")
+
+        profile_row = db.execute(
+            text(
+                "SELECT * FROM agent_profiles WHERE owner_id=:owner "
+                "AND agent_id=:agent AND enabled=1"
+            ),
+            {"owner": owner_id, "agent": run_row["agent_id"]},
+        ).mappings().first()
+        grant_row = db.execute(
+            text(
+                "SELECT * FROM agent_project_grants WHERE owner_id=:owner "
+                "AND project_id=:project AND agent_id=:agent"
+            ),
+            {
+                "owner": owner_id,
+                "project": project_id.hex,
+                "agent": run_row["agent_id"],
+            },
+        ).mappings().first()
+        if profile_row is None or grant_row is None:
+            raise PermissionError("The agent profile or project grant is unavailable")
+
+        profile = AgentProfile(
+            agent_id=run_row["agent_id"],
+            name=profile_row["name"],
+            role=profile_row["role"],
+            instructions=profile_row["instructions"],
+            description=profile_row["description"] or "",
+            provider=profile_row["provider"],
+            model=profile_row["model"],
+            capabilities=frozenset(json.loads(profile_row["capabilities_json"])),
+            allowed_tools=frozenset(json.loads(profile_row["allowed_tools_json"])),
+            enabled=bool(profile_row["enabled"]),
+            max_steps=int(profile_row["max_steps"]),
+            timeout_seconds=int(profile_row["timeout_seconds"]),
+            max_delegation_depth=int(profile_row["max_delegation_depth"]),
+        )
+        if profile.provider == "ollama":
+            raise PermissionError("The Android agent runtime only accepts cloud providers")
+
+        grant = AgentAuthorizationGrant(
+            owner_id=owner_id,
+            project_id=str(project_id),
+            agent_id=run_row["agent_id"],
+            capabilities=frozenset(json.loads(grant_row["capabilities_json"])),
+            allowed_tools=frozenset(json.loads(grant_row["allowed_tools_json"])),
+        )
+        policy = AgentAuthorizationPolicy(
+            _SingleProfileRegistry(profile),
+            _SingleGrantStore(grant),
+        )
+        decision = policy.authorize(
+            owner_id=owner_id,
+            project_id=str(project_id),
+            agent_id=run_row["agent_id"],
+            requested_capabilities=frozenset({"project.read"}),
+            requested_tools=frozenset({"project.context"}),
+        )
+        if (
+            decision.owner_id != owner_id
+            or decision.project_id != str(project_id)
+            or decision.allowed_tools != frozenset({"project.context"})
+            or decision.capabilities != frozenset({"project.read"})
+        ):
+            raise PermissionError("The agent is not authorized for this read-only operation")
+
+        return {
+            "run_id": run_row["run_id"],
+            "owner_id": owner_id,
+            "project_id": str(project_id),
+            "project_name": project.name,
+            "agent_id": run_row["agent_id"],
+            "agent_name": profile.name,
+            "agent_instructions": profile.instructions,
+            "provider": profile.provider,
+            "model": profile.model,
+            "title": run_row["title"],
+            "prompt": run_row["prompt"],
+            "timeout_seconds": min(profile.timeout_seconds, 120),
+            "tool_name": tool_name,
+        }
+
+    def start_run_for_execution(
+        self,
+        run_id: str,
+        *,
+        confirmed: bool,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict:
+        if confirmed is not True:
+            raise ValueError("Explicit execution confirmation is required")
+        now = _now()
+        with self._core_store.session() as db:
+            row = db.execute(
+                text("SELECT * FROM agent_runs WHERE owner_id=:owner AND run_id=:run"),
+                {"owner": owner_id, "run": run_id},
+            ).mappings().first()
+            if row is None:
+                raise KeyError("Agent run not found")
+            if row["status"] != AgentRunStatus.PLANNED.value:
+                raise ValueError("Only a planned agent run can be executed")
+
+            active = db.execute(
+                text(
+                    "SELECT run_id FROM agent_runs WHERE owner_id=:owner "
+                    "AND status IN ('queued','assigned','running') AND run_id<>:run "
+                    "LIMIT 1"
+                ),
+                {"owner": owner_id, "run": run_id},
+            ).first()
+            if active is not None:
+                raise RuntimeError("The Android agent concurrency limit is one active run")
+
+            context = self._authorized_read_only_context(
+                db,
+                dict(row),
+                owner_id=owner_id,
+                tool_name="project.context",
+            )
+
+            run = AgentRun(
+                run_id=row["run_id"],
+                agent_id=row["agent_id"],
+                owner_id=owner_id,
+                status=AgentRunStatus.PLANNED,
+                transition_count=int(row["transition_count"]),
+            )
+            run.transition(AgentRunStatus.QUEUED)
+            run.transition(AgentRunStatus.ASSIGNED)
+            run.transition(AgentRunStatus.RUNNING)
+            result = db.execute(
+                text(
+                    """
+                    UPDATE agent_runs SET status=:status,
+                        transition_count=:count, started_at=:now,
+                        completed_at=NULL, updated_at=:now
+                    WHERE owner_id=:owner AND run_id=:run AND status='planned'
+                    """
+                ),
+                {
+                    "status": run.status.value,
+                    "count": run.transition_count,
+                    "now": now,
+                    "owner": owner_id,
+                    "run": run_id,
+                },
+            )
+            if result.rowcount != 1:
+                raise RuntimeError("Agent run changed before execution could start")
+            record_event(
+                db,
+                event_type="agent_run",
+                actor="user",
+                action="agent_run.execution_started",
+                entity_type="agent_run",
+                payload={
+                    "run_id": run_id,
+                    "agent_id": row["agent_id"],
+                    "project_id": context["project_id"],
+                    "tool": "project.context",
+                    "policy_version": "android-read-only-v1",
+                },
+            )
+            db.commit()
+        return context
+
+    def revalidate_running_tool(
+        self,
+        run_id: str,
+        *,
+        tool_name: str,
+        arguments: dict[str, Any],
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict:
+        with self._core_store.session() as db:
+            return self.revalidate_running_tool_in_session(
+                db,
+                run_id,
+                tool_name=tool_name,
+                arguments=arguments,
+                owner_id=owner_id,
+            )
+
+    def revalidate_running_tool_in_session(
+        self,
+        db,
+        run_id: str,
+        *,
+        tool_name: str,
+        arguments: dict[str, Any],
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict:
+        """Lock the SQLite writer slot, then revalidate in the dispatch transaction.
+
+        The no-op UPDATE obtains SQLite's reserved write lock before reading the
+        grant/profile. In WAL mode, a plain SELECT would only hold a snapshot and
+        would still permit another connection to revoke the grant before tool
+        dispatch. Holding this transaction through the read makes revocation
+        serialize before or after the authorized operation.
+        """
+        locked = db.execute(
+            text(
+                "UPDATE agent_runs SET updated_at=updated_at "
+                "WHERE owner_id=:owner AND run_id=:run AND status=:running"
+            ),
+            {
+                "owner": owner_id,
+                "run": run_id,
+                "running": AgentRunStatus.RUNNING.value,
+            },
+        )
+        if locked.rowcount != 1:
+            raise RuntimeError("Agent run is no longer active")
+        row = db.execute(
+            text("SELECT * FROM agent_runs WHERE owner_id=:owner AND run_id=:run"),
+            {"owner": owner_id, "run": run_id},
+        ).mappings().first()
+        if row is None:
+            raise KeyError("Agent run not found")
+        if row["status"] != AgentRunStatus.RUNNING.value:
+            raise RuntimeError("Agent run is no longer active")
+        return self._authorized_read_only_context(
+            db,
+            dict(row),
+            owner_id=owner_id,
+            tool_name=tool_name,
+            arguments=arguments,
+        )
+
+    def finish_run(
+        self,
+        run_id: str,
+        *,
+        result_text: str,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict:
+        if not isinstance(result_text, str) or not result_text.strip() or len(result_text) > 100_000:
+            raise ValueError("Agent result is invalid")
+        with self._core_store.session() as db:
+            row = db.execute(
+                text("SELECT * FROM agent_runs WHERE owner_id=:owner AND run_id=:run"),
+                {"owner": owner_id, "run": run_id},
+            ).mappings().first()
+            if row is None:
+                raise KeyError("Agent run not found")
+            if row["status"] == AgentRunStatus.CANCELLED.value:
+                return self._run_dict(dict(row))
+            run = AgentRun(
+                run_id=row["run_id"],
+                agent_id=row["agent_id"],
+                owner_id=owner_id,
+                status=AgentRunStatus(row["status"]),
+                transition_count=int(row["transition_count"]),
+            )
+            run.transition(AgentRunStatus.COMPLETED, result=result_text.strip())
+            now = _now()
+            updated = db.execute(
+                text(
+                    """
+                    UPDATE agent_runs SET status=:status, result=:result,
+                        error_code=NULL, error_message=NULL,
+                        transition_count=:count, completed_at=:now, updated_at=:now
+                    WHERE owner_id=:owner AND run_id=:run AND status='running'
+                    """
+                ),
+                {
+                    "status": run.status.value,
+                    "result": run.result,
+                    "count": run.transition_count,
+                    "now": now,
+                    "owner": owner_id,
+                    "run": run_id,
+                },
+            )
+            if updated.rowcount != 1:
+                db.rollback()
+                current = self.get_run(run_id, owner_id=owner_id)
+                if current is not None and current["status"] == AgentRunStatus.CANCELLED.value:
+                    return current
+                raise ValueError("Agent run changed before completion could be committed")
+            record_event(
+                db,
+                event_type="agent_run",
+                actor="rhm",
+                action="agent_run.completed",
+                entity_type="agent_run",
+                payload={
+                    "run_id": run_id,
+                    "result_characters": len(result_text),
+                    "execution_mode": "read_only_project_context_v1",
+                },
+            )
+            db.commit()
+        return self.get_run(run_id, owner_id=owner_id)
+
+    def fail_run(
+        self,
+        run_id: str,
+        *,
+        error_code: str = "agent_execution_failed",
+        error_message: str = "The read-only agent execution could not be completed.",
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict | None:
+        if error_code not in {
+            "agent_execution_failed",
+            "agent_provider_unavailable",
+            "agent_execution_interrupted",
+            "agent_result_invalid",
+        }:
+            error_code = "agent_execution_failed"
+        with self._core_store.session() as db:
+            row = db.execute(
+                text("SELECT * FROM agent_runs WHERE owner_id=:owner AND run_id=:run"),
+                {"owner": owner_id, "run": run_id},
+            ).mappings().first()
+            if row is None:
+                return None
+            if row["status"] == AgentRunStatus.CANCELLED.value:
+                return self._run_dict(dict(row))
+            if row["status"] != AgentRunStatus.RUNNING.value:
+                return self._run_dict(dict(row))
+            run = AgentRun(
+                run_id=row["run_id"],
+                agent_id=row["agent_id"],
+                owner_id=owner_id,
+                status=AgentRunStatus(row["status"]),
+                transition_count=int(row["transition_count"]),
+            )
+            run.transition(
+                AgentRunStatus.FAILED,
+                error_code=error_code,
+                error_message=error_message,
+            )
+            now = _now()
+            updated = db.execute(
+                text(
+                    """
+                    UPDATE agent_runs SET status=:status, error_code=:code,
+                        error_message=:message, transition_count=:count,
+                        completed_at=:now, updated_at=:now
+                    WHERE owner_id=:owner AND run_id=:run AND status='running'
+                    """
+                ),
+                {
+                    "status": run.status.value,
+                    "code": run.error_code,
+                    "message": run.error_message,
+                    "count": run.transition_count,
+                    "now": now,
+                    "owner": owner_id,
+                    "run": run_id,
+                },
+            )
+            if updated.rowcount != 1:
+                db.rollback()
+                return self.get_run(run_id, owner_id=owner_id)
+            record_event(
+                db,
+                event_type="agent_run",
+                actor="rhm",
+                action="agent_run.failed",
+                entity_type="agent_run",
+                payload={"run_id": run_id, "error_code": error_code},
+            )
+            db.commit()
+        return self.get_run(run_id, owner_id=owner_id)
+
+    def recover_interrupted_runs(
+        self,
+        *,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> int:
+        recovered = 0
+        with self._core_store.session() as db:
+            rows = db.execute(
+                text(
+                    "SELECT * FROM agent_runs WHERE owner_id=:owner "
+                    "AND status IN ('queued','assigned','running')"
+                ),
+                {"owner": owner_id},
+            ).mappings().all()
+            for row in rows:
+                run = AgentRun(
+                    run_id=row["run_id"],
+                    agent_id=row["agent_id"],
+                    owner_id=owner_id,
+                    status=AgentRunStatus(row["status"]),
+                    transition_count=int(row["transition_count"]),
+                )
+                if run.status is AgentRunStatus.QUEUED:
+                    run.transition(AgentRunStatus.ASSIGNED)
+                if run.status is AgentRunStatus.ASSIGNED:
+                    run.transition(AgentRunStatus.RUNNING)
+                run.transition(
+                    AgentRunStatus.FAILED,
+                    error_code="agent_execution_interrupted",
+                    error_message="Agent execution stopped when RHM was interrupted.",
+                )
+                now = _now()
+                db.execute(
+                    text(
+                        """
+                        UPDATE agent_runs SET status='failed',
+                            error_code='agent_execution_interrupted',
+                            error_message='Agent execution stopped when RHM was interrupted.',
+                            transition_count=:count, completed_at=:now, updated_at=:now
+                        WHERE owner_id=:owner AND run_id=:run
+                          AND status IN ('queued','assigned','running')
+                        """
+                    ),
+                    {
+                        "count": run.transition_count,
+                        "now": now,
+                        "owner": owner_id,
+                        "run": row["run_id"],
+                    },
+                )
+                record_event(
+                    db,
+                    event_type="agent_run",
+                    actor="system",
+                    action="agent_run.recovered_after_interruption",
+                    entity_type="agent_run",
+                    payload={"run_id": row["run_id"], "error_code": run.error_code},
+                )
+                recovered += 1
+            if recovered:
+                db.commit()
+        return recovered
+
+    def approve_action_envelope(
+        self,
+        run_id: str,
+        *,
+        envelope_digest: str,
+        arguments_sha256: str,
+        tool_name: str,
+        policy_version: str,
+        issued_at: float,
+        expires_at: float,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict:
+        if tool_name != "project.context":
+            raise PermissionError("Only project.context can receive an Android action approval")
+        for digest in (envelope_digest, arguments_sha256):
+            if not isinstance(digest, str) or len(digest) != 64:
+                raise ValueError("Action approval digests must be SHA-256 values")
+        if policy_version != "android-agent-read-only-v1":
+            raise PermissionError("Unsupported action policy version")
+        now = time.time()
+        if issued_at > now + 5 or expires_at <= now or expires_at - issued_at > 30:
+            raise PermissionError("Action approval is expired or outside its validity window")
+
+        project_name = self._project_name_for_run(run_id, owner_id)
+        context = self.revalidate_running_tool(
+            run_id,
+            tool_name=tool_name,
+            arguments={"name": project_name},
+            owner_id=owner_id,
+        )
+        authorization_id = uuid.uuid4().hex
+        with self._core_store.session() as db:
+            row = db.execute(
+                text(
+                    "SELECT status, agent_id, project_id FROM agent_runs "
+                    "WHERE owner_id=:owner AND run_id=:run"
+                ),
+                {"owner": owner_id, "run": run_id},
+            ).mappings().first()
+            if row is None or row["status"] != AgentRunStatus.RUNNING.value:
+                raise PermissionError("A running agent task is required for action approval")
+            if (
+                row["agent_id"] != context["agent_id"]
+                or str(uuid.UUID(str(row["project_id"]))) != context["project_id"]
+            ):
+                raise PermissionError("Action approval scope changed before persistence")
+            db.execute(
+                text(
+                    """
+                    INSERT INTO agent_action_authorizations (
+                        authorization_id, owner_id, run_id, agent_id, project_id,
+                        tool_name, arguments_sha256, envelope_sha256, policy_version,
+                        approved_by, approved_at, expires_at, consumed_at
+                    ) VALUES (
+                        :authorization_id, :owner, :run, :agent, :project,
+                        :tool, :arguments_sha256, :envelope_sha256, :policy,
+                        :approved_by, :approved_at, :expires_at, NULL
+                    )
+                    """
+                ),
+                {
+                    "authorization_id": authorization_id,
+                    "owner": owner_id,
+                    "run": run_id,
+                    "agent": context["agent_id"],
+                    "project": uuid.UUID(context["project_id"]).hex,
+                    "tool": tool_name,
+                    "arguments_sha256": arguments_sha256,
+                    "envelope_sha256": envelope_digest,
+                    "policy": policy_version,
+                    "approved_by": owner_id,
+                    "approved_at": now,
+                    "expires_at": expires_at,
+                },
+            )
+            record_event(
+                db,
+                event_type="agent_run",
+                actor="user",
+                action="agent_action.approved",
+                entity_type="agent_run",
+                payload={
+                    "run_id": run_id,
+                    "authorization_id": authorization_id,
+                    "tool": tool_name,
+                    "envelope_sha256": envelope_digest,
+                    "policy_version": policy_version,
+                    "expires_at": expires_at,
+                },
+            )
+            db.commit()
+        return {
+            "authorization_id": authorization_id,
+            "run_id": run_id,
+            "envelope_sha256": envelope_digest,
+            "expires_at": expires_at,
+        }
+
+    def _project_name_for_run(
+        self,
+        run_id: str,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> str:
+        with self._core_store.session() as db:
+            row = db.execute(
+                text(
+                    "SELECT project_id FROM agent_runs "
+                    "WHERE owner_id=:owner AND run_id=:run"
+                ),
+                {"owner": owner_id, "run": run_id},
+            ).first()
+            if row is None:
+                raise KeyError("Agent run project not found")
+            project = db.get(Project, uuid.UUID(str(row[0])))
+            if project is None:
+                raise KeyError("Agent run project no longer exists")
+            return project.name
+
+    def consume_action_envelope(
+        self,
+        run_id: str,
+        *,
+        envelope_digest: str,
+        arguments_sha256: str,
+        tool_name: str,
+        policy_version: str,
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict:
+        if tool_name != "project.context":
+            raise PermissionError("Only project.context can be dispatched on Android")
+        if policy_version != "android-agent-read-only-v1":
+            raise PermissionError("Unsupported action policy version")
+        project_name = self._project_name_for_run(run_id, owner_id)
+        context = self.revalidate_running_tool(
+            run_id,
+            tool_name=tool_name,
+            arguments={"name": project_name},
+            owner_id=owner_id,
+        )
+        now = time.time()
+        with self._core_store.session() as db:
+            row = db.execute(
+                text(
+                    "SELECT * FROM agent_action_authorizations "
+                    "WHERE owner_id=:owner AND run_id=:run"
+                ),
+                {"owner": owner_id, "run": run_id},
+            ).mappings().first()
+            if row is None:
+                raise PermissionError("No current user approval exists for this action")
+            expected = {
+                "agent_id": context["agent_id"],
+                "project_id": uuid.UUID(context["project_id"]).hex,
+                "tool_name": tool_name,
+                "arguments_sha256": arguments_sha256,
+                "envelope_sha256": envelope_digest,
+                "policy_version": policy_version,
+                "approved_by": owner_id,
+            }
+            if any(row[key] != value for key, value in expected.items()):
+                raise PermissionError("Stored user approval does not match this action")
+            if row["consumed_at"] is not None or row["expires_at"] <= now:
+                raise PermissionError("Action approval has expired or was already consumed")
+            result = db.execute(
+                text(
+                    """
+                    UPDATE agent_action_authorizations
+                    SET consumed_at=:now
+                    WHERE authorization_id=:id AND owner_id=:owner
+                      AND run_id=:run AND consumed_at IS NULL AND expires_at>:now
+                    """
+                ),
+                {
+                    "now": now,
+                    "id": row["authorization_id"],
+                    "owner": owner_id,
+                    "run": run_id,
+                },
+            )
+            if result.rowcount != 1:
+                raise PermissionError("Action approval was already consumed or expired")
+            record_event(
+                db,
+                event_type="agent_run",
+                actor="rhm",
+                action="agent_action.authorization_consumed",
+                entity_type="agent_run",
+                payload={
+                    "run_id": run_id,
+                    "authorization_id": row["authorization_id"],
+                    "tool": tool_name,
+                    "envelope_sha256": envelope_digest,
+                },
+            )
+            db.commit()
+        return context
 
     def list_runs(
         self,
@@ -810,32 +1466,46 @@ class AndroidAgentControlPlane:
                 error_message=row["error_message"],
                 transition_count=int(row["transition_count"]),
             )
-            if run.status is not AgentRunStatus.PLANNED:
-                raise ValueError("Only an unstarted planned run can be cancelled")
+            if run.status not in {AgentRunStatus.PLANNED, AgentRunStatus.RUNNING}:
+                raise ValueError("Only a planned or running agent run can be cancelled")
+            previous_status = run.status
             run.transition(AgentRunStatus.CANCELLED)
             now = _now()
-            db.execute(
+            updated = db.execute(
                 text(
                     """
                     UPDATE agent_runs SET status=:status, transition_count=:count,
-                    updated_at=:updated WHERE owner_id=:owner AND run_id=:run
+                    completed_at=:completed, updated_at=:updated
+                    WHERE owner_id=:owner AND run_id=:run AND status=:previous
                     """
                 ),
                 {
                     "status": run.status.value,
                     "count": run.transition_count,
+                    "completed": now if previous_status is AgentRunStatus.RUNNING else None,
                     "updated": now,
                     "owner": owner_id,
                     "run": run_id,
+                    "previous": previous_status.value,
                 },
             )
+            if updated.rowcount != 1:
+                db.rollback()
+                raise ValueError("Agent run changed before cancellation could be committed")
             record_event(
                 db,
                 event_type="agent_run",
                 actor="user",
-                action="agent_run.cancelled",
+                action=(
+                    "agent_run.cancel_requested"
+                    if previous_status is AgentRunStatus.RUNNING
+                    else "agent_run.cancelled"
+                ),
                 entity_type="agent_run",
-                payload={"run_id": run_id, "execution_enabled": False},
+                payload={
+                    "run_id": run_id,
+                    "execution_mode": "read_only_project_context_v1",
+                },
             )
             db.commit()
         return self.get_run(run_id, owner_id=owner_id)

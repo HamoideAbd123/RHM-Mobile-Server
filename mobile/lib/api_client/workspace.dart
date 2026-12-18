@@ -608,6 +608,32 @@ extension RhmWorkspaceApi on RhmApiClient {
     return data;
   }
 
+  Future<Map<String, dynamic>> executeAgentRun(
+    String runId, {
+    required bool confirm,
+  }) async {
+    final request = http.Request(
+      'POST',
+      _endpoint('agent-runs/${Uri.encodeComponent(runId)}/execute'),
+    )
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({'confirm': confirm});
+    final response = await _send(
+      request,
+      timeout: const Duration(seconds: 150),
+    );
+    if (response.statusCode != 200) {
+      throw RhmApiException(
+        'تعذر تنفيذ مهمة الوكيل للقراءة فقط (HTTP ${response.statusCode}).',
+      );
+    }
+    final data = _decode(response);
+    if (data is! Map<String, dynamic> || data['run_id'] != runId) {
+      throw const RhmApiException('استجابة تنفيذ الوكيل غير صالحة.');
+    }
+    return data;
+  }
+
   Future<Map<String, dynamic>> cancelAgentRun(
     String runId, {
     required bool confirm,
