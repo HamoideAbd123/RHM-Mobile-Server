@@ -33,6 +33,56 @@ class RhmChatReply {
   }
 }
 
+class RhmModelCatalogEntry {
+  const RhmModelCatalogEntry({
+    required this.providerId,
+    required this.modelId,
+    required this.metadataSource,
+    required this.metadataState,
+    this.modelCapabilities,
+    this.contextWindow,
+    this.maxOutputTokens,
+  });
+
+  final String providerId;
+  final String modelId;
+  final String metadataSource;
+  final String metadataState;
+  final Map<String, dynamic>? modelCapabilities;
+  final int? contextWindow;
+  final int? maxOutputTokens;
+
+  factory RhmModelCatalogEntry.fromJson(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value['provider_id'] is! String ||
+        value['model_id'] is! String ||
+        value['metadata_source'] is! String ||
+        value['metadata_state'] is! String ||
+        (value['model_capabilities'] != null &&
+            value['model_capabilities'] is! Map)) {
+      throw const RhmApiException('Invalid model catalog entry.');
+    }
+    final rawCapabilities = value['model_capabilities'];
+    final rawContext = value['context_window'];
+    final rawOutput = value['max_output_tokens'];
+    if ((rawContext != null && rawContext is! int) ||
+        (rawOutput != null && rawOutput is! int)) {
+      throw const RhmApiException('Invalid model capability limits.');
+    }
+    return RhmModelCatalogEntry(
+      providerId: value['provider_id'] as String,
+      modelId: value['model_id'] as String,
+      metadataSource: value['metadata_source'] as String,
+      metadataState: value['metadata_state'] as String,
+      modelCapabilities: rawCapabilities is Map
+          ? Map<String, dynamic>.from(rawCapabilities)
+          : null,
+      contextWindow: rawContext as int?,
+      maxOutputTokens: rawOutput as int?,
+    );
+  }
+}
+
 class RhmProviderInfo {
   const RhmProviderInfo(
     this.provider,
@@ -41,6 +91,9 @@ class RhmProviderInfo {
     this.models, {
     this.displayName,
     this.error,
+    this.adapterProtocol,
+    this.adapterFeatures = const {},
+    this.modelCatalog = const [],
   });
 
   final String provider;
@@ -49,6 +102,9 @@ class RhmProviderInfo {
   final List<String> models;
   final String? displayName;
   final String? error;
+  final String? adapterProtocol;
+  final Map<String, String> adapterFeatures;
+  final List<RhmModelCatalogEntry> modelCatalog;
 
   factory RhmProviderInfo.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) {
@@ -63,6 +119,20 @@ class RhmProviderInfo {
           .toList(),
       displayName: value['display_name'] as String?,
       error: value['error'] as String?,
+      adapterProtocol: value['adapter'] is Map<String, dynamic>
+          ? (value['adapter'] as Map<String, dynamic>)['protocol'] as String?
+          : null,
+      adapterFeatures: value['adapter'] is Map<String, dynamic> &&
+              (value['adapter'] as Map<String, dynamic>)['features'] is Map
+          ? Map<String, String>.from(
+              (value['adapter'] as Map<String, dynamic>)['features'] as Map,
+            )
+          : const {},
+      modelCatalog: value['model_catalog'] is List
+          ? (value['model_catalog'] as List)
+              .map(RhmModelCatalogEntry.fromJson)
+              .toList(growable: false)
+          : const [],
     );
   }
 }
