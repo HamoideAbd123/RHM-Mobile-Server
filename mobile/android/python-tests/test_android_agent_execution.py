@@ -303,6 +303,108 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             control.start_run_for_execution(second, confirmed=True)
 
+    def test_persisted_action_authorization_is_consumed_once(self):
+        _project_id, _agent_id, run_id = self._create_run()
+        control = self.app.state.agent_control_plane
+        context = control.start_run_for_execution(run_id, confirmed=True)
+        executor = self.app.state.agent_executor
+        arguments = {"name": context["project_name"]}
+        envelope = executor._issue_envelope(context, arguments)
+        digest = executor._consume_envelope(
+            envelope,
+            context=context,
+            tool_name="project.context",
+            arguments=arguments,
+        )
+
+        approval = control.approve_action_envelope(
+            run_id,
+            envelope_digest=digest,
+            arguments_sha256=envelope.arguments_sha256,
+            tool_name="project.context",
+            policy_version=envelope.policy_version,
+            issued_at=envelope.issued_at,
+            expires_at=envelope.expires_at,
+        )
+        self.assertEqual(approval["envelope_sha256"], digest)
+        self.assertEqual(approval["run_id"], run_id)
+
+        authorized = control.consume_action_envelope(
+            run_id,
+            envelope_digest=digest,
+            arguments_sha256=envelope.arguments_sha256,
+            tool_name="project.context",
+            policy_version=envelope.policy_version,
+        )
+        self.assertEqual(authorized["run_id"], run_id)
+        self.assertEqual(authorized["tool_name"], "project.context")
+
+        with self.assertRaises(PermissionError):
+            control.consume_action_envelope(
+                run_id,
+                envelope_digest=digest,
+                arguments_sha256=envelope.arguments_sha256,
+                tool_name="project.context",
+                policy_version=envelope.policy_version,
+            )
+
+    def test_persisted_action_authorization_rejects_changed_argument_digest(self):
+        _project_id, _agent_id, run_id = self._create_run()
+        control = self.app.state.agent_control_plane
+        context = control.start_run_for_execution(run_id, confirmed=True)
+        executor = self.app.state.agent_executor
+        arguments = {"name": context["project_name"]}
+        envelope = executor._issue_envelope(context, arguments)
+        digest = executor._consume_envelope(
+            envelope,
+            context=context,
+            tool_name="project.context",
+            arguments=arguments,
+        )
+        control.approve_action_envelope(
+            run_id,
+            envelope_digest=digest,
+            arguments_sha256=envelope.arguments_sha256,
+            tool_name="project.context",
+            policy_version=envelope.policy_version,
+            issued_at=envelope.issued_at,
+            expires_at=envelope.expires_at,
+        )
+
+        with self.assertRaises(PermissionError):
+            control.consume_action_envelope(
+                run_id,
+                envelope_digest=digest,
+                arguments_sha256="0" * 64,
+                tool_name="project.context",
+                policy_version=envelope.policy_version,
+            )
+
+    def test_persisted_action_authorization_rejects_expired_envelope(self):
+        _project_id, _agent_id, run_id = self._create_run()
+        control = self.app.state.agent_control_plane
+        context = control.start_run_for_execution(run_id, confirmed=True)
+        executor = self.app.state.agent_executor
+        arguments = {"name": context["project_name"]}
+        envelope = executor._issue_envelope(context, arguments)
+        digest = executor._consume_envelope(
+            envelope,
+            context=context,
+            tool_name="project.context",
+            arguments=arguments,
+        )
+
+        with self.assertRaises(PermissionError):
+            control.approve_action_envelope(
+                run_id,
+                envelope_digest=digest,
+                arguments_sha256=envelope.arguments_sha256,
+                tool_name="project.context",
+                policy_version=envelope.policy_version,
+                issued_at=envelope.issued_at,
+                expires_at=envelope.issued_at,
+            )
+
     def test_action_envelope_rejects_changed_arguments_and_replay(self):
         _project_id, _agent_id, run_id = self._create_run()
         context = self.app.state.agent_control_plane.start_run_for_execution(
