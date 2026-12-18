@@ -1194,12 +1194,11 @@ class AndroidAgentControlPlane:
         if issued_at > now + 5 or expires_at <= now or expires_at - issued_at > 30:
             raise PermissionError("Action approval is expired or outside its validity window")
 
+        project_name = self._project_name_for_run(run_id, owner_id)
         context = self.revalidate_running_tool(
             run_id,
             tool_name=tool_name,
-            arguments={"name": self.get_run(run_id, owner_id=owner_id)["project_name"]}
-                if "project_name" in self.get_run(run_id, owner_id=owner_id)
-                else {"name": self._project_name_for_run(run_id, owner_id)},
+            arguments={"name": project_name},
             owner_id=owner_id,
         )
         authorization_id = uuid.uuid4().hex
@@ -1278,15 +1277,17 @@ class AndroidAgentControlPlane:
         with self._core_store.session() as db:
             row = db.execute(
                 text(
-                    "SELECT p.name FROM agent_runs r "
-                    "JOIN projects p ON p.id = r.project_id "
-                    "WHERE r.owner_id=:owner AND r.run_id=:run"
+                    "SELECT project_id FROM agent_runs "
+                    "WHERE owner_id=:owner AND run_id=:run"
                 ),
                 {"owner": owner_id, "run": run_id},
             ).first()
             if row is None:
                 raise KeyError("Agent run project not found")
-            return row[0]
+            project = db.get(Project, uuid.UUID(str(row[0])))
+            if project is None:
+                raise KeyError("Agent run project no longer exists")
+            return project.name
 
     def consume_action_envelope(
         self,
