@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/api_models.dart';
+import 'package:rhm_mobile/api_models.dart';
 
 void main() {
   group('RhmProviderInfo model registry parsing', () {
