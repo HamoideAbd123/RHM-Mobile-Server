@@ -954,21 +954,39 @@ class AndroidAgentControlPlane:
         owner_id: str = ANDROID_LOCAL_OWNER_ID,
     ) -> dict:
         with self._core_store.session() as db:
-            row = db.execute(
-                text("SELECT * FROM agent_runs WHERE owner_id=:owner AND run_id=:run"),
-                {"owner": owner_id, "run": run_id},
-            ).mappings().first()
-            if row is None:
-                raise KeyError("Agent run not found")
-            if row["status"] != AgentRunStatus.RUNNING.value:
-                raise RuntimeError("Agent run is no longer active")
-            return self._authorized_read_only_context(
+            return self.revalidate_running_tool_in_session(
                 db,
-                dict(row),
-                owner_id=owner_id,
+                run_id,
                 tool_name=tool_name,
                 arguments=arguments,
+                owner_id=owner_id,
             )
+
+    def revalidate_running_tool_in_session(
+        self,
+        db,
+        run_id: str,
+        *,
+        tool_name: str,
+        arguments: dict[str, Any],
+        owner_id: str = ANDROID_LOCAL_OWNER_ID,
+    ) -> dict:
+        """Revalidate authorization in the same DB session used for dispatch."""
+        row = db.execute(
+            text("SELECT * FROM agent_runs WHERE owner_id=:owner AND run_id=:run"),
+            {"owner": owner_id, "run": run_id},
+        ).mappings().first()
+        if row is None:
+            raise KeyError("Agent run not found")
+        if row["status"] != AgentRunStatus.RUNNING.value:
+            raise RuntimeError("Agent run is no longer active")
+        return self._authorized_read_only_context(
+            db,
+            dict(row),
+            owner_id=owner_id,
+            tool_name=tool_name,
+            arguments=arguments,
+        )
 
     def finish_run(
         self,
