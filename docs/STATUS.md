@@ -1,7 +1,7 @@
 # RHM Mobile Server — verified project status
 
 **Verification date:** 2026-12-18  
-**Main SHA:** `5133a06ae4967de435cd563ad5e3624d824f7f44`  
+**Main SHA:** `ca7f6049c927dabf63a4e0292d60f1c84a76d289`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
@@ -79,3 +79,14 @@ Desktop runtime, multi-device synchronization, Tailscale, Postgres continuity, l
 - Require exact-head CI, code/security review and physical-device acceptance for Android-specific behavior.
 - Never modify the separate Core repository or the user's existing Termux/PostgreSQL environment as part of Android work.
 - Keep API keys, bearer tokens, signing keys, passphrases and production data out of Git, CI logs/artifacts, backups and Notion.
+
+ 
+## Verified status correction — 2026-12-18 (main `ca7f6049c927dabf63a4e0292d60f1c84a76d289`)
+
+PR #40 is merged into main. Its exact-head CI #50371635955 passed, and main CI #50373350839 passed on the current main SHA. Chat/SSE cancellation and push-to-talk are now part of main; physical Android testing is still required for cancellation latency, Arabic/Sudanese recognition, offline recognition, permissions and lifecycle interruptions.
+
+PR #42 is the only active development PR. It adds signed release metadata and installed signer-lineage verification. Current head is `f31fcbdfe7378691fbc4eed1e11c6c34cf517eb5`; exact-head CI #50383981054 is running. The host Python/FastAPI/SQLite tests, canonical manifest test and JKS/PKCS12 signing tests passed in that run. Android wheel, Flutter, Kotlin, ARM64 APK and artifact gates are not yet confirmed.
+
+The older Chat candidate PR #31 and updater candidate PR #29 are superseded/closed. PR #35's PTT work is integrated into the PR #40 release line. No stable production release or data-preserving update-in-place test is claimed.
+
+The current Android baseline is ``ca7f6049c927dabf63a4e0292d60f1c84a76d289``, app version `0.1.14+15`. Debug APKs use `com.rhm.rhm_mobile.debug`; production installs use `com.rhm.rhm_mobile`. Do not use a Debug APK to update Production.
