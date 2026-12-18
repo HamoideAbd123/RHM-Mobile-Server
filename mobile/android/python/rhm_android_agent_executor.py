@@ -226,12 +226,22 @@ class AndroidReadOnlyAgentExecutor:
         # Only the pinned Core ToolRegistry/Tool Gateway can execute the tool.
         with self._core_store.session() as db:
             self._ensure_still_running(context["run_id"], context["owner_id"])
-            response = self._registry.execute(
-                db,
-                spec.name,
-                arguments,
-                project_name=authorized["project_name"],
-            )
+            try:
+                response = self._registry.execute(
+                    db,
+                    spec.name,
+                    arguments,
+                    project_name=authorized["project_name"],
+                )
+            except Exception:
+                # Tool Gateway policy/failure events are flushed in this session.
+                # Persist those audit records even when the read itself is denied;
+                # this executor exposes no write-capable tool registrations.
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
+                raise
             encoded = response.model_dump_json().encode("utf-8")
             if len(encoded) > _MAX_TOOL_RESULT_BYTES:
                 raise ValueError("Read-only project context exceeds its result limit")
