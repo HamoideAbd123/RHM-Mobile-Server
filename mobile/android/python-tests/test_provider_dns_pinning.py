@@ -125,6 +125,7 @@ class CustomProviderDnsPinningTests(unittest.TestCase):
         self.assertEqual(options["headers"]["Host"], "api.example.com")
         self.assertEqual(options["extensions"]["sni_hostname"], "api.example.com")
         self.assertFalse(client_options["follow_redirects"])
+        self.assertFalse(client_options["trust_env"])
         resolve.assert_called_once()
 
     @patch("rhm.core.providers.httpx.Client", _FakeClient)
@@ -155,6 +156,7 @@ class CustomProviderDnsPinningTests(unittest.TestCase):
             self.assertEqual(options["headers"]["Host"], "api.example.com")
             self.assertEqual(options["extensions"]["sni_hostname"], "api.example.com")
             self.assertFalse(client_options["follow_redirects"])
+        self.assertFalse(client_options["trust_env"])
         resolve.assert_called_once_with("api.example.com", 443, type=socket.SOCK_STREAM)
 
 
