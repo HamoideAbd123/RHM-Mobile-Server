@@ -499,6 +499,9 @@ class RhmUpdateService {
         apk: verifiedApk,
         expectedDigest: expectedDigest,
       );
+      if (_cancelRequested) {
+        throw const RhmUpdateCancelledException();
+      }
       return verifiedApk;
     } catch (_) {
       if (await verifiedApk.exists()) await verifiedApk.delete();
@@ -735,7 +738,15 @@ class RhmUpdateService {
       throw UnsupportedError('تحديث APK متاح على Android فقط.');
     }
     final apk = await downloadVerifiedApk(update, onProgress: onProgress);
-    await verifyInstalledSigningIdentity(apk.path);
+    try {
+      await verifyInstalledSigningIdentity(apk.path);
+      if (_cancelRequested) {
+        throw const RhmUpdateCancelledException();
+      }
+    } catch (_) {
+      if (await apk.exists()) await apk.delete();
+      rethrow;
+    }
     final result = await OpenFilex.open(apk.path);
     if (result.type != ResultType.done) {
       throw RhmUpdateException(
