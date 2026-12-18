@@ -141,7 +141,7 @@ class CustomProviderDnsPinningTests(unittest.TestCase):
             }
         ])
         provider = build_provider("custom_test")
-        messages = [ChatMessage(role="user", content="hello") ]
+        messages = [ChatMessage(role="user", content="hello")]
 
         answer = provider.chat(messages, "test-model")
         chunks = list(provider.stream_chat(messages, "test-model"))
