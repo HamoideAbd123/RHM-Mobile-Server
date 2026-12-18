@@ -102,7 +102,7 @@ class RhmChatComposer extends StatelessWidget {
                   isListening ? Icons.stop_circle_outlined : Icons.mic_none_rounded,
                 ),
               ),
-              const SizedBox(width: RhmDesignTokens.spacing2),
+              const SizedBox(width: RhmDesignTokens.spacing4),
               IconButton.filled(
                 tooltip: isBusy ? 'إيقاف التوليد' : 'إرسال الرسالة',
                 onPressed: isBusy ? onStop : onSend,
