@@ -815,6 +815,9 @@ class AndroidAgentControlPlane:
             timeout_seconds=int(profile_row["timeout_seconds"]),
             max_delegation_depth=int(profile_row["max_delegation_depth"]),
         )
+        if profile.provider == "ollama":
+            raise PermissionError("The Android agent runtime only accepts cloud providers")
+
         grant = AgentAuthorizationGrant(
             owner_id=owner_id,
             project_id=str(project_id),
