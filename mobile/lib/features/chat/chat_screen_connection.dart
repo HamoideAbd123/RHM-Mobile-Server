@@ -612,7 +612,9 @@ extension _ChatScreenConnection on _ChatScreenState {
     final value = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('مفتاح API — $providerId'),
+        title: Text(
+          'مفتاح API — ${providerId == 'gemini' ? 'Google Gemini' : providerId == 'openai' ? 'OpenAI' : 'DeepSeek'}',
+        ),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -643,21 +645,35 @@ extension _ChatScreenConnection on _ChatScreenState {
     controller.dispose();
     if (value == null || !mounted) return;
 
+    final storageKey = storageKeys[providerId]!;
     final previousValues = await _readBuiltInCloudProviderKeys();
     final nextValues = Map<String, String>.from(previousValues)
       ..[providerId] = value;
+    late final RhmProviderInfo discovered;
     try {
       await RhmEmbeddedPythonProbe.configureCloudProviders(nextValues);
-      final discovered = await _validateConfiguredProvider(providerId);
+      discovered = await _validateConfiguredProvider(providerId);
+      await _ChatScreenState._storage.write(key: storageKey, value: value);
+    } catch (error) {
       try {
-        await _ChatScreenState._storage.write(
-          key: storageKeys[providerId]!,
-          value: value,
-        );
-      } catch (_) {
         await RhmEmbeddedPythonProbe.configureCloudProviders(previousValues);
-        rethrow;
+      } catch (_) {
+        // Keep the previous secure credential; report the runtime recovery failure below.
       }
+      if (mounted) {
+        final message = error is RhmApiException
+            ? error.message
+            : 'تعذر التحقق من المفتاح الجديد أو حفظه. احتُفظ بالمفتاح السابق.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
+      return;
+    }
+
+    // Credential persistence has committed. A catalog refresh failure must not
+    // roll the runtime back while leaving the newly persisted key in secure storage.
+    try {
       await _loadProviders();
       if (_preferredProvider == providerId &&
           !discovered.models.contains(_preferredModel)) {
@@ -669,14 +685,10 @@ extension _ChatScreenConnection on _ChatScreenState {
           const SnackBar(content: Text('تم التحقق من مفتاح المزوّد وحفظه بأمان.')),
         );
       }
-    } catch (error) {
-      await RhmEmbeddedPythonProbe.configureCloudProviders(previousValues);
+    } catch (_) {
       if (mounted) {
-        final message = error is RhmApiException
-            ? error.message
-            : 'تعذر التحقق من المفتاح الجديد. احتُفظ بالمفتاح السابق.';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message)),
+          const SnackBar(content: Text('حُفظ المفتاح الجديد، لكن تعذر تحديث قائمة النماذج.')),
         );
       }
     }
