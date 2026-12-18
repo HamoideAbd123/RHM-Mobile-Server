@@ -10,8 +10,9 @@ import java.util.Arrays;
 import java.util.Base64;
 
 /**
- * Signs an exact release-manifest byte sequence with the same JKS alias that
- * signs the production APK. The private key is never exported to disk.
+ * Signs an exact release-manifest byte sequence with the same signing alias
+ * that signs the production APK. Supports JKS and PKCS12 containers. The
+ * private key is never exported to disk.
  */
 public final class SignReleaseManifest {
     private SignReleaseManifest() {}
@@ -76,13 +77,6 @@ public final class SignReleaseManifest {
                     lastFailure
                 );
             }
-            if (!(key instanceof PrivateKey)) {
-                throw new IllegalStateException("Configured alias does not contain a private key");
-            }
-            if (certificate == null) {
-                throw new IllegalStateException("Configured alias has no signing certificate");
-            }
-
             Signature signer = Signature.getInstance("SHA256withRSA");
             signer.initSign((PrivateKey) key);
             byte[] manifestBytes = Files.readAllBytes(manifestPath);
