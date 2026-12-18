@@ -672,6 +672,17 @@ class AndroidServerTests(unittest.TestCase):
             {item["provider"] for item in providers},
             {"gemini", "deepseek", "openai"},
         )
+        for provider in providers:
+            self.assertEqual(
+                provider["adapter"]["protocol"],
+                "openai_compatible_chat_completions",
+            )
+            self.assertEqual(
+                provider["adapter"]["capability_scope"],
+                "android_adapter_contract_not_vendor_model_claim",
+            )
+            self.assertEqual(provider["model_catalog"], [])
+            self.assertNotIn("api_key", provider)
         store = self.app.state.core_store
         with self.assertRaises(ValueError):
             store.configure_cloud_providers({"ollama": "not-allowed"})
