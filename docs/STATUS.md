@@ -27,7 +27,7 @@ The main baseline contains Flutter, Kotlin/Chaquopy, loopback FastAPI/Uvicorn, a
 - Full encrypted application backup containing SQLite and local file blobs, with AES-256-GCM/PBKDF2, manifest/hash/schema validation and recovery copies.
 - Updated README, API contract, architecture, backup guide and Notion implementation matrix.
 
-**Important execution boundary:** Agent profiles/plans/approvals are only a control plane. No AgentLoop, background execution, Tool Gateway, MCP or external write side effect is enabled. An approved review record does not run the requested operation.
+**Important execution boundary:** the main baseline still has only the Agent control plane. A separate feature candidate (`feat/agent-readonly-runtime-v1-2026-12-18`) adds one confirmed, fixed `project.context` read-only run through the pinned Tool Gateway, one bounded cloud summary, cancellation checkpoints and startup recovery. It is not general AgentLoop, multi-agent execution or MCP, and it is not in main or a published APK until its PR passes CI/review and is merged. An approved review record is never an execution token.
 
 The PR #22 branch-only features are not in `main` or any published APK. PR #22 remains open and must pass CI on its exact latest head and code review before merge. Do not expect the new Activity, Files, Agent-planning or full-backup screens/routes in an installed APK until PR #22 is merged and a new signed production release is published.
 
@@ -45,7 +45,7 @@ Even green CI does not validate Chaquopy on a physical phone, real provider keys
 
 ## Remaining embedded-runtime gaps
 
-- Actual AgentLoop execution, bounded concurrent scheduling, runtime admission/recovery and tool invocation are not implemented. Current Agent runs are planned records only.
+- General AgentLoop execution, LLM-selected tools, multi-step tool loops and parallel multi-agent scheduling are not implemented. The feature candidate has only single-tool read-only project-context execution with concurrency admission and restart recovery. Current Agent runs are planned records only.
 - MCP client/transport, registry, tools, resources/prompts and Core Tool Gateway invocation are not integrated.
 - Full-duplex realtime voice, VAD, provider cancellation, reconnect/recovery and Arabic/Sudanese acceptance remain incomplete.
 - Cross-device synchronization is deferred by the December 15 standalone decision.
@@ -53,6 +53,13 @@ Even green CI does not validate Chaquopy on a physical phone, real provider keys
 - Core Task has no due date, dependencies, assignee or recurring schedule fields; do not claim these exist.
 
 The embedded navigation gate may expose Activity, local Files and Agent planning/approval screens from this proposed branch, but must continue to hide unsupported execution, MCP, Devices, Notifications and server-update destinations.
+
+## Agent read-only execution candidate
+
+- Branch: `feat/agent-readonly-runtime-v1-2026-12-18`.
+- Scope: one confirmed `project.context` read-only operation followed by one cloud response; no write tools, MCP, shell or arbitrary tool selection.
+- SQLite revision: `0008_android_readonly_agent_runtime`; Android startup upgrades to this revision and recovers interrupted runs as failed, not replayed.
+- This candidate is not merged to `main`; its CI and device acceptance are still required.
 
 ## Release state
 
