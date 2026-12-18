@@ -117,6 +117,7 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             [{
                 "provider_id": "gemini",
                 "model_id": "candidate-chat-model",
+                "display_name": None,
                 "metadata_source": "provider_models_catalog",
                 "metadata_state": "identifier_only",
                 "model_capabilities": None,
