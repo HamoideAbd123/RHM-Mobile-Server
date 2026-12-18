@@ -22,6 +22,8 @@ required_files=(
   "rhm/core/providers.py"
   "rhm/core/provider_registry.py"
   "rhm/core/router.py"
+  "rhm/core/tool_gateway.py"
+  "rhm/core/tool_registry.py"
   "rhm/config.py"
   "rhm/models/conversation.py"
   "rhm/db/base.py"
