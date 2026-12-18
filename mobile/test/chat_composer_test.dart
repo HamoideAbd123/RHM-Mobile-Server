@@ -27,6 +27,7 @@ void main() {
                     ? TextDirection.rtl
                     : TextDirection.ltr,
             onSend: () => sent = true,
+            onStop: () {},
           ),
         ),
       ),
@@ -67,6 +68,7 @@ void main() {
             onTextChanged: (_) {},
             directionFor: (_) => TextDirection.rtl,
             onSend: () {},
+            onStop: () {},
           ),
         ),
       ),
@@ -81,8 +83,9 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('composer disables send while a request is active', (tester) async {
+  testWidgets('composer exposes a stop action while generation is active', (tester) async {
     final controller = TextEditingController();
+    var stopped = false;
     await tester.pumpWidget(
       MaterialApp(
         theme: RhmTheme.dark,
@@ -93,19 +96,24 @@ void main() {
             onTextChanged: (_) {},
             directionFor: (_) => TextDirection.rtl,
             onSend: () {},
+            onStop: () => stopped = true,
           ),
         ),
       ),
     );
 
-    expect(find.byTooltip('جارٍ الإرسال'), findsOneWidget);
-    final sendButton = tester.widget<IconButton>(
-      find.byWidgetPredicate(
-        (widget) => widget is IconButton && widget.tooltip == 'جارٍ الإرسال',
+    expect(find.byTooltip('إيقاف التوليد'), findsOneWidget);
+    final stopButton = tester.widget<IconButton>(
+      find.ancestor(
+        of: find.byTooltip('إيقاف التوليد'),
+        matching: find.byType(IconButton),
       ),
     );
-    expect(sendButton.onPressed, isNull);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(stopButton.onPressed, isNotNull);
+    expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.tap(find.byTooltip('إيقاف التوليد'));
+    expect(stopped, isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
@@ -134,6 +142,7 @@ void main() {
                 onTextChanged: (_) {},
                 directionFor: (_) => TextDirection.rtl,
                 onSend: () {},
+                onStop: () {},
               ),
             ],
           ),
