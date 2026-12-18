@@ -55,6 +55,60 @@ class DynamicProviderRegistryTests(unittest.TestCase):
     def tearDown(self):
         configure_dynamic_providers([])
  
+    def test_default_routing_uses_one_model_without_silent_provider_fallback(self):
+        statuses = [
+            ProviderStatus(
+                "gemini", "cloud", "available", True,
+                ["gemini-chat-primary", "gemini-chat-alternate"],
+            ),
+            ProviderStatus(
+                "openai", "cloud", "available", True,
+                ["gpt-primary", "gpt-alternate"],
+            ),
+            ProviderStatus(
+                "deepseek", "cloud", "available", True,
+                ["deepseek-primary", "deepseek-alternate"],
+            ),
+        ]
+        with patch.object(
+            provider_registry_module.settings,
+            "rhm_provider_priority",
+            "gemini,openai,deepseek",
+        ), patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", False):
+            routes = ModelRouter().fallback_routes(
+                ModelRequest(task_type="chat", prompt="hello"),
+                statuses=statuses,
+            )
+
+        self.assertEqual(
+            [(route.provider, route.model) for route in routes],
+            [("gemini", "gemini-chat-primary")],
+        )
+
+    def test_explicit_provider_defaults_to_one_catalog_model(self):
+        statuses = [
+            ProviderStatus(
+                "openai", "cloud", "available", True,
+                ["gpt-primary", "gpt-alternate"],
+            ),
+            ProviderStatus(
+                "deepseek", "cloud", "available", True,
+                ["deepseek-primary"],
+            ),
+        ]
+        routes = ModelRouter().fallback_routes(
+            ModelRequest(
+                task_type="chat",
+                prompt="hello",
+                preferred_provider="openai",
+            ),
+            statuses=statuses,
+        )
+        self.assertEqual(
+            [(route.provider, route.model) for route in routes],
+            [("openai", "gpt-primary")],
+        )
+
     def test_android_provider_priority_matches_accepted_product_order(self):
         custom = ProviderStatus(
             "custom_acme",
