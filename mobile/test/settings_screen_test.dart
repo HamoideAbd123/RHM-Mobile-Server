@@ -8,6 +8,7 @@ void main() {
     var voiceDiagnosticsOpened = false;
     var audioLibraryOpened = false;
     var appUpdateSettingsOpened = false;
+    var backupSettingsOpened = false;
     ThemeMode? selectedThemeMode;
 
     await tester.pumpWidget(
@@ -27,6 +28,7 @@ void main() {
           onOpenVoiceDiagnostics: () => voiceDiagnosticsOpened = true,
           onOpenAudioLibrary: () => audioLibraryOpened = true,
           onOpenAppUpdates: () => appUpdateSettingsOpened = true,
+          onOpenDatabaseBackup: () => backupSettingsOpened = true,
           onProviderChanged: (_) {},
           onModelChanged: (_) {},
           onLocaleChanged: (_) {},
@@ -89,5 +91,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('التحديثات التلقائية والاختبار'));
     expect(appUpdateSettingsOpened, isTrue);
+
+    await tester.scrollUntilVisible(
+      find.text('النسخ الاحتياطي والاستعادة'),
+      180,
+      scrollable: settingsScrollable,
+    );
+    await tester.ensureVisible(find.text('النسخ الاحتياطي والاستعادة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('النسخ الاحتياطي والاستعادة'));
+    expect(backupSettingsOpened, isTrue);
   });
 }

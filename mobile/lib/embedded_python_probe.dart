@@ -107,6 +107,46 @@ class RhmEmbeddedPythonProbe {
     return result;
   }
 
+  static Future<Map<String, dynamic>> exportDatabaseBackup(
+    String passphrase,
+  ) async {
+    final result = await _channel.invokeMapMethod<String, dynamic>(
+      'exportDatabaseBackup',
+      {'passphrase': passphrase},
+    );
+    if (result == null || result['fileName'] is! String) {
+      throw PlatformException(
+        code: 'database_backup_failed',
+        message: 'Unable to export the encrypted local database.',
+      );
+    }
+    _baseUrl = null;
+    _accessToken = null;
+    return result;
+  }
+
+  static Future<Map<String, dynamic>> restoreDatabaseBackup({
+    required String sourcePath,
+    required String passphrase,
+  }) async {
+    final result = await _channel.invokeMapMethod<String, dynamic>(
+      'restoreDatabaseBackup',
+      {
+        'sourcePath': sourcePath,
+        'passphrase': passphrase,
+      },
+    );
+    if (result == null || result['restored'] != true) {
+      throw PlatformException(
+        code: 'database_restore_failed',
+        message: 'Unable to restore the encrypted local database.',
+      );
+    }
+    _baseUrl = null;
+    _accessToken = null;
+    return result;
+  }
+
   static Future<Map<String, dynamic>> checkRuntimeEndpoint() async {
     if (_baseUrl == null || _accessToken == null) {
       await serverStatus();

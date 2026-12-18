@@ -42,6 +42,15 @@ extension _ChatScreenNavigation on _ChatScreenState {
                 ),
               );
             },
+            onOpenDatabaseBackup: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => RhmDatabaseBackupScreen(
+                    onRuntimeRecovered: _restoreEmbeddedConnection,
+                  ),
+                ),
+              );
+            },
             onRefreshProviders: _connectionReady ? _loadProviders : null,
             onConfigureCloudProviders: _showCloudProviderCredentials,
             onProviderChanged: (value) {
@@ -95,6 +104,9 @@ extension _ChatScreenNavigation on _ChatScreenState {
       return;
     }
     final Widget screen = switch (section) {
+      'activity' => RhmActivityScreen(api: api),
+      'agents' => RhmAgentsScreen(api: api),
+      'files' => RhmFilesScreen(api: api),
       'projects' => RhmProjectsScreen(api: api),
       'tasks' => RhmTasksScreen(api: api),
       'memories' => RhmMemoriesScreen(api: api),
@@ -644,6 +656,17 @@ extension _ChatScreenNavigation on _ChatScreenState {
           ),
           if (showServerModules &&
               isModuleAvailableInRuntime(
+                'activity',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
+            _hubTile(
+              icon: Icons.history,
+              title: 'سجل النشاط',
+              subtitle: 'تغييرات المشاريع والمهام والذاكرة',
+              onTap: () => _openWorkspace('activity'),
+            ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
                 'memories',
                 embeddedAndroidRuntime: embeddedRuntime,
               ))
@@ -652,6 +675,28 @@ extension _ChatScreenNavigation on _ChatScreenState {
               title: 'الذاكرة',
               subtitle: 'استعراض الذكريات والبحث وإدارتها',
               onTap: () => _openWorkspace('memories'),
+            ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
+                'agents',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
+            _hubTile(
+              icon: Icons.smart_toy_outlined,
+              title: 'الوكلاء والموافقات',
+              subtitle: 'ملفات الوكلاء والخطط والموافقات المحفوظة',
+              onTap: () => _openWorkspace('agents'),
+            ),
+          if (showServerModules &&
+              isModuleAvailableInRuntime(
+                'files',
+                embeddedAndroidRuntime: embeddedRuntime,
+              ))
+            _hubTile(
+              icon: Icons.folder_open_outlined,
+              title: 'الملفات المحلية',
+              subtitle: 'رفع وحفظ واستعراض الملفات داخل الهاتف',
+              onTap: () => _openWorkspace('files'),
             ),
           if (showServerModules &&
               isModuleAvailableInRuntime(

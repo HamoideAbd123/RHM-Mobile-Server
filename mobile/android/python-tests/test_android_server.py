@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -6,7 +7,19 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from rhm_android_server import _EmbeddedServer, _RUNTIME, configure_cloud_providers_json, create_app
+from rhm_android_server import (
+    _EmbeddedServer,
+    _RUNTIME,
+    configure_cloud_providers_json,
+    create_app,
+    export_application_backup,
+    export_database_snapshot,
+    restore_application_backup,
+    restore_database_snapshot,
+    recover_interrupted_application_restore,
+    _write_application_restore_journal,
+    _preflight_application_backup_entries,
+)
 
 TOKEN = "rhm-test-token-" + ("x" * 48)
 
@@ -31,6 +44,85 @@ class AndroidServerTests(unittest.TestCase):
         self.client.close()
         self.app.state.core_store.close()
         self.temp_dir.cleanup()
+
+    def test_database_snapshot_export_and_restore_is_validated_and_atomic(self):
+        import json
+        import sqlite3
+        import uuid
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        created = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Before backup"},
+        )
+        self.assertEqual(created.status_code, 200)
+        snapshot_path = str(Path(self.temp_dir.name) / "backup.sqlite")
+        database_path = self.app.state.core_store.database_path
+
+        # Close all SQLAlchemy connections before replacing the database file.
+        self.app.state.core_store.close()
+        metadata = json.loads(
+            export_database_snapshot(database_path, snapshot_path)
+        )
+        self.assertGreater(metadata["size"], 0)
+        self.assertEqual(
+            metadata["schema_revision"],
+            "0007_android_local_files",
+        )
+        self.assertEqual(len(metadata["sha256"]), 64)
+
+        # Create data after the snapshot; restore must remove this later record.
+        connection = sqlite3.connect(database_path)
+        try:
+            now = "2026-12-17T00:00:00+00:00"
+            connection.execute(
+                """
+                INSERT INTO projects
+                    (id, name, description, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    "After backup",
+                    None,
+                    "active",
+                    now,
+                    now,
+                ),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        restored = json.loads(
+            restore_database_snapshot(snapshot_path, database_path)
+        )
+        self.assertEqual(restored["sha256"], metadata["sha256"])
+        self.assertTrue(restored["recovery_copy_created"])
+
+        self.app.state.core_store.initialize()
+        projects = self.app.state.core_store.list_projects()
+        names = {item["name"] for item in projects}
+        self.assertIn("Before backup", names)
+        self.assertNotIn("After backup", names)
+
+    def test_invalid_database_snapshot_does_not_replace_live_database(self):
+        import sqlite3
+
+        database_path = self.app.state.core_store.database_path
+        self.app.state.core_store.close()
+        snapshot_path = str(Path(self.temp_dir.name) / "corrupt.sqlite")
+        Path(snapshot_path).write_bytes(b"not a sqlite database")
+
+        with self.assertRaises(ValueError):
+            restore_database_snapshot(snapshot_path, database_path)
+
+        with sqlite3.connect(database_path) as connection:
+            result = connection.execute("PRAGMA integrity_check").fetchone()
+        self.assertEqual(result[0], "ok")
+
+        self.app.state.core_store.initialize()
 
     def test_health_is_loopback_only_and_minimal(self):
         response = self.client.get("/health")
@@ -140,7 +232,7 @@ class AndroidServerTests(unittest.TestCase):
                     headers={"Authorization": f"Bearer {TOKEN}"},
                 )
                 self.assertEqual(accepted.status_code, 200)
-                self.assertEqual(accepted.json()["core_schema_revision"], "0005_conversation_project_scope")
+                self.assertEqual(accepted.json()["core_schema_revision"], "0007_android_local_files")
         finally:
             server.stop()
 
@@ -277,7 +369,7 @@ class AndroidServerTests(unittest.TestCase):
         store = AndroidCoreStore(db_path, self.migrations_path)
         try:
             store.initialize()
-            self.assertEqual(store.schema_revision, "0005_conversation_project_scope")
+            self.assertEqual(store.schema_revision, "0007_android_local_files")
             store.initialize()
             with store.engine.connect() as connection:
                 self.assertEqual(
@@ -633,7 +725,7 @@ class AndroidServerTests(unittest.TestCase):
 
     def test_embedded_server_restart_closes_store_left_by_dead_worker(self):
         class FakeStore:
-            schema_revision = "0005_conversation_project_scope"
+            schema_revision = "0007_android_local_files"
             closed = False
 
             def close(self):
@@ -725,6 +817,391 @@ class AndroidServerTests(unittest.TestCase):
             remote_client.close()
 
 
+    def test_interrupted_application_restore_rolls_back_file_tree_when_db_is_old(self):
+        import os
+
+        database_path = self.app.state.core_store.database_path
+        file_root = Path(database_path).parent / "rhm_files"
+        file_root.mkdir(mode=0o700, exist_ok=True)
+        (file_root / "old-file").write_bytes(b"previous files")
+        staging = file_root.parent / ".rhm_files.restore-test.staging"
+        previous = file_root.parent / ".rhm_files.restore-test.previous"
+        database = Path(database_path)
+        rollback = database.with_name(f".{database.name}.test.rollback")
+        export_database_snapshot(database_path, rollback)
+        staging.mkdir()
+        (staging / "new-file").write_bytes(b"new files")
+        os.replace(file_root, previous)
+        os.replace(staging, file_root)
+        journal = database.with_name(f".{database.name}.app-restore-journal.json")
+        _write_application_restore_journal(
+            journal,
+            {
+                "version": 1,
+                "target_database_sha256": "a" * 64,
+                "had_previous_files": True,
+                "staging_name": staging.name,
+                "previous_files_name": previous.name,
+                "rollback_snapshot_name": rollback.name,
+            },
+        )
+
+        self.assertTrue(journal.is_file(), f"journal was not created at {journal}")
+        expected_journal = Path(database_path).resolve().with_name(
+            f".{Path(database_path).name}.app-restore-journal.json"
+        )
+        self.assertEqual(journal.resolve(), expected_journal.resolve())
+
+        recovered = recover_interrupted_application_restore(database_path, file_root)
+
+        self.assertTrue(recovered, f"recovery did not find journal at {expected_journal}")
+        self.assertEqual((file_root / "old-file").read_bytes(), b"previous files")
+        self.assertFalse((file_root / "new-file").exists())
+        self.assertFalse(journal.exists())
+        self.assertFalse(rollback.exists())
+
+    def test_interrupted_application_restore_keeps_new_data_when_db_commit_completed(self):
+        import json
+        import os
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Committed restore target"},
+        )
+        database_path = self.app.state.core_store.database_path
+        file_root = Path(database_path).parent / "rhm_files"
+        file_root.mkdir(mode=0o700, exist_ok=True)
+        (file_root / "old-file").write_bytes(b"previous files")
+        target_snapshot = Path(self.temp_dir.name) / "target.sqlite"
+        target_metadata = json.loads(
+            export_database_snapshot(database_path, str(target_snapshot))
+        )
+        staging = file_root.parent / ".rhm_files.restore-new.staging"
+        previous = file_root.parent / ".rhm_files.restore-new.previous"
+        database = Path(database_path)
+        rollback = database.with_name(f".{database.name}.restore.rollback")
+        export_database_snapshot(database_path, rollback)
+        staging.mkdir()
+        (staging / "new-file").write_bytes(b"new files")
+        os.replace(file_root, previous)
+        os.replace(staging, file_root)
+
+        # Simulate the database atomic replacement completing before journal cleanup.
+        self.app.state.core_store.close()
+        restore_database_snapshot(target_snapshot, database_path)
+        journal = database.with_name(f".{database.name}.app-restore-journal.json")
+        _write_application_restore_journal(
+            journal,
+            {
+                "version": 1,
+                "target_database_sha256": target_metadata["sha256"],
+                "had_previous_files": True,
+                "staging_name": staging.name,
+                "previous_files_name": previous.name,
+                "rollback_snapshot_name": rollback.name,
+            },
+        )
+
+        recovered = recover_interrupted_application_restore(database_path, file_root)
+
+        self.assertTrue(recovered)
+        self.assertEqual((file_root / "new-file").read_bytes(), b"new files")
+        self.assertTrue((previous / "old-file").is_file())
+        self.assertFalse(journal.exists())
+        self.assertFalse(rollback.exists())
+        self.app.state.core_store.initialize()
+
+    def test_complete_application_backup_restores_sqlite_and_local_file_blobs(self):
+        import json
+        import uuid
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        uploaded = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "text/plain",
+                "x-rhm-file-name": "notes.md",
+            },
+            content=b"Original local file content.",
+        )
+        self.assertEqual(uploaded.status_code, 200)
+        original_file_id = uuid.UUID(uploaded.json()["file_id"])
+        database_path = self.app.state.core_store.database_path
+        files_path = str(Path(database_path).parent / "rhm_files")
+        archive_path = str(Path(self.temp_dir.name) / "complete-backup.bundle")
+
+        metadata = json.loads(
+            export_application_backup(database_path, files_path, archive_path)
+        )
+        self.assertEqual(metadata["file_count"], 1)
+        self.assertGreater(metadata["size"], metadata["database_size"])
+        self.assertEqual(len(metadata["sha256"]), 64)
+
+        deleted = self.client.request(
+            "DELETE",
+            f"/files/{original_file_id}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(
+            self.client.get(f"/files/{original_file_id}", headers=headers).status_code,
+            404,
+        )
+
+        # Restore the whole bundle; both SQLite metadata and the file blob return.
+        restored = json.loads(
+            restore_application_backup(archive_path, database_path, files_path)
+        )
+        self.assertTrue(restored["restored"])
+        self.assertEqual(restored["file_count"], 1)
+        self.app.state.core_store.close()
+        self.app.state.core_store.initialize()
+
+        file_path, file_metadata = self.app.state.local_file_store.open_path(
+            original_file_id,
+        )
+        self.assertEqual(file_metadata["name"], "notes.md")
+        self.assertEqual(file_path.read_bytes(), b"Original local file content.")
+
+    def test_application_backup_preflight_rejects_zip_bombs_and_compression(self):
+        import zipfile
+
+        compressed_database = zipfile.ZipInfo("database.sqlite")
+        compressed_database.file_size = 1024
+        compressed_database.compress_size = 16
+        compressed_database.compress_type = zipfile.ZIP_DEFLATED
+        manifest = zipfile.ZipInfo("manifest.json")
+        manifest.file_size = 64
+        manifest.compress_size = 64
+        manifest.compress_type = zipfile.ZIP_STORED
+        with self.assertRaisesRegex(ValueError, "compression format"):
+            _preflight_application_backup_entries(
+                [compressed_database, manifest]
+            )
+
+        entries = []
+        for name, size in [
+            ("database.sqlite", 128 * 1024 * 1024),
+            ("manifest.json", 2 * 1024 * 1024),
+        ]:
+            info = zipfile.ZipInfo(name)
+            info.file_size = size
+            info.compress_size = size
+            info.compress_type = zipfile.ZIP_STORED
+            entries.append(info)
+        for index in range(13):
+            info = zipfile.ZipInfo(f"files/{index:032x}")
+            info.file_size = 10 * 1024 * 1024
+            info.compress_size = info.file_size
+            info.compress_type = zipfile.ZIP_STORED
+            entries.append(info)
+
+        with self.assertRaisesRegex(ValueError, "aggregate size limit"):
+            _preflight_application_backup_entries(entries)
+
+    def test_complete_application_backup_rejects_missing_or_tampered_file_blobs(self):
+        import json
+        import zipfile
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        uploaded = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "text/plain",
+                "x-rhm-file-name": "safe.txt",
+            },
+            content=b"Safe file.",
+        )
+        self.assertEqual(uploaded.status_code, 200)
+        database_path = self.app.state.core_store.database_path
+        files_path = str(Path(database_path).parent / "rhm_files")
+        archive_path = Path(self.temp_dir.name) / "complete-backup.bundle"
+        export_application_backup(database_path, files_path, archive_path)
+
+        with zipfile.ZipFile(archive_path, "r") as source:
+            names = source.namelist()
+            entries = {name: source.read(name) for name in names}
+        file_entry = next(name for name in names if name.startswith("files/"))
+        entries[file_entry] = b"tampered local file"
+
+        tampered_path = Path(self.temp_dir.name) / "tampered-backup.bundle"
+        with zipfile.ZipFile(tampered_path, "w", compression=zipfile.ZIP_STORED) as target:
+            for name, data in entries.items():
+                target.writestr(name, data)
+
+        before_files = self.app.state.local_file_store.list()
+        with self.assertRaises(ValueError):
+            restore_application_backup(
+                tampered_path,
+                database_path,
+                files_path,
+            )
+        after_files = self.app.state.local_file_store.list()
+        self.assertEqual(
+            [item["file_id"] for item in before_files],
+            [item["file_id"] for item in after_files],
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/files/{uploaded.json()['file_id']}/content",
+                headers=headers,
+            ).content,
+            b"Safe file.",
+        )
+
+    def test_local_file_upload_list_download_and_confirmed_delete(self):
+        import uuid
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "File project"},
+        )
+        self.assertEqual(project.status_code, 200)
+        project_id = project.json()["id"]
+        payload = b"%PDF-1.7\nRHM local document fixture\n"
+
+        uploaded = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "application/pdf",
+                "x-rhm-file-name": "research-notes.pdf",
+                "x-rhm-project-id": project_id,
+            },
+            content=payload,
+        )
+        self.assertEqual(uploaded.status_code, 200)
+        record = uploaded.json()
+        file_id = record["file_id"]
+        self.assertEqual(record["name"], "research-notes.pdf")
+        self.assertEqual(record["media_type"], "application/pdf")
+        self.assertEqual(record["size_bytes"], len(payload))
+        self.assertEqual(len(record["sha256"]), 64)
+        self.assertNotIn("storage_key", record)
+
+        listed = self.client.get(
+            f"/files?project_id={project_id}",
+            headers=headers,
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual([item["file_id"] for item in listed.json()], [file_id])
+
+        downloaded = self.client.get(
+            f"/files/{file_id}/content",
+            headers=headers,
+        )
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(downloaded.content, payload)
+        self.assertEqual(downloaded.headers["content-type"], "application/pdf")
+
+        self.assertIsNone(
+            self.app.state.local_file_store.get(
+                uuid.UUID(file_id),
+                owner_id="another-owner",
+            )
+        )
+
+        rejected = self.client.request(
+            "DELETE",
+            f"/files/{file_id}",
+            headers=headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(rejected.status_code, 400)
+
+        deleted = self.client.request(
+            "DELETE",
+            f"/files/{file_id}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertTrue(deleted.json()["deleted"])
+        self.assertEqual(
+            self.client.get(
+                f"/files/{file_id}/content",
+                headers=headers,
+            ).status_code,
+            404,
+        )
+
+    def test_local_files_reject_wrong_signatures_paths_and_active_content(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        wrong_signature = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "application/pdf",
+                "x-rhm-file-name": "fake.pdf",
+            },
+            content=b"<html><script>alert(1)</script></html>",
+        )
+        self.assertEqual(wrong_signature.status_code, 422)
+
+        wrong_extension = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "image/png",
+                "x-rhm-file-name": "image.svg",
+            },
+            content=b"\x89PNG\r\n\x1a\n" + b"safe-bytes",
+        )
+        self.assertEqual(wrong_extension.status_code, 422)
+
+        path_traversal = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "text/plain",
+                "x-rhm-file-name": "../escape.txt",
+            },
+            content=b"plain text",
+        )
+        self.assertEqual(path_traversal.status_code, 422)
+
+        active_text = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "text/plain",
+                "x-rhm-file-name": "active.txt",
+            },
+            content=b"<!DOCTYPE html><script>alert(1)</script>",
+        )
+        self.assertEqual(active_text.status_code, 422)
+
+        unsupported = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "application/x-msdownload",
+                "x-rhm-file-name": "program.exe",
+            },
+            content=b"MZ\x00\x00",
+        )
+        self.assertEqual(unsupported.status_code, 415)
+
+        too_large = self.client.post(
+            "/files",
+            headers={
+                **headers,
+                "content-type": "text/plain",
+                "x-rhm-file-name": "large.txt",
+            },
+            content=b"x" * (10 * 1024 * 1024 + 1),
+        )
+        self.assertEqual(too_large.status_code, 413)
+
+        self.assertEqual(self.client.get("/files").status_code, 401)
+
     def test_project_context_route_uses_core_context_compiler(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
         project = self.client.post(
@@ -769,7 +1246,7 @@ class AndroidServerTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 404)
 
-    def test_task_patch_updates_fields_and_records_audited_change(self):
+    def test_task_patch_updates_fields_audits_and_can_clear_description(self):
         from uuid import UUID
 
         from sqlalchemy import select
@@ -811,7 +1288,643 @@ class AndroidServerTests(unittest.TestCase):
                 )
             )
             self.assertIsNotNone(event)
-            self.assertEqual(event.payload["changed_fields"], ["description", "priority", "status"])
+            self.assertEqual(
+                event.payload["changed_fields"],
+                ["description", "priority", "status"],
+            )
+
+    def test_activity_feed_is_filtered_paginated_and_redacts_private_payload(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Activity project"},
+        )
+        self.assertEqual(project.status_code, 200)
+        project_id = project.json()["id"]
+
+        renamed = self.client.patch(
+            f"/projects/{project_id}",
+            headers=headers,
+            json={"name": "Activity project renamed"},
+        )
+        self.assertEqual(renamed.status_code, 200)
+
+        task = self.client.post(
+            "/tasks",
+            headers=headers,
+            json={"title": "Private task title"},
+        )
+        self.assertEqual(task.status_code, 200)
+        task_id = task.json()["id"]
+        updated = self.client.patch(
+            f"/tasks/{task_id}",
+            headers=headers,
+            json={"status": "done", "description": "Private description"},
+        )
+        self.assertEqual(updated.status_code, 200)
+
+        response = self.client.get(
+            "/api/v1/activity?event_type=project&limit=10",
+            headers=headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        events = response.json()
+        # Creating and renaming a project are separate valid activity events.
+        self.assertEqual(
+            {event["action"] for event in events},
+            {"project.created", "project.updated"},
+        )
+        updated_events = [
+            event for event in events if event["action"] == "project.updated"
+        ]
+        self.assertEqual(len(updated_events), 1)
+        self.assertEqual(
+            updated_events[0]["payload"]["changed_fields"],
+            ["name"],
+        )
+        self.assertNotIn("Private task title", str(events))
+        self.assertNotIn("Private description", str(events))
+
+        unauthenticated = self.client.get("/activity")
+        self.assertEqual(unauthenticated.status_code, 401)
+
+        invalid_limit = self.client.get(
+            "/activity?limit=1000",
+            headers=headers,
+        )
+        self.assertEqual(invalid_limit.status_code, 422)
+
+    def test_agent_profiles_project_grants_planned_runs_and_approvals_are_durable(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Agent project"},
+        )
+        self.assertEqual(project.status_code, 200)
+        project_id = project.json()["id"]
+
+        profile_response = self.client.post(
+            "/agents",
+            headers=headers,
+            json={
+                "name": "Research Planner",
+                "role": "research_planner",
+                "instructions": "Plan research and summarize approved local context.",
+                "description": "Plans work without executing external tools.",
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+                "max_steps": 8,
+                "timeout_seconds": 120,
+                "max_delegation_depth": 0,
+            },
+        )
+        self.assertEqual(profile_response.status_code, 200)
+        profile = profile_response.json()
+        agent_id = profile["agent_id"]
+        self.assertTrue(profile["enabled"])
+
+        ungranted_run = self.client.post(
+            "/agent-runs",
+            headers=headers,
+            json={
+                "agent_id": agent_id,
+                "project_id": project_id,
+                "title": "Unapproved plan",
+                "prompt": "Read the project context.",
+            },
+        )
+        self.assertEqual(ungranted_run.status_code, 422)
+
+        grant = self.client.post(
+            f"/agents/{agent_id}/projects/{project_id}/grant",
+            headers=headers,
+            json={
+                "confirm": True,
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        )
+        self.assertEqual(grant.status_code, 200)
+        self.assertEqual(grant.json()["allowed_tools"], ["read_project"])
+
+        run_response = self.client.post(
+            "/agent-runs",
+            headers=headers,
+            json={
+                "agent_id": agent_id,
+                "project_id": project_id,
+                "title": "Review project context",
+                "prompt": "Read the project context and prepare a plan.",
+            },
+        )
+        self.assertEqual(run_response.status_code, 200)
+        run = run_response.json()
+        run_id = run["run_id"]
+        self.assertEqual(run["status"], "planned")
+        self.assertFalse(run["execution_enabled"])
+
+        approval_response = self.client.post(
+            "/agent-approvals",
+            headers=headers,
+            json={
+                "run_id": run_id,
+                "summary": "Read the current project summary.",
+                "operation_name": "read_project",
+                "operation_arguments": {"project_id": project_id},
+                "requested_capabilities": ["project.read"],
+                "requested_tools": ["read_project"],
+            },
+        )
+        self.assertEqual(approval_response.status_code, 200)
+        approval = approval_response.json()
+        approval_id = approval["approval_id"]
+        self.assertEqual(approval["status"], "pending")
+        self.assertFalse(approval["execution_enabled"])
+        self.assertEqual(approval["operation_arguments"]["project_id"], project_id)
+
+        pending = self.client.get(
+            "/agent-approvals?status=pending",
+            headers=headers,
+        )
+        self.assertEqual(pending.status_code, 200)
+        self.assertEqual([item["approval_id"] for item in pending.json()], [approval_id])
+
+        decided = self.client.post(
+            f"/agent-approvals/{approval_id}/decision",
+            headers=headers,
+            json={
+                "decision": "approved",
+                "note": "Read-only action accepted for review.",
+                "confirm": True,
+            },
+        )
+        self.assertEqual(decided.status_code, 200)
+        self.assertEqual(decided.json()["status"], "approved")
+        self.assertFalse(decided.json()["execution_enabled"])
+
+        repeated_decision = self.client.post(
+            f"/agent-approvals/{approval_id}/decision",
+            headers=headers,
+            json={"decision": "rejected", "confirm": True},
+        )
+        self.assertEqual(repeated_decision.status_code, 409)
+
+        filtered_runs = self.client.get(
+            f"/agent-runs?project_id={project_id}",
+            headers=headers,
+        )
+        self.assertEqual(filtered_runs.status_code, 200)
+        self.assertEqual([item["run_id"] for item in filtered_runs.json()], [run_id])
+
+        # Profiles, runs and approvals cannot be fetched by a different owner scope.
+        agent_store = self.app.state.agent_control_plane
+        self.assertIsNone(agent_store.get_profile(agent_id, owner_id="different-owner"))
+        self.assertIsNone(agent_store.get_run(run_id, owner_id="different-owner"))
+        self.assertIsNone(agent_store.get_approval(approval_id, owner_id="different-owner"))
+
+    def test_multi_agent_task_plan_validates_dag_and_persists_topological_order(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "DAG planning project"},
+        ).json()
+        project_id = project["id"]
+
+        agent_ids = []
+        for name in ("Research agent", "Review agent"):
+            profile = self.client.post(
+                "/agents",
+                headers=headers,
+                json={
+                    "name": name,
+                    "role": "planner",
+                    "instructions": "Prepare a bounded plan without executing external actions.",
+                    "capabilities": ["project.read"],
+                    "allowed_tools": ["read_project"],
+                },
+            )
+            self.assertEqual(profile.status_code, 200)
+            agent_id = profile.json()["agent_id"]
+            agent_ids.append(agent_id)
+            grant = self.client.post(
+                f"/agents/{agent_id}/projects/{project_id}/grant",
+                headers=headers,
+                json={
+                    "confirm": True,
+                    "capabilities": ["project.read"],
+                    "allowed_tools": ["read_project"],
+                },
+            )
+            self.assertEqual(grant.status_code, 200)
+
+        planned = self.client.post(
+            "/agent-plans",
+            headers=headers,
+            json={
+                "project_id": project_id,
+                "title": "Research then review",
+                "tasks": [
+                    {
+                        "task_id": "review",
+                        "agent_id": agent_ids[1],
+                        "description": "Review the research notes.",
+                        "depends_on": ["research"],
+                    },
+                    {
+                        "task_id": "research",
+                        "agent_id": agent_ids[0],
+                        "description": "Read project materials and prepare notes.",
+                        "depends_on": [],
+                    },
+                ],
+            },
+        )
+        self.assertEqual(planned.status_code, 200)
+        plan = planned.json()
+        self.assertEqual(plan["status"], "planned")
+        self.assertFalse(plan["execution_enabled"])
+        self.assertEqual(plan["topological_order"], ["research", "review"])
+        self.assertEqual(len(plan["tasks"]), 2)
+
+        detail = self.client.get(
+            f"/agent-plans/{plan['plan_id']}",
+            headers=headers,
+        )
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["title"], "Research then review")
+
+        filtered = self.client.get(
+            f"/agent-plans?project_id={project_id}",
+            headers=headers,
+        )
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual([item["plan_id"] for item in filtered.json()], [plan["plan_id"]])
+
+        wrong_owner = self.app.state.agent_control_plane.get_plan(
+            plan["plan_id"],
+            owner_id="another-owner",
+        )
+        self.assertIsNone(wrong_owner)
+
+    def test_multi_agent_plan_rejects_cycles_duplicate_ids_and_missing_project_grants(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Invalid DAG project"},
+        ).json()
+        profile = self.client.post(
+            "/agents",
+            headers=headers,
+            json={
+                "name": "Planner",
+                "role": "planner",
+                "instructions": "Create plans but never execute tools or actions.",
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        ).json()
+        agent_id = profile["agent_id"]
+
+        payload = {
+            "project_id": project["id"],
+            "title": "Cycle",
+            "tasks": [
+                {
+                    "task_id": "first",
+                    "agent_id": agent_id,
+                    "description": "First task",
+                    "depends_on": ["second"],
+                },
+                {
+                    "task_id": "second",
+                    "agent_id": agent_id,
+                    "description": "Second task",
+                    "depends_on": ["first"],
+                },
+            ],
+        }
+        no_grant = self.client.post("/agent-plans", headers=headers, json=payload)
+        self.assertEqual(no_grant.status_code, 422)
+
+        self.client.post(
+            f"/agents/{agent_id}/projects/{project['id']}/grant",
+            headers=headers,
+            json={
+                "confirm": True,
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        )
+        cycle = self.client.post("/agent-plans", headers=headers, json=payload)
+        self.assertEqual(cycle.status_code, 422)
+
+        duplicate = self.client.post(
+            "/agent-plans",
+            headers=headers,
+            json={
+                "project_id": project["id"],
+                "title": "Duplicate task IDs",
+                "tasks": [
+                    {
+                        "task_id": "same",
+                        "agent_id": agent_id,
+                        "description": "First",
+                        "depends_on": [],
+                    },
+                    {
+                        "task_id": "same",
+                        "agent_id": agent_id,
+                        "description": "Second",
+                        "depends_on": [],
+                    },
+                ],
+            },
+        )
+        self.assertEqual(duplicate.status_code, 422)
+
+    def test_agent_approval_rejects_secrets_ungranted_tools_and_missing_confirmation(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Agent security project"},
+        ).json()
+        profile = self.client.post(
+            "/agents",
+            headers=headers,
+            json={
+                "name": "Read-only",
+                "role": "reader",
+                "instructions": "Read the authorized project and plan a summary.",
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        ).json()
+        agent_id = profile["agent_id"]
+        project_id = project["id"]
+
+        run = self.client.post(
+            "/agent-runs",
+            headers=headers,
+            json={
+                "agent_id": agent_id,
+                "project_id": project_id,
+                "title": "Read-only plan",
+                "prompt": "Prepare a read-only plan.",
+            },
+        )
+        self.assertEqual(run.status_code, 422)
+
+        grant_without_confirmation = self.client.post(
+            f"/agents/{agent_id}/projects/{project_id}/grant",
+            headers=headers,
+            json={
+                "confirm": False,
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        )
+        self.assertEqual(grant_without_confirmation.status_code, 400)
+
+        self.client.post(
+            f"/agents/{agent_id}/projects/{project_id}/grant",
+            headers=headers,
+            json={
+                "confirm": True,
+                "capabilities": ["project.read"],
+                "allowed_tools": ["read_project"],
+            },
+        )
+        run = self.client.post(
+            "/agent-runs",
+            headers=headers,
+            json={
+                "agent_id": agent_id,
+                "project_id": project_id,
+                "title": "Read-only plan",
+                "prompt": "Prepare a read-only plan.",
+            },
+        ).json()
+
+        secret_arguments = self.client.post(
+            "/agent-approvals",
+            headers=headers,
+            json={
+                "run_id": run["run_id"],
+                "summary": "Unsafe credential payload.",
+                "operation_name": "read_project",
+                "operation_arguments": {"api_key": "must-not-persist"},
+                "requested_tools": ["read_project"],
+            },
+        )
+        self.assertEqual(secret_arguments.status_code, 422)
+        self.assertNotIn("must-not-persist", secret_arguments.text)
+
+        ungranted_tool = self.client.post(
+            "/agent-approvals",
+            headers=headers,
+            json={
+                "run_id": run["run_id"],
+                "summary": "Attempt to call an ungranted tool.",
+                "operation_name": "write_file",
+                "operation_arguments": {"path": "report.txt"},
+                "requested_tools": ["write_file"],
+            },
+        )
+        self.assertEqual(ungranted_tool.status_code, 422)
+
+        cancel_without_confirmation = self.client.post(
+            f"/agent-runs/{run['run_id']}/cancel",
+            headers=headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(cancel_without_confirmation.status_code, 409)
+
+        cancelled = self.client.post(
+            f"/agent-runs/{run['run_id']}/cancel",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(cancelled.status_code, 200)
+        self.assertEqual(cancelled.json()["status"], "cancelled")
+        self.assertFalse(cancelled.json()["execution_enabled"])
+
+
+    def test_project_patch_renames_archives_and_records_audit(self):
+        from uuid import UUID
+
+        from sqlalchemy import select
+        from rhm.models.audit import Event
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        created = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Original project", "description": "Original description"},
+        )
+        self.assertEqual(created.status_code, 200)
+        project_id = created.json()["id"]
+
+        updated = self.client.patch(
+            f"/api/v1/projects/{project_id}",
+            headers=headers,
+            json={
+                "name": "Renamed project",
+                "description": "Updated description",
+                "status": "archived",
+            },
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["name"], "Renamed project")
+        self.assertEqual(updated.json()["description"], "Updated description")
+        self.assertEqual(updated.json()["status"], "archived")
+
+        with self.app.state.core_store.session() as db:
+            event = db.scalar(
+                select(Event).where(
+                    Event.entity_id == UUID(project_id),
+                    Event.action == "project.updated",
+                )
+            )
+            self.assertIsNotNone(event)
+            self.assertEqual(
+                event.payload["changed_fields"],
+                ["description", "name", "status"],
+            )
+
+    def test_project_rename_preserves_existing_conversation_scopes(self):
+        from uuid import UUID
+
+        from rhm.models.conversation import Conversation
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        created = self.client.post(
+            "/projects",
+            headers=headers,
+            json={"name": "Project before rename"},
+        )
+        self.assertEqual(created.status_code, 200)
+        project_id = created.json()["id"]
+
+        conversation_id = UUID(int=9001)
+        with self.app.state.core_store.session() as db:
+            db.add(
+                Conversation(
+                    id=conversation_id,
+                    title="Scoped conversation",
+                    project_name="Project before rename",
+                    project_scope_initialized=True,
+                )
+            )
+            db.commit()
+
+        renamed = self.client.patch(
+            f"/projects/{project_id}",
+            headers=headers,
+            json={"name": "Project after rename"},
+        )
+        self.assertEqual(renamed.status_code, 200)
+        with self.app.state.core_store.session() as db:
+            conversation = db.get(Conversation, conversation_id)
+            self.assertIsNotNone(conversation)
+            self.assertEqual(conversation.project_name, "Project after rename")
+
+    def test_project_patch_rejects_duplicate_name_invalid_status_and_missing(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        first = self.client.post(
+            "/projects", headers=headers, json={"name": "Project A"}
+        ).json()
+        self.client.post(
+            "/projects", headers=headers, json={"name": "Project B"}
+        )
+        duplicate = self.client.patch(
+            f"/projects/{first['id']}",
+            headers=headers,
+            json={"name": "Project B"},
+        )
+        self.assertEqual(duplicate.status_code, 409)
+
+        invalid_status = self.client.patch(
+            f"/projects/{first['id']}",
+            headers=headers,
+            json={"status": "deleted"},
+        )
+        self.assertEqual(invalid_status.status_code, 422)
+
+        empty = self.client.patch(
+            f"/projects/{first['id']}",
+            headers=headers,
+            json={},
+        )
+        self.assertEqual(empty.status_code, 422)
+
+        missing = self.client.patch(
+            "/projects/00000000-0000-0000-0000-000000000000",
+            headers=headers,
+            json={"status": "archived"},
+        )
+        self.assertEqual(missing.status_code, 404)
+
+        unauthorized = self.client.patch(
+            f"/projects/{first['id']}",
+            json={"status": "archived"},
+        )
+        self.assertEqual(unauthorized.status_code, 401)
+
+    def test_task_delete_requires_confirmation_and_records_audit(self):
+        from uuid import UUID
+
+        from sqlalchemy import select
+        from rhm.models.audit import Event
+        from rhm.models.task import Task
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        created = self.client.post(
+            "/tasks",
+            headers=headers,
+            json={"title": "Delete me"},
+        ).json()
+        task_id = created["id"]
+
+        rejected = self.client.request(
+            "DELETE",
+            f"/tasks/{task_id}",
+            headers=headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(rejected.status_code, 400)
+
+        deleted = self.client.request(
+            "DELETE",
+            f"/api/v1/tasks/{task_id}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(deleted.json(), {"deleted": True, "id": task_id})
+
+        with self.app.state.core_store.session() as db:
+            self.assertIsNone(db.get(Task, UUID(task_id)))
+            event = db.scalar(
+                select(Event).where(
+                    Event.entity_id == UUID(task_id),
+                    Event.action == "task.deleted",
+                )
+            )
+            self.assertIsNotNone(event)
+            self.assertEqual(event.payload["title"], "Delete me")
+
+        missing = self.client.request(
+            "DELETE",
+            f"/tasks/{task_id}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(missing.status_code, 404)
 
     def test_task_patch_rejects_invalid_empty_and_missing_updates(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}

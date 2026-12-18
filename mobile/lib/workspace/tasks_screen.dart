@@ -83,6 +83,133 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
     } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
   }
 
+  Future<void> _edit(RhmTask task) async {
+    final title = TextEditingController(text: task.title);
+    final description = TextEditingController(text: task.description ?? '');
+    var priority = task.priority;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, updateDialog) => AlertDialog(
+          title: const Text('تعديل المهمة'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: title,
+                  autofocus: true,
+                  maxLength: 300,
+                  decoration: const InputDecoration(labelText: 'عنوان المهمة'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: description,
+                  maxLines: 3,
+                  maxLength: 10000,
+                  decoration: const InputDecoration(labelText: 'الوصف'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: priority,
+                  decoration: const InputDecoration(labelText: 'الأولوية'),
+                  items: const [
+                    DropdownMenuItem(value: 'low', child: Text('منخفضة')),
+                    DropdownMenuItem(value: 'normal', child: Text('عادية')),
+                    DropdownMenuItem(value: 'high', child: Text('عالية')),
+                    DropdownMenuItem(value: 'urgent', child: Text('عاجلة')),
+                  ],
+                  onChanged: (value) => updateDialog(
+                    () => priority = value ?? 'normal',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (title.text.trim().isEmpty) return;
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) {
+      title.dispose();
+      description.dispose();
+      return;
+    }
+    if (accepted != true || title.text.trim().isEmpty) {
+      title.dispose();
+      description.dispose();
+      return;
+    }
+
+    try {
+      final updated = await widget.api.updateTask(
+        task.id,
+        title: title.text.trim(),
+        priority: priority,
+        description: description.text.trim().isEmpty
+            ? null
+            : description.text.trim(),
+        clearDescription: description.text.trim().isEmpty,
+      );
+      if (mounted) {
+        setState(() {
+          _items = _items.map((item) => item.id == task.id ? updated : item).toList();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم حفظ تعديلات المهمة.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = workspaceErrorText(error));
+    } finally {
+      title.dispose();
+      description.dispose();
+    }
+  }
+
+  Future<void> _delete(RhmTask task) async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف المهمة'),
+        content: Text('هل تريد حذف المهمة «${task.title}»؟ لا يمكن التراجع عن هذا الإجراء.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true || !mounted) return;
+    try {
+      await widget.api.deleteTask(task.id);
+      if (!mounted) return;
+      setState(() => _items.removeWhere((item) => item.id == task.id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم حذف المهمة.')),
+      );
+    } catch (error) {
+      if (mounted) setState(() => _error = workspaceErrorText(error));
+    }
+  }
+
   String _label(String v) => switch (v) {
     'done' => 'مكتملة',
     'in_progress' => 'قيد التنفيذ',
@@ -135,13 +262,38 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
               title: Text(task.title, style: const TextStyle(fontWeight: FontWeight.bold)),
               subtitle: Text('${_label(task.status)} · أولوية ${task.priority}${task.description?.isNotEmpty == true ? '\n${task.description}' : ''}'),
               trailing: PopupMenuButton<String>(
-                tooltip: 'تغيير الحالة',
-                onSelected: (v) => _status(task, v),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'open', child: Text('مفتوحة')),
-                  PopupMenuItem(value: 'in_progress', child: Text('قيد التنفيذ')),
-                  PopupMenuItem(value: 'done', child: Text('مكتملة')),
-                  PopupMenuItem(value: 'cancelled', child: Text('ملغاة')),
+                tooltip: 'إجراءات المهمة',
+                onSelected: (value) {
+                  if (value == 'edit') {
+                    _edit(task);
+                  } else if (value == 'delete') {
+                    _delete(task);
+                  } else {
+                    _status(task, value);
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'open', child: Text('مفتوحة')),
+                  const PopupMenuItem(value: 'in_progress', child: Text('قيد التنفيذ')),
+                  const PopupMenuItem(value: 'done', child: Text('مكتملة')),
+                  const PopupMenuItem(value: 'cancelled', child: Text('ملغاة')),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: ListTile(
+                      leading: Icon(Icons.edit_outlined),
+                      title: Text('تعديل المهمة'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      leading: Icon(Icons.delete_outline),
+                      title: Text('حذف المهمة'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
                 ],
                 child: Chip(label: Text(_label(task.status)), side: BorderSide.none, backgroundColor: Theme.of(context).extension<RhmUiTokens>()!.accentSoft),
               ),

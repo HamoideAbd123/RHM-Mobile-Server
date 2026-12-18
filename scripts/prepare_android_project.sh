@@ -84,6 +84,7 @@ KOTLIN_TEST_SOURCE="${MOBILE_DIR}/android/kotlin-test"
 KOTLIN_TEST_DIR="${ANDROID_APP}/src/test/java/com/rhm/rhm_mobile"
 mkdir -p "${KOTLIN_TEST_DIR}"
 cp "${KOTLIN_TEST_SOURCE}/RhmRuntimeServiceRegistryTest.kt.template" "${KOTLIN_TEST_DIR}/RhmRuntimeServiceRegistryTest.kt"
+cp "${KOTLIN_TEST_SOURCE}/RhmDatabaseBackupCryptoTest.kt.template" "${KOTLIN_TEST_DIR}/RhmDatabaseBackupCryptoTest.kt"
 python3 - "${ANDROID_APP}/src/main/AndroidManifest.xml" "${ANDROID_APP}/build.gradle.kts" "${ANDROID_PROJECT}" <<'PY'
 from pathlib import Path
 import os

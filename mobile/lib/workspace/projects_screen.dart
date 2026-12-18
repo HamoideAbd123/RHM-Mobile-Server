@@ -73,7 +73,15 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
                 leading: CircleAvatar(backgroundColor: Theme.of(ctx).extension<RhmUiTokens>()!.accentSoft, child: Icon(Icons.folder_outlined, color: Theme.of(ctx).colorScheme.primary)),
                 title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
                 subtitle: Text(p.description?.isNotEmpty == true ? p.description! : 'الحالة: ${p.status}'),
-                onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => RhmProjectDetailsScreen(api: widget.api, project: p))),
+                onTap: () async {
+                  await Navigator.push(
+                    ctx,
+                    MaterialPageRoute(
+                      builder: (_) => RhmProjectDetailsScreen(api: widget.api, project: p),
+                    ),
+                  );
+                  if (mounted) _load();
+                },
               ));
             },
           ),
@@ -95,28 +103,224 @@ class RhmProjectDetailsScreen extends StatefulWidget {
 
 class _RhmProjectDetailsScreenState extends State<RhmProjectDetailsScreen> {
   Map<String, dynamic>? _data;
+  late RhmProject _project;
   bool _loading = true;
+  bool _saving = false;
   String? _error;
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _project = widget.project;
+    _load();
+  }
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final result = await widget.api.getProjectContext(widget.project.name);
+      final result = await widget.api.getProjectContext(_project.name);
       if (mounted) setState(() => _data = result);
     } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
     finally { if (mounted) setState(() => _loading = false); }
+  }
+
+  Future<void> _editProject() async {
+    final name = TextEditingController(text: _project.name);
+    final description = TextEditingController(text: _project.description ?? '');
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تعديل المشروع'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                autofocus: true,
+                maxLength: 200,
+                decoration: const InputDecoration(labelText: 'اسم المشروع'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: description,
+                maxLines: 3,
+                maxLength: 10000,
+                decoration: const InputDecoration(labelText: 'الوصف'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (name.text.trim().isEmpty) return;
+              Navigator.pop(dialogContext, true);
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) {
+      name.dispose();
+      description.dispose();
+      return;
+    }
+    if (accepted != true || name.text.trim().isEmpty) {
+      name.dispose();
+      description.dispose();
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final updated = await widget.api.updateProject(
+        _project.id,
+        name: name.text.trim(),
+        description: description.text.trim().isEmpty
+            ? null
+            : description.text.trim(),
+        clearDescription: description.text.trim().isEmpty,
+      );
+      if (!mounted) return;
+      setState(() => _project = updated);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم حفظ تعديلات المشروع.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = workspaceErrorText(error));
+      }
+    } finally {
+      name.dispose();
+      description.dispose();
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _setArchived(bool archived) async {
+    if (_saving) return;
+    if (archived) {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('أرشفة المشروع'),
+          content: const Text(
+            'سيظل المشروع وبياناته محفوظة، لكنه سيظهر كأرشيف. يمكنك إعادته إلى المشاريع النشطة لاحقاً.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('أرشفة'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !mounted) return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final updated = await widget.api.updateProject(
+        _project.id,
+        status: archived ? 'archived' : 'active',
+      );
+      if (!mounted) return;
+      setState(() => _project = updated);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(archived ? 'تمت أرشفة المشروع.' : 'تمت إعادة تنشيط المشروع.'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = workspaceErrorText(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
   @override
   Widget build(BuildContext context) {
     final tasks = _data?['open_tasks'] as List? ?? const [];
     final memories = _data?['memories'] as List? ?? const [];
     return Scaffold(
-      appBar: AppBar(title: Text(widget.project.name), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
+      appBar: AppBar(
+        title: Text(_project.name),
+        actions: [
+          PopupMenuButton<String>(
+            enabled: !_saving,
+            tooltip: 'إجراءات المشروع',
+            onSelected: (action) {
+              if (action == 'edit') _editProject();
+              if (action == 'archive') _setArchived(true);
+              if (action == 'activate') _setArchived(false);
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'edit',
+                child: ListTile(
+                  leading: Icon(Icons.edit_outlined),
+                  title: Text('تعديل المشروع'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              if (_project.status == 'archived')
+                const PopupMenuItem(
+                  value: 'activate',
+                  child: ListTile(
+                    leading: Icon(Icons.unarchive_outlined),
+                    title: Text('إعادة تنشيط'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                )
+              else
+                const PopupMenuItem(
+                  value: 'archive',
+                  child: ListTile(
+                    leading: Icon(Icons.archive_outlined),
+                    title: Text('أرشفة المشروع'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+            ],
+          ),
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        ],
+      ),
       body: _loading ? workspaceLoadingWidget() : _error != null ? workspaceEmpty(context, 'تعذر تحميل السياق', _error!, Icons.error_outline) : RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.all(16), children: [
-          Text(widget.project.description ?? 'سياق المشروع في RHM', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          Row(
+            children: [
+              Chip(
+                label: Text(_project.status == 'archived' ? 'مؤرشف' : 'نشط'),
+              ),
+              const SizedBox(width: 8),
+              if (_saving)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _project.description ?? 'سياق المشروع في RHM',
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
           const SizedBox(height: 18),
           _detailCard('المهام المفتوحة', tasks, (x) => '${x['title'] ?? 'مهمة'} · ${x['status'] ?? 'open'}', Icons.checklist),
           const SizedBox(height: 12),
