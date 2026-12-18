@@ -232,6 +232,16 @@ extension _ChatScreenNavigation on _ChatScreenState {
         : TextDirection.ltr;
   }
 
+  String _modelOptionLabel(String modelId, RhmProviderInfo? provider) {
+    if (provider == null) return modelId;
+    for (final entry in provider.modelCatalog) {
+      if (entry.modelId == modelId && entry.displayName != null) {
+        return '${entry.displayName} · $modelId';
+      }
+    }
+    return modelId;
+  }
+
   String _providerFeatureLabel(String key) {
     switch (key) {
       case 'chat_completions':
@@ -269,9 +279,13 @@ extension _ChatScreenNavigation on _ChatScreenState {
     final selectedModel = provider.modelCatalog.where(
       (entry) => entry.modelId == _preferredModel,
     );
-    final modelMetadataState = selectedModel.isEmpty
-        ? null
-        : selectedModel.first.metadataState;
+    final selectedModelEntry = selectedModel.isEmpty ? null : selectedModel.first;
+    final modelMetadataState = selectedModelEntry?.metadataState;
+    final contextWindow = selectedModelEntry?.contextWindow;
+    final maxOutputTokens = selectedModelEntry?.maxOutputTokens;
+    final modelCapabilities = selectedModelEntry?.modelCapabilities;
+    final inputModalities = modelCapabilities?['input_modalities'];
+    final outputModalities = modelCapabilities?['output_modalities'];
 
     return Container(
       width: double.infinity,
@@ -297,12 +311,30 @@ extension _ChatScreenNavigation on _ChatScreenState {
             Text('غير مفعّل: ${unavailable.join('، ')}'),
           ],
           const SizedBox(height: 4),
-          Text(
-            modelMetadataState == 'identifier_only'
-                ? 'قدرات هذا النموذج وحدوده لم يتم التحقق منها بعد.'
-                : 'قدرات النموذج الفردي لا تُستنتج من اسم النموذج.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          if (modelMetadataState == 'identifier_only')
+            Text(
+              'قدرات هذا النموذج وحدوده لم يتم التحقق منها بعد.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          if (modelMetadataState == 'provider_declared') ...[
+            if (contextWindow != null)
+              Text('نافذة السياق: $contextWindow token'),
+            if (maxOutputTokens != null)
+              Text('الحد الأقصى للإخراج: $maxOutputTokens token'),
+            if (inputModalities is List && inputModalities.isNotEmpty)
+              Text('المدخلات التي يعلنها المزود: ${inputModalities.join('، ')}'),
+            if (outputModalities is List && outputModalities.isNotEmpty)
+              Text('المخرجات التي يعلنها المزود: ${outputModalities.join('، ')}'),
+            Text(
+              'هذه بيانات يعلنها المزود للنموذج، ولا تعني أن كل هذه الوظائف مفعّلة في محول RHM.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+          if (modelMetadataState == null)
+            Text(
+              'قدرات النموذج الفردي لا تُستنتج من اسم النموذج.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
         ],
       ),
     );
@@ -450,7 +482,10 @@ extension _ChatScreenNavigation on _ChatScreenState {
                   ...models.map(
                     (model) => DropdownMenuItem<String>(
                       value: model,
-                      child: Text(model, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        _modelOptionLabel(model, selectedProviderInfo),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ],
