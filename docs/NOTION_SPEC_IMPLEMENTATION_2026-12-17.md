@@ -64,7 +64,7 @@ The Android candidate is intentionally a narrow vertical slice:
 - PTT is integrated in PR #40 using the pinned speech_to_text 7.3.0 API; phone-level Arabic/Sudanese and offline-recognition acceptance remains open.
 - PR #44 exact head `488300d5af133fe4d0797b8f3c78d46af7f7943f`: run [#50387018096](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50387018096) is in progress. Python/FastAPI/SQLite, canonical manifest generation and JKS/PKCS12 signer tests have passed; ARM64 wheel, Flutter, Kotlin and APK gates remain.
 - A Debug APK uses `com.rhm.rhm_mobile.debug`; production is `com.rhm.rhm_mobile`. Do not install Debug as an update to Production.
-- SHA-256 from the same release source is only an integrity check. PR #29 proposes a detached signed release manifest; it is still a candidate until exact-head CI and production-device tests pass.
+- SHA-256 from the same release source is only an integrity check. PR #44 proposes a detached signed release manifest with platform/ABI/channel/minimum-version metadata; it remains a candidate until exact-head CI, review and production-device update-in-place tests pass.
 - No stable release tag until original signer continuity, physical-device acceptance and data-preserving update-in-place have been verified.
 
 ## Deferred requirements and guardrails
@@ -81,7 +81,7 @@ No requirement is complete merely because it is approved or described. It must h
 | Agent v1 read-only execution | Merged in main via PR #26 | Exact PR CI #1011 passed. Target-device grant revocation, real provider, process recovery and persisted UI acceptance still open. |
 | Chat/SSE provider cancellation | Candidate PR #31 | HTTPX response close propagated from client disconnect; bounded event-loop cleanup; exact-head run #1038 in progress. |
 | Push-to-talk dictation | Candidate PR #35, stacked on PR #31 | Uses pinned speech_to_text 7.3.0 API, manual transcript review and no silent offline-to-online fallback; exact-head run #1043 in progress. This is not full duplex. |
-| Signed update metadata and signer continuity | Candidate PR #29 | Detached signature and manifest plus candidate package/signer preflight; exact-head run #1042 in progress. Production release and actual update-in-place remain blocked by device gates. |
+| Signed update metadata and signer continuity | Candidate PR #44 | Detached signature, strict platform/ABI/channel/minimum-version metadata and signer-lineage preflight; exact-head run #50387018096 in progress. Production release and actual update-in-place remain blocked by device gates. |
 | Android MCP client/server | Still hidden / not implemented in Android runtime | The Android pinned Core slice includes Tool Gateway/Registry but not MCP Host/server modules. A read-only GitHub pilot requires allowlists, HTTPS/SSRF controls, scoped credentials, revocation and audit first. |
 
 Older PR #25/#28/#30/#33 branches are superseded and closed; current replacements are #31/#35. A requirement is not marked complete by a green CI job alone when it also needs phone, provider credential, signing or privacy acceptance.
