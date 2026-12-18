@@ -60,9 +60,9 @@ The Android candidate is intentionally a narrow vertical slice:
 ## CI and release evidence
 
 - Main exact commit `5133a06`: Agent v1 PR #26 and docs PR #27 are merged.
-- PR #31 exact head `12f1d3d`: run #1038 is in progress; Python/FastAPI/SQLite passed, the Android wheel/Flutter/Kotlin/ARM64 APK stages are not yet verified.
-- PR #35 exact head `831763b`: run #1043 is in progress; earlier superseded PTT run #1037 failed on deprecated `listenFor` placement and missing public callback type imports. The new branch moves the duration into `SpeechListenOptions` and imports the public types.
-- PR #29 exact head `5555874`: run #1042 is in progress; previous stale run #1036 failed before the direct `dart:typed_data` import fix.
+- PR #40 is merged and exact-head CI #50371635955 passed Chat/SSE cancellation and push-to-talk.
+- PTT is integrated in PR #40 using the pinned speech_to_text 7.3.0 API; phone-level Arabic/Sudanese and offline-recognition acceptance remains open.
+- PR #42 exact head `f31fcbdfe7378691fbc4eed1e11c6c34cf517eb5`: run #50383981054 is in progress. Python/FastAPI/SQLite, manifest generation and JKS/PKCS12 signer tests passed; ARM64 wheel, Flutter, Kotlin and APK gates remain.
 - A Debug APK uses `com.rhm.rhm_mobile.debug`; production is `com.rhm.rhm_mobile`. Do not install Debug as an update to Production.
 - SHA-256 from the same release source is only an integrity check. PR #29 proposes a detached signed release manifest; it is still a candidate until exact-head CI and production-device tests pass.
 - No stable release tag until original signer continuity, physical-device acceptance and data-preserving update-in-place have been verified.
