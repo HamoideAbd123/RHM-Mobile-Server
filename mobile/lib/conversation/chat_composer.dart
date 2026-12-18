@@ -11,6 +11,8 @@ class RhmChatComposer extends StatelessWidget {
     required this.directionFor,
     required this.onSend,
     required this.onStop,
+    this.isListening = false,
+    this.onVoiceInput,
   });
 
   final TextEditingController controller;
@@ -19,6 +21,8 @@ class RhmChatComposer extends StatelessWidget {
   final TextDirection Function(String) directionFor;
   final VoidCallback onSend;
   final VoidCallback onStop;
+  final bool isListening;
+  final VoidCallback? onVoiceInput;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +60,7 @@ class RhmChatComposer extends StatelessWidget {
                   valueListenable: controller,
                   builder: (context, value, _) => TextField(
                     controller: controller,
+                    enabled: !isListening,
                     minLines: 1,
                     maxLines: 5,
                     maxLength: 48000,
@@ -75,6 +80,26 @@ class RhmChatComposer extends StatelessWidget {
                       ),
                     ),
                   ),
+                ),
+              ),
+              const SizedBox(width: RhmDesignTokens.spacing4),
+              IconButton(
+                tooltip: isListening ? 'إيقاف الاستماع' : 'إملاء صوتي',
+                onPressed: onVoiceInput,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(
+                    RhmDesignTokens.minimumTouchTarget,
+                    RhmDesignTokens.minimumTouchTarget,
+                  ),
+                  backgroundColor: isListening
+                      ? theme.colorScheme.errorContainer
+                      : theme.colorScheme.surfaceContainerHighest,
+                  foregroundColor: isListening
+                      ? theme.colorScheme.onErrorContainer
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                icon: Icon(
+                  isListening ? Icons.stop_circle_outlined : Icons.mic_none_rounded,
                 ),
               ),
               const SizedBox(width: RhmDesignTokens.spacing4),
