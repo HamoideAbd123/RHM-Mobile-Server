@@ -11,7 +11,12 @@ branch_labels = None
 depends_on = None
 
 
-def _replace_legacy_tool_name(table: str, where_columns: tuple[str, ...]) -> None:
+def _replace_tool_name(
+    table: str,
+    where_columns: tuple[str, ...],
+    old_name: str,
+    new_name: str,
+) -> None:
     bind = op.get_bind()
     columns = ", ".join(where_columns)
     rows = bind.execute(
@@ -24,10 +29,10 @@ def _replace_legacy_tool_name(table: str, where_columns: tuple[str, ...]) -> Non
             tools = json.loads(row["allowed_tools_json"])
         except (TypeError, ValueError):
             continue
-        if not isinstance(tools, list) or "read_project" not in tools:
+        if not isinstance(tools, list) or old_name not in tools:
             continue
         updated = list(dict.fromkeys(
-            "project.context" if tool == "read_project" else tool
+            new_name if tool == old_name else tool
             for tool in tools
         ))
         predicates = " AND ".join(f"{column} = :{column}" for column in where_columns)
@@ -43,17 +48,20 @@ def _replace_legacy_tool_name(table: str, where_columns: tuple[str, ...]) -> Non
 
 
 def upgrade():
-    _replace_legacy_tool_name(
-        "agent_profiles",
-        ("owner_id", "agent_id"),
-    )
-    _replace_legacy_tool_name(
+    _replace_tool_name("agent_profiles", ("owner_id", "agent_id"), "read_project", "project.context")
+    _replace_tool_name(
         "agent_project_grants",
         ("owner_id", "project_id", "agent_id"),
+        "read_project",
+        "project.context",
     )
 
 
 def downgrade():
-    # The new Tool Gateway uses project.context. Downgrading must not re-enable
-    # the old, unregistered read_project alias.
-    pass
+    _replace_tool_name("agent_profiles", ("owner_id", "agent_id"), "project.context", "read_project")
+    _replace_tool_name(
+        "agent_project_grants",
+        ("owner_id", "project_id", "agent_id"),
+        "project.context",
+        "read_project",
+    )
