@@ -3,7 +3,7 @@
 **Source of truth:** Notion *RHM — Standalone Runtime & AI Provider Gateway Execution Plan (2026-12-15)* and the Master Product/UI/UX specifications.  
 **Repository:** `HamoideAbd123/RHM-Mobile-Server`  
 **Verification date:** 2026-12-18  
-**Main SHA:** `2a2d80ffe9f4b33f8bef092e21898288d3a32cf6`  
+**Main SHA:** `5133a06ae4967de435cd563ad5e3624d824f7f44`  
 **Current app version:** `0.1.14+15`
 
 This matrix records evidence rather than approval intent. CI completion is not physical-device acceptance. A feature remains Partial until its required device/provider/security acceptance is recorded.
@@ -33,10 +33,10 @@ This matrix records evidence rather than approval intent. CI completion is not p
 | Local Files | App-private opaque blob store, allowlisted 10 MiB passive files, MIME/signature and hash checks, safe previews | Merged baseline | Document picker, Arabic filenames, low storage, PDF viewer and file restore |
 | Encrypted Backup/Restore | Full SQLite + file blob archive, AES-256-GCM/PBKDF2, manifest/hash/schema validation and recovery copy | Merged baseline | Wrong passphrase, tamper, process death, clean install and blob consistency |
 | Agent profiles/grants/plans | SQLite control plane, owner/project grants, bounded DAG definitions and approval records | Merged baseline | Device persistence and confirmation UX |
-| Android Agent execution | PR #26 candidate: one fixed `project.context` read, one-use run authorization, fresh confirmation, revalidation, recovery, project-only context and bounded summary | Candidate / not merged | Exact-head CI #996, security review and phone acceptance. Not general AgentLoop or MCP |
-| Voice / speech | Speech-to-text/text-to-speech plugins, audio library and chat SSE | Partial | Full-duplex transport, VAD, upstream cancellation, reconnect/recovery and Arabic/Sudanese evaluation |
+| Android Agent execution | PR #26 merged: one fixed `project.context` read, one-use run authorization, fresh confirmation, grant revalidation, recovery, project-only context and bounded summary | Merged baseline / phone acceptance pending | Real-provider execution, revocation, process recovery, persisted run UI and audit redaction on target phone. Not general AgentLoop or MCP |
+| Voice / speech | Existing STT/TTS/audio library plus PTT candidate PR #35 using speech_to_text 7.3.0, interim transcript review, offline on-device option and existing Chat/SSE/TTS | Partial / candidate | Exact-head CI, PTT phone tests, Arabic/Sudanese evaluation; full-duplex/VAD/WebSocket/WebRTC still not implemented |
 | MCP tools/resources/prompts | No embedded Android MCP transport/registry or remote GitHub pilot in main | Not implemented | Design only after Agent gate; read-only GitHub pilot via pinned Tool Gateway, strict allowlists/OAuth/TLS/revocation/audit |
-| Automatic APK update | Stable discovery, foreground/WorkManager checks, progress, cancel/resume, checksum and installer handoff | Merged baseline | Signed release manifest, signer continuity, update-in-place, storage/network/process-death phone tests |
+| Automatic APK update | Main contains stable discovery, foreground/WorkManager checks, progress, cancel/resume, checksum and installer handoff; PR #29 candidate adds detached signed manifest and installed signer-lineage preflight | Merged baseline / security candidate | Exact-head CI, security review, production signer continuity, update-in-place and preservation of SQLite/files/secure keys on device |
 | Stable production release | Release workflow exists; main version 0.1.14+15; no verified stable APK/checksum release currently | Blocked by release gate | Original signer fingerprint/keystore, protected secrets, phone acceptance, exact release CI and assets |
 | Desktop runtime | No desktop host in this Android repository baseline | Deferred by decision | Separate product decision and resource-appropriate desktop plan |
 | Multi-device synchronization | Not an Android MVP prerequisite; no sync transport implemented | Deferred by decision | Separate opt-in design, device identity, conflict rules, secret exclusion and independent tests |
@@ -59,14 +59,29 @@ The Android candidate is intentionally a narrow vertical slice:
 
 ## CI and release evidence
 
-- Main exact commit `2a2d80f`: CI #995 passed all configured Python/FastAPI/SQLite, Flutter, Kotlin, wheel, ARM64 Debug APK, package identity and artifact upload steps.
-- Agent candidate exact commit `3423dbd`: PR #26 CI #996 was in progress at the time of this matrix update; only completion on this exact head counts as CI acceptance.
+- Main exact commit `5133a06`: Agent v1 PR #26 and docs PR #27 are merged.
+- PR #31 exact head `12f1d3d`: run #1038 is in progress; Python/FastAPI/SQLite passed, the Android wheel/Flutter/Kotlin/ARM64 APK stages are not yet verified.
+- PR #35 exact head `831763b`: run #1043 is in progress; earlier superseded PTT run #1037 failed on deprecated `listenFor` placement and missing public callback type imports. The new branch moves the duration into `SpeechListenOptions` and imports the public types.
+- PR #29 exact head `5555874`: run #1042 is in progress; previous stale run #1036 failed before the direct `dart:typed_data` import fix.
 - A Debug APK uses `com.rhm.rhm_mobile.debug`; production is `com.rhm.rhm_mobile`. Do not install Debug as an update to Production.
-- SHA-256 sidecar downloaded from the same release source is an integrity check, not independent publisher authentication. Add signed release-manifest verification before claiming publisher-authenticated updates.
-- No stable release tag until original production signing continuity, phone acceptance and data-preserving update-in-place have been verified.
+- SHA-256 from the same release source is only an integrity check. PR #29 proposes a detached signed release manifest; it is still a candidate until exact-head CI and production-device tests pass.
+- No stable release tag until original signer continuity, physical-device acceptance and data-preserving update-in-place have been verified.
 
 ## Deferred requirements and guardrails
 
 Older Notion material describing Termux-managed Debian/PostgreSQL, laptop-first deployment, Tailscale or boot-started Android services is historical for this Android product. Desktop runtime and cross-device sync remain separately deferred. Do not change the separate Core repository or existing Termux/PostgreSQL environment in this mobile work.
 
 No requirement is complete merely because it is approved or described. It must have source evidence, tests, exact-head CI, security review and physical-device acceptance wherever Android behavior, provider credentials, storage or installation is involved.
+
+
+## Verified continuation addendum — 2026-12-18
+
+| Requirement | Current state | Evidence / gate |
+|---|---|---|
+| Agent v1 read-only execution | Merged in main via PR #26 | Exact PR CI #1011 passed. Target-device grant revocation, real provider, process recovery and persisted UI acceptance still open. |
+| Chat/SSE provider cancellation | Candidate PR #31 | HTTPX response close propagated from client disconnect; bounded event-loop cleanup; exact-head run #1038 in progress. |
+| Push-to-talk dictation | Candidate PR #35, stacked on PR #31 | Uses pinned speech_to_text 7.3.0 API, manual transcript review and no silent offline-to-online fallback; exact-head run #1043 in progress. This is not full duplex. |
+| Signed update metadata and signer continuity | Candidate PR #29 | Detached signature and manifest plus candidate package/signer preflight; exact-head run #1042 in progress. Production release and actual update-in-place remain blocked by device gates. |
+| Android MCP client/server | Still hidden / not implemented in Android runtime | The Android pinned Core slice includes Tool Gateway/Registry but not MCP Host/server modules. A read-only GitHub pilot requires allowlists, HTTPS/SSRF controls, scoped credentials, revocation and audit first. |
+
+Older PR #25/#28/#30/#33 branches are superseded and closed; current replacements are #31/#35. A requirement is not marked complete by a green CI job alone when it also needs phone, provider credential, signing or privacy acceptance.
