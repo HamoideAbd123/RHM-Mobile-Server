@@ -352,7 +352,7 @@ def discover_openai_compatible(provider: str) -> ProviderStatus:
         )
 
     try:
-        with httpx.Client(timeout=2.0, follow_redirects=False) as client:
+        with httpx.Client(timeout=2.0, follow_redirects=False, trust_env=False) as client:
             response = client.get(
                 f"{base_url}/models",
                 headers=request_headers,
