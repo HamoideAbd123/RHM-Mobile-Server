@@ -91,7 +91,13 @@ class ReleaseManifestSignerTests(unittest.TestCase):
                     keystore = root / f"test-{store_type.lower()}.jks"
                     signature_file = root / f"test-{store_type.lower()}.sig"
                     store_password = "RhmTestStorePass2026!"
-                    key_password = "RhmTestKeyPass2026!"
+                    # PKCS12 keytool providers require the key password to match
+                    # the store password. JKS still exercises a separate password.
+                    key_password = (
+                        store_password
+                        if store_type == "PKCS12"
+                        else "RhmTestKeyPass2026!"
+                    )
                     subprocess.run(
                         [
                             "keytool",
