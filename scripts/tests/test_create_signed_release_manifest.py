@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+import base64
 import hashlib
+import os
 import json
 import subprocess
 import sys
@@ -60,6 +62,119 @@ class SignedReleaseManifestTests(unittest.TestCase):
             large.write_bytes(b"x" * (100 * 1024 * 1024 + 1))
             with self.assertRaises(ValueError):
                 build_manifest(large, "v0.1.15", "0.1.15")
+
+
+
+class ReleaseManifestSignerTests(unittest.TestCase):
+    def test_signer_supports_jks_and_pkcs12_without_exporting_private_key(self):
+        signer_source = Path(__file__).resolve().parents[1] / "SignReleaseManifest.java"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            classes = root / "classes"
+            classes.mkdir()
+            subprocess.run(
+                ["javac", "-d", str(classes), str(signer_source)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            manifest = root / "app-release.manifest.json"
+            manifest.write_bytes(
+                b'{"apk":{"name":"app-release.apk","sha256":"'
+                + b"a" * 64
+                + b'","size":123},"package_name":"com.rhm.rhm_mobile",'
+                + b'"schema_version":1,"tag_name":"v0.1.15","version":"0.1.15"}'
+            )
+
+            for store_type in ("JKS", "PKCS12"):
+                with self.subTest(store_type=store_type):
+                    keystore = root / f"test-{store_type.lower()}.jks"
+                    signature_file = root / f"test-{store_type.lower()}.sig"
+                    store_password = "RhmTestStorePass2026!"
+                    key_password = "RhmTestKeyPass2026!"
+                    subprocess.run(
+                        [
+                            "keytool",
+                            "-genkeypair",
+                            "-alias",
+                            "rhm-test",
+                            "-keyalg",
+                            "RSA",
+                            "-keysize",
+                            "2048",
+                            "-validity",
+                            "2",
+                            "-storetype",
+                            store_type,
+                            "-keystore",
+                            str(keystore),
+                            "-storepass",
+                            store_password,
+                            "-keypass",
+                            key_password,
+                            "-dname",
+                            "CN=RHM CI Test, OU=Build Verification, O=RHM, C=SD",
+                            "-noprompt",
+                        ],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    )
+                    env = os.environ.copy()
+                    env.update(
+                        {
+                            "ANDROID_KEYSTORE_PASSWORD": store_password,
+                            "ANDROID_KEY_ALIAS": "rhm-test",
+                            "ANDROID_KEY_PASSWORD": key_password,
+                        }
+                    )
+                    subprocess.run(
+                        [
+                            "java",
+                            "-cp",
+                            str(classes),
+                            "SignReleaseManifest",
+                            str(manifest),
+                            str(signature_file),
+                            str(keystore),
+                        ],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                    )
+                    self.assertTrue(signature_file.is_file())
+                    signature = base64.b64decode(
+                        signature_file.read_text(encoding="ascii"),
+                        validate=True,
+                    )
+                    # RSA-2048 detached signatures are exactly 256 bytes.
+                    self.assertEqual(len(signature), 256)
+
+                    # A second, independently generated manifest must not reuse
+                    # the previous detached signature.
+                    changed_manifest = root / f"changed-{store_type.lower()}.json"
+                    changed_manifest.write_bytes(manifest.read_bytes() + b" ")
+                    changed_signature_file = root / f"changed-{store_type.lower()}.sig"
+                    subprocess.run(
+                        [
+                            "java",
+                            "-cp",
+                            str(classes),
+                            "SignReleaseManifest",
+                            str(changed_manifest),
+                            str(changed_signature_file),
+                            str(keystore),
+                        ],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                    )
+                    self.assertNotEqual(
+                        signature_file.read_bytes(),
+                        changed_signature_file.read_bytes(),
+                    )
 
 
 if __name__ == "__main__":
