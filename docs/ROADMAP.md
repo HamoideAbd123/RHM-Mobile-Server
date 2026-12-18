@@ -1,7 +1,7 @@
 # RHM Mobile Server roadmap
 
 **Review date:** 2026-12-18  
-**Main SHA:** `5133a06ae4967de435cd563ad5e3624d824f7f44`  
+**Main SHA:** `ca7f6049c927dabf63a4e0292d60f1c84a76d289`  
 **App version:** `0.1.14+15`  
 **Product scope:** standalone Android runtime, app-private SQLite, cloud AI inference.
 
@@ -112,3 +112,14 @@ PRs #25, #28, #30 and #33 are superseded/closed; do not merge those older branch
 ## Deferred by decision
 
 Desktop runtime (F1–F6), optional device synchronization (G1–G9), Tailscale, PostgreSQL continuity, local inference/Ollama, inbound MCP and Android 24/7 server behavior are not part of this Android MVP. They require separate product approval, threat model and acceptance plan; do not silently add them to the mobile baseline.
+
+ 
+## Verified continuation — 2026-12-18 (PR #40 merged, PR #42 in review)
+
+PR [#40](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/40) is merged at `ca7f6049c927dabf63a4e0292d60f1c84a76d289`. Exact-head CI [#50371635955](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50371635955) passed. It integrates cancellable Chat/SSE requests and push-to-talk dictation. The PTT path uses pinned `speech_to_text 7.3.0`, interim transcription, manual transcript review, explicit stop and optional on-device recognition without silent online fallback. It is not full-duplex Realtime or VAD. Device tests for Arabic/Sudanese quality, offline languages, microphone permissions, lifecycle and interruption latency remain open.
+
+The previous Chat cancellation candidate PR #31 is superseded by PR #40. The PTT integration was reconciled into PR #40; do not merge the older stacked candidates.
+
+The signed Android updater is now under [PR #42](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/42), current head `f31fcbdfe7378691fbc4eed1e11c6c34cf517eb5`. It adds detached signed release-manifest validation, JKS/PKCS12 signing-tool tests, Android installed-signer lineage preflight, trusted redirect validation and cancellation of checksum/manifest requests. Exact-head CI [#50383981054](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50383981054) is in progress; it has passed Python/FastAPI/SQLite, canonical manifest generation and JKS/PKCS12 signer tests, while the Android wheel/Flutter/Kotlin/APK gates are pending. The older updater PR #29 is superseded. No production release is authorized until CI, signing-key continuity and physical update-in-place/data-preservation acceptance pass.
+
+Main CI [#50373350839](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50373350839) passed on this main SHA and uploaded an ARM64 Debug APK artifact. Debug package ID remains `com.rhm.rhm_mobile.debug`; production package ID remains `com.rhm.rhm_mobile`.
