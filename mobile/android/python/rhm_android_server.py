@@ -31,6 +31,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rhm_android_core import AndroidCoreStore
 from rhm_android_agents import AndroidAgentControlPlane, ANDROID_LOCAL_OWNER_ID
+from rhm_android_agent_executor import (
+    AgentExecutionBusy,
+    AgentExecutionDenied,
+    AndroidReadOnlyAgentExecutor,
+)
 from rhm_android_files import AndroidLocalFileStore, MAX_FILE_BYTES
 from rhm.core.chat import ConversationScopeConflict, IdempotencyConflict
 
@@ -39,7 +44,7 @@ SERVER_PORT = 8765
 STARTUP_TIMEOUT_SECONDS = 20.0
 STOP_TIMEOUT_SECONDS = 8.0
 MAX_DATABASE_SNAPSHOT_BYTES = 128 * 1024 * 1024
-SUPPORTED_DATABASE_REVISIONS = {"0007_android_local_files"}
+SUPPORTED_DATABASE_REVISIONS = {"0009_android_agent_action_authorizations"}
 
 
 def _is_loopback(host: str | None) -> bool:
@@ -90,6 +95,7 @@ def _inspect_database_snapshot(path: str | os.PathLike[str]) -> dict:
                 "agent_approvals",
                 "agent_plans",
                 "agent_plan_tasks",
+                "agent_action_authorizations",
                 "local_files",
                 "alembic_version",
             }
@@ -782,6 +788,8 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     store = AndroidCoreStore(database_path, migrations_path)
     store.initialize()
     agent_control_plane = AndroidAgentControlPlane(store)
+    agent_control_plane.recover_interrupted_runs()
+    agent_executor = AndroidReadOnlyAgentExecutor(store, agent_control_plane)
     local_file_store = AndroidLocalFileStore(
         store,
         Path(database_path).expanduser().resolve().parent / "rhm_files",
@@ -806,6 +814,7 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     )
     app.state.core_store = store
     app.state.agent_control_plane = agent_control_plane
+    app.state.agent_executor = agent_executor
     app.state.local_file_store = local_file_store
 
     @app.middleware("http")
@@ -1292,6 +1301,23 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         if item is None:
             raise HTTPException(status_code=404, detail="Agent run not found")
         return item
+
+    @app.post("/agent-runs/{run_id}/execute", dependencies=[Depends(require_local_token)])
+    def execute_agent_run(run_id: str, payload: ConfirmIn):
+        try:
+            return agent_executor.execute(
+                run_id,
+                confirmed=payload.confirm,
+                owner_id=ANDROID_LOCAL_OWNER_ID,
+            )
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Agent run not found") from None
+        except AgentExecutionBusy:
+            raise HTTPException(status_code=409, detail="Another Android agent run is active") from None
+        except (AgentExecutionDenied, PermissionError):
+            raise HTTPException(status_code=403, detail="Read-only agent execution is not authorized") from None
+        except (ValueError, RuntimeError):
+            raise HTTPException(status_code=409, detail="Agent run cannot be executed") from None
 
     @app.post("/agent-runs/{run_id}/cancel", dependencies=[Depends(require_local_token)])
     def cancel_agent_run(run_id: str, payload: ConfirmIn):

@@ -1,4 +1,5 @@
 import json
+import httpx
 import socket
 import unittest
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from rhm.core.provider_registry import (
     validate_custom_base_url,
 )
 import rhm.core.provider_registry as provider_registry_module
-from rhm.core.providers import OpenAICompatibleProvider, build_provider
+from rhm.core.providers import ChatMessage, OpenAICompatibleProvider, ProviderError, build_provider
 from rhm.core.router import ModelRequest, ModelRouter
 from rhm_android_server import _RUNTIME, configure_dynamic_providers_json
 
@@ -338,6 +339,71 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             ["model-b", "model-a"],
         )
         self.assertEqual(payload["adapter"]["protocol"], "openai_compatible_chat_completions")
+
+    def test_openai_compatible_adapter_uses_bounded_run_timeout(self):
+        configure_dynamic_providers([PROFILE])
+        provider = build_provider("custom_acme", timeout_seconds=17)
+        self.assertIsInstance(provider, OpenAICompatibleProvider)
+        self.assertEqual(provider.timeout_seconds, 17)
+
+        response = httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "bounded reply"}}]},
+            request=httpx.Request("POST", "https://8.8.8.8/v1/chat/completions"),
+        )
+        client = MagicMock()
+        client.__enter__.return_value = client
+        client.__exit__.return_value = False
+        client.post.return_value = response
+        with patch("rhm.core.providers.httpx.Client", return_value=client) as factory:
+            result = provider.chat(
+                [ChatMessage(role="user", content="hello")],
+                "acme-chat-latest",
+            )
+
+        factory.assert_called_once_with(
+            timeout=17,
+            follow_redirects=False,
+            trust_env=False,
+        )
+        self.assertEqual(result.content, "bounded reply")
+
+    def test_openai_compatible_chat_normalizes_timeout_without_network_error(self):
+        provider = OpenAICompatibleProvider(
+            "custom_acme",
+            "test-timeout-secret",
+            "https://8.8.8.8/v1",
+            timeout_seconds=9,
+        )
+        request = httpx.Request("POST", "https://8.8.8.8/v1/chat/completions")
+        client = MagicMock()
+        client.__enter__.return_value = client
+        client.__exit__.return_value = False
+        client.post.side_effect = httpx.ReadTimeout("request timed out", request=request)
+
+        with patch("rhm.core.providers.httpx.Client", return_value=client):
+            with self.assertRaises(ProviderError) as caught:
+                provider.chat([ChatMessage(role="user", content="hello")], "acme-chat-latest")
+
+        self.assertEqual(caught.exception.category, "timeout")
+        self.assertNotIn("test-timeout-secret", str(caught.exception))
+
+    def test_provider_timeout_rejects_unbounded_values(self):
+        for value in (0, 121):
+            with self.subTest(timeout=value), self.assertRaises(ValueError):
+                OpenAICompatibleProvider(
+                    "custom_acme",
+                    "test-secret",
+                    "https://provider.example/v1",
+                    timeout_seconds=value,
+                )
+        with self.assertRaises(TypeError):
+            OpenAICompatibleProvider(
+                "custom_acme",
+                "test-secret",
+                "https://provider.example/v1",
+                timeout_seconds=True,
+            )
 
     def test_custom_provider_is_discovered_and_secret_is_not_returned(self):
         configured = configure_dynamic_providers([PROFILE])

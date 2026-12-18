@@ -169,3 +169,8 @@ The signed Android release workflow is merged. PR #19's update settings and diag
 A workflow existing in the repository is not proof that a stable release is published. Verify the release tag and assets. Debug and production package IDs are separate and use separate app storage.
 
 CI runs host Python integration tests, Flutter tests/analyze, Kotlin tests and an Android ARM64 debug package. CI is not proof of physical-device behavior. The final acceptance checklist is in [NOTION_SPEC_IMPLEMENTATION_2026-12-17.md](NOTION_SPEC_IMPLEMENTATION_2026-12-17.md).
+
+
+## Android read-only Agent runtime v1
+
+See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md). The feature branch executes one confirmed `project.context` read-only operation and one cloud summary call; it does not enable general AgentLoop or MCP.

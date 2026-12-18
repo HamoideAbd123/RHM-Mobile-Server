@@ -59,10 +59,16 @@ class OpenAICompatibleProvider:
         *,
         host_header: str | None = None,
         sni_hostname: str | None = None,
+        timeout_seconds: int = 60,
     ):
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int):
+            raise TypeError("Provider timeout must be an integer")
+        if not 1 <= timeout_seconds <= 120:
+            raise ValueError("Provider timeout must be between 1 and 120 seconds")
         self.provider = provider
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        self.timeout_seconds = timeout_seconds
         self._request_headers = {"Authorization": f"Bearer {api_key}"}
         self._request_extensions = {}
         if host_header is not None and sni_hostname is not None:
@@ -83,7 +89,11 @@ class OpenAICompatibleProvider:
         response = None
         received_content = False
         try:
-            with httpx.Client(timeout=60, follow_redirects=False, trust_env=False) as client:
+            with httpx.Client(
+                timeout=self.timeout_seconds,
+                follow_redirects=False,
+                trust_env=False,
+            ) as client:
                 with client.stream(
                     "POST",
                     f"{self.base_url}/chat/completions",
@@ -128,6 +138,8 @@ class OpenAICompatibleProvider:
             else:
                 category = "request_error"
             raise ProviderError(self.provider, category, status) from None
+        except httpx.TimeoutException:
+            raise ProviderError(self.provider, "timeout") from None
         except httpx.RequestError:
             raise ProviderError(self.provider, "network_error") from None
         except (IndexError, KeyError, TypeError, ValueError):
@@ -142,7 +154,7 @@ class OpenAICompatibleProvider:
             ],
         }
         try:
-            with httpx.Client(timeout=60, follow_redirects=False, trust_env=False) as client:
+            with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False, trust_env=False) as client:
                 response = client.post(
                     f"{self.base_url}/chat/completions",
                     headers=self._request_headers,
@@ -347,7 +359,13 @@ class OllamaProvider:
 
         return LLMResponse(provider=self.provider, model=model, content=content)
 
-def build_provider(provider: str) -> LLMProvider:
+def build_provider(
+    provider: str,
+    *,
+    timeout_seconds: int | None = None,
+) -> LLMProvider:
+    """Build a provider adapter with an optional per-run request timeout."""
+    cloud_timeout = 60 if timeout_seconds is None else timeout_seconds
     if provider == "ollama":
         return OllamaProvider(
             settings.ollama_base_url,
@@ -366,6 +384,7 @@ def build_provider(provider: str) -> LLMProvider:
             settings.gemini_api_key,
             settings.gemini_base_url
             or "https://generativelanguage.googleapis.com/v1beta/openai",
+            timeout_seconds=cloud_timeout,
         )
 
     if provider == "deepseek":
@@ -375,6 +394,7 @@ def build_provider(provider: str) -> LLMProvider:
             "deepseek",
             settings.deepseek_api_key,
             settings.deepseek_base_url or "https://api.deepseek.com",
+            timeout_seconds=cloud_timeout,
         )
 
     if provider == "openai":
@@ -384,6 +404,7 @@ def build_provider(provider: str) -> LLMProvider:
             "openai",
             settings.openai_api_key,
             settings.openai_base_url or "https://api.openai.com/v1",
+            timeout_seconds=cloud_timeout,
         )
 
     dynamic = get_dynamic_provider_config(provider)
@@ -397,6 +418,7 @@ def build_provider(provider: str) -> LLMProvider:
             endpoint.base_url,
             host_header=endpoint.host_header,
             sni_hostname=endpoint.sni_hostname,
+            timeout_seconds=cloud_timeout,
         )
 
     raise ValueError(f"Provider is not supported yet: {provider}")

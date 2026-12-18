@@ -27,6 +27,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
   String? _error;
   bool _loading = true;
   bool _busy = false;
+  final Set<String> _executingRunIds = {};
 
   @override
   void initState() {
@@ -126,8 +127,8 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
               ),
               const SizedBox(height: 8),
               const Text(
-                'سيُنشأ الوكيل بتعريف قراءة فقط. لن يصل إلى أي مشروع حتى تمنحه صلاحية صريحة. '
-                'لا يوجد تنفيذ أو تشغيل أدوات في هذه النسخة.',
+                'يمكن للوكيل قراءة سياق المشروع فقط بعد منحه صلاحية صريحة. '
+                'مرحلة التنفيذ الحالية لا تسمح بالكتابة أو MCP أو shell أو الأدوات الخارجية.',
                 style: TextStyle(fontSize: 12),
               ),
             ],
@@ -171,7 +172,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
         instructions: instructions.text.trim(),
         description: description.text.trim(),
         capabilities: const ['project.read'],
-        allowedTools: const ['read_project'],
+        allowedTools: const ['project.context'],
       );
       _selectedAgentId = created['agent_id'] as String;
       await _load();
@@ -238,7 +239,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
         agentId,
         projectId,
         capabilities: const ['project.read'],
-        allowedTools: const ['read_project'],
+        allowedTools: const ['project.context'],
       );
       await _load();
       if (mounted) {
@@ -541,43 +542,86 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
     }
   }
 
-  Future<void> _requestReadApproval(Map<String, dynamic> run) async {
+  Future<void> _executeReadOnlyRun(Map<String, dynamic> run) async {
     final runId = run['run_id'] as String?;
     final projectId = run['project_id'] as String?;
     if (runId == null || projectId == null) return;
-    final approved = await showDialog<bool>(
+    final project = _projects.where((item) => item.id == projectId);
+    if (project.isEmpty) {
+      setState(() => _error = 'المشروع المرتبط بالخطة لم يعد متاحاً.');
+      return;
+    }
+    final projectName = project.first.name;
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('طلب مراجعة إجراء قراءة'),
-        content: const Text(
-          'سيُنشأ سجل موافقة دائم لعملية read_project. لا يقوم هذا الزر بتنفيذ الأداة حتى عند قبول الطلب.',
+        title: const Text('تأكيد تشغيل الوكيل — قراءة فقط'),
+        content: Text(
+          'سيقرأ الوكيل سياق المشروع "$projectName" عبر الأداة project.context، '
+          'ثم يرسل السياق إلى مزود الذكاء الاصطناعي المحدد لإعداد النتيجة. '
+          'لن ينفذ تغييرات أو يكتب ملفات أو يستخدم MCP أو shell أو أي أداة خارجية. '
+          'لا يُستخدم سجل موافقة قديم كتصريح لهذا التشغيل.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('إلغاء'),
           ),
-          FilledButton(
+          FilledButton.icon(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('إنشاء طلب مراجعة'),
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('تأكيد التشغيل'),
           ),
         ],
       ),
     );
-    if (approved != true || !mounted) return;
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _executingRunIds.add(runId);
+      _error = null;
+    });
     try {
-      await widget.api.createAgentApproval(
-        runId: runId,
-        summary: 'مراجعة سياق المشروع للوكيل',
-        operationName: 'read_project',
-        operationArguments: {'project_id': projectId},
-        requestedCapabilities: const ['project.read'],
-        requestedTools: const ['read_project'],
-      );
+      final result = await widget.api.executeAgentRun(runId, confirm: true);
       await _load();
-      _tabs.animateTo(2);
+      if (!mounted) return;
+      // Remove the indeterminate progress indicator before opening the result
+      // dialog; otherwise pumpAndSettle and accessibility animations keep ticking
+      // while the completed result is waiting for the user to dismiss it.
+      setState(() => _executingRunIds.remove(runId));
+      final status = result['status']?.toString();
+      if (status == 'completed') {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('اكتمل تشغيل الوكيل'),
+            content: SingleChildScrollView(
+              child: SelectableText(result['result']?.toString() ?? ''),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إغلاق'),
+              ),
+            ],
+          ),
+        );
+      } else if (status == 'cancelled') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم إلغاء التشغيل.')),
+        );
+      } else {
+        final error = result['error_message']?.toString();
+        setState(() => _error = error?.isNotEmpty == true
+            ? error
+            : 'لم يكتمل تشغيل الوكيل.');
+      }
     } catch (error) {
       if (mounted) setState(() => _error = workspaceErrorText(error));
+    } finally {
+      if (mounted) {
+        setState(() => _executingRunIds.remove(runId));
+        await _load();
+      }
     }
   }
 
@@ -628,7 +672,11 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('إلغاء الخطة'),
-        content: const Text('سيُلغى سجل الخطة إذا لم يبدأ تنفيذها. لا توجد مهمة نشطة لإيقافها.'),
+        content: Text(
+          run['status'] == 'running' || _executingRunIds.contains(id)
+              ? 'سيُطلب إيقاف الوكيل. إذا كان طلب النموذج جارياً فقد يكتمل الطلب الحالي، ثم يتوقف التنفيذ قبل المرحلة التالية. لا يمكن إلغاء طلب المزود لحظياً في هذه النسخة.'
+              : 'سيُلغى سجل الخطة قبل بدء التنفيذ.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -697,7 +745,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
               ],
             ),
             Text(
-              enabled ? 'مفعّل · لا يملك منفّذاً للأدوات في Android بعد.' : 'معطّل',
+              enabled ? 'مفعّل · يحتاج منحة مشروع؛ التنفيذ قراءة فقط وبعد التأكيد.' : 'معطّل',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
@@ -724,8 +772,12 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
   }
 
   Widget _runCard(Map<String, dynamic> run) {
+    final runId = run['run_id'] as String? ?? '';
     final status = run['status']?.toString();
     final planned = status == 'planned';
+    final running = status == 'running' || _executingRunIds.contains(runId);
+    final result = run['result']?.toString();
+    final error = run['error_message']?.toString();
     return Card(
       elevation: 0,
       child: Padding(
@@ -736,27 +788,46 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
             Text(run['title']?.toString() ?? 'خطة وكيل',
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
-            Text('الحالة: ${_statusLabel(status)}'),
-            Text('المعرف: ${run['run_id']}',
+            Text('الحالة: ${_statusLabel(running ? 'running' : status)}'),
+            Text('المعرف: $runId',
                 textDirection: TextDirection.ltr,
                 style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 8),
-            const Text(
-              'هذه خطة محفوظة فقط. لا توجد مهام خلفية أو استدعاءات أدوات قيد التنفيذ.',
-              style: TextStyle(fontSize: 12),
-            ),
             if (planned)
+              const Text(
+                'جاهز للتشغيل بعد تأكيدك. الأداة الوحيدة: project.context للقراءة فقط. '
+                'لا توجد كتابة أو MCP أو أوامر نظام.',
+                style: TextStyle(fontSize: 12),
+              ),
+            if (running) ...[
+              const LinearProgressIndicator(),
+              const SizedBox(height: 6),
+              const Text(
+                'يجري قراءة سياق المشروع وتوليد النتيجة. الإلغاء تعاوني بين المراحل.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ],
+            if (status == 'completed' && result != null)
+              SelectableText(
+                result,
+                maxLines: 8,
+              ),
+            if (status == 'failed' && error != null)
+              Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            if (planned || running)
               Wrap(
                 spacing: 8,
                 children: [
+                  if (planned && run['can_execute'] != false)
+                    FilledButton.icon(
+                      onPressed: _busy ? null : () => _executeReadOnlyRun(run),
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('تنفيذ قراءة آمنة'),
+                    ),
                   OutlinedButton.icon(
-                    onPressed: () => _requestReadApproval(run),
-                    icon: const Icon(Icons.rule_outlined),
-                    label: const Text('طلب مراجعة قراءة'),
-                  ),
-                  TextButton(
                     onPressed: () => _cancelRun(run),
-                    child: const Text('إلغاء الخطة'),
+                    icon: const Icon(Icons.stop_circle_outlined),
+                    label: Text(running ? 'إلغاء التشغيل' : 'إلغاء الخطة'),
                   ),
                 ],
               ),
@@ -934,7 +1005,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
                           padding: const EdgeInsets.all(12),
                           children: [
                             const Text(
-                              'ملفات الوكلاء وصلاحيات المشاريع. التنفيذ الخارجي معطّل في هذه النسخة.',
+                              'ملفات الوكلاء وصلاحيات المشاريع. التشغيل المتاح يقرأ سياق مشروع واحد فقط بعد تأكيدك، بلا كتابة أو MCP أو أدوات خارجية.',
                               style: TextStyle(height: 1.5),
                             ),
                             const SizedBox(height: 10),

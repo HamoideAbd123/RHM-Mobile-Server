@@ -3,7 +3,7 @@
 **Implementation branch:** `feature/notion-spec-completion-2026-12-17`  
 **Database:** app-private SQLite (`rhm_mobile_core.sqlite`)  
 **Bundle format:** `rhm-application-backup-v1` inside encrypted `.rhmbak`  
-**Supported schema:** `0007_android_local_files`
+**Supported schema:** `0009_android_agent_action_authorizations`
 
 ## What is included
 
@@ -19,7 +19,7 @@ Provider API keys and app Bearer tokens are deliberately excluded. Provider cred
 
 1. Kotlin checks the embedded server state and stops it before snapshotting.
 2. Python uses SQLite's online backup API to create a consistent database snapshot.
-3. The snapshot is checked using `PRAGMA integrity_check`, the complete required table set and the supported Alembic revision.
+3. The snapshot is checked using `PRAGMA integrity_check`, the complete required table set (including one-use Agent action authorizations) and the supported Alembic revision `0009_android_agent_action_authorizations`.
 4. Python verifies every local file registered in `local_files`: generated storage key, existence, size and SHA-256.
 5. Python packages `database.sqlite`, `manifest.json` and `files/<opaque-storage-key>` entries into a bounded ZIP bundle. User filenames are not archive paths.
 6. Kotlin encrypts the entire bundle with AES-256-GCM. The key is derived from the user-entered passphrase using PBKDF2-HMAC-SHA256 (600,000 iterations), a fresh 16-byte salt and a fresh 12-byte nonce. The format header and salt are authenticated data.
