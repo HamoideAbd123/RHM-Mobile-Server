@@ -81,6 +81,9 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/mobile/android/python
         run: python -m unittest discover -s mobile/android/python-tests -v
 
+      - name: Test canonical and signed release manifest tooling
+        run: python3 scripts/tests/test_create_signed_release_manifest.py
+
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
