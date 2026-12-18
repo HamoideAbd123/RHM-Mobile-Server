@@ -125,6 +125,79 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             }],
         )
 
+    def test_provider_declared_model_metadata_is_bounded_and_not_adapter_authorization(self):
+        catalog = {
+            "data": [
+                {
+                    "id": "deepseek-flash",
+                    "name": "DeepSeek Flash",
+                    "context_window": 1048576,
+                    "max_output_tokens": 393216,
+                    "input_modalities": ["text", "image"],
+                    "output_modalities": ["text"],
+                    "effort": {
+                        "supported_levels": ["low", "high", "max"],
+                        "default_level": "high",
+                    },
+                    "api_capabilities": {
+                        "anthropic_messages": {
+                            "system_prompt_update": "in-history",
+                            "tool_update": "addition-only",
+                        },
+                    },
+                    "secret": "must-be-ignored",
+                },
+                {"id": "model-with-identifiers-only"},
+            ],
+        }
+        model_ids = provider_registry_module._chat_model_ids(catalog)
+        metadata = provider_registry_module._provider_declared_model_metadata(
+            catalog,
+            model_ids,
+        )
+        status = ProviderStatus(
+            "deepseek",
+            "cloud",
+            "available",
+            True,
+            model_ids,
+            model_metadata=metadata,
+        )
+        payload = status.as_dict()
+        by_id = {
+            item["model_id"]: item
+            for item in payload["model_catalog"]
+        }
+
+        declared = by_id["deepseek-flash"]
+        self.assertEqual(declared["metadata_state"], "provider_declared")
+        self.assertEqual(declared["display_name"], "DeepSeek Flash")
+        self.assertEqual(declared["context_window"], 1048576)
+        self.assertEqual(declared["max_output_tokens"], 393216)
+        self.assertEqual(
+            declared["model_capabilities"]["input_modalities"],
+            ["text", "image"],
+        )
+        self.assertEqual(
+            declared["model_capabilities"]["effort"]["default_level"],
+            "high",
+        )
+        self.assertEqual(
+            declared["model_capabilities"]["api_capabilities"]["anthropic_messages"]["tool_update"],
+            "addition-only",
+        )
+        self.assertEqual(
+            declared["model_capabilities"]["capability_scope"],
+            "provider_declared_model_metadata_not_adapter_authorization",
+        )
+        self.assertEqual(
+            payload["adapter"]["features"]["tool_call_dispatch"],
+            "not_implemented",
+        )
+        self.assertEqual(by_id["model-with-identifiers-only"]["metadata_state"], "identifier_only")
+        self.assertNotIn("secret", json.dumps(payload))
+        self.assertNotIn("must-be-ignored", json.dumps(payload))
+
     def test_provider_model_registry_preserves_catalog_order_without_duplicates(self):
         status = ProviderStatus(
             "custom_acme",
