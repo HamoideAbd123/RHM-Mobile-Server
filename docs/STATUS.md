@@ -58,7 +58,7 @@ The embedded navigation gate may expose Activity, local Files and Agent planning
 
 - Branch: `feat/agent-readonly-runtime-v1-2026-12-18`.
 - Scope: one confirmed `project.context` read-only operation followed by one cloud response; no write tools, MCP, shell or arbitrary tool selection.
-- SQLite revision: `0008_android_readonly_agent_runtime`; Android startup upgrades to this revision and recovers interrupted runs as failed, not replayed.
+- SQLite revisions: `0008_android_readonly_agent_runtime` and `0009_android_agent_action_authorizations`; Android startup upgrades to this revision and recovers interrupted runs as failed, not replayed.
 - This candidate is not merged to `main`; its CI and device acceptance are still required.
 
 ## Release state
