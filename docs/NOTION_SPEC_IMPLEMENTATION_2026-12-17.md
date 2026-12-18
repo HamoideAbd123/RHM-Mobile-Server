@@ -59,7 +59,7 @@ The Android candidate is intentionally a narrow vertical slice:
 
 ## CI and release evidence
 
-- Main exact commit `5133a06`: Agent v1 PR #26 and docs PR #27 are merged.
+- Main exact commit `ca7f6049c927dabf63a4e0292d60f1c84a76d289`: Agent v1 PR #26 and Chat/PTT PR #40 are merged.
 - PR #40 is merged and exact-head CI #50371635955 passed Chat/SSE cancellation and push-to-talk.
 - PTT is integrated in PR #40 using the pinned speech_to_text 7.3.0 API; phone-level Arabic/Sudanese and offline-recognition acceptance remains open.
 - PR #44 exact head `488300d5af133fe4d0797b8f3c78d46af7f7943f`: run [#50387018096](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50387018096) is in progress. Python/FastAPI/SQLite, canonical manifest generation and JKS/PKCS12 signer tests have passed; ARM64 wheel, Flutter, Kotlin and APK gates remain.
@@ -79,8 +79,8 @@ No requirement is complete merely because it is approved or described. It must h
 | Requirement | Current state | Evidence / gate |
 |---|---|---|
 | Agent v1 read-only execution | Merged in main via PR #26 | Exact PR CI #1011 passed. Target-device grant revocation, real provider, process recovery and persisted UI acceptance still open. |
-| Chat/SSE provider cancellation | Candidate PR #31 | HTTPX response close propagated from client disconnect; bounded event-loop cleanup; exact-head run #1038 in progress. |
-| Push-to-talk dictation | Candidate PR #35, stacked on PR #31 | Uses pinned speech_to_text 7.3.0 API, manual transcript review and no silent offline-to-online fallback; exact-head run #1043 in progress. This is not full duplex. |
+| Chat/SSE provider cancellation | Merged in PR #40 | Exact-head CI #50371635955 passed; physical-device interruption latency and network-loss races remain open. |
+| Push-to-talk dictation | Integrated in PR #40 | Uses speech_to_text 7.3.0, manual transcript review and no silent offline-to-online fallback. PTT is not full-duplex; device testing for Arabic/Sudanese, offline language packs and permissions remains. |
 | Signed update metadata and signer continuity | Candidate PR #44 | Detached signature, strict platform/ABI/channel/minimum-version metadata and signer-lineage preflight; exact-head run #50387018096 in progress. Production release and actual update-in-place remain blocked by device gates. |
 | Android MCP client/server | Still hidden / not implemented in Android runtime | The Android pinned Core slice includes Tool Gateway/Registry but not MCP Host/server modules. A read-only GitHub pilot requires allowlists, HTTPS/SSRF controls, scoped credentials, revocation and audit first. |
 
