@@ -124,8 +124,19 @@ class _RhmVoiceDiagnosticsScreenState extends State<RhmVoiceDiagnosticsScreen> {
     var speechLocales = <LocaleName>[];
     String? speechError;
 
-    // Query speech locales only after initialization, and never request a
-    // microphone permission simply because the diagnostics page was opened.
+    widget.speech.errorListener = (error) {
+      if (mounted) {
+        setState(() {
+          _speechReady = false;
+          _speechError = 'خدمة التعرف أبلغت عن خطأ: ${error.errorMsg}';
+        });
+      }
+    };
+    widget.speech.statusListener = (status) {
+      if (mounted) setState(() => _status = 'حالة خدمة التعرف: $status');
+    };
+    // Query speech locales only after initialization; opening diagnostics must
+    // not request microphone access without an explicit user action.
     try {
       speechPermissionGranted = await widget.speech.hasPermission;
       if (!speechPermissionGranted) {
@@ -193,6 +204,17 @@ class _RhmVoiceDiagnosticsScreenState extends State<RhmVoiceDiagnosticsScreen> {
       _status = 'جارٍ طلب إذن الميكروفون وتهيئة خدمة التعرف…';
     });
     try {
+      widget.speech.errorListener = (error) {
+        if (mounted) {
+          setState(() {
+            _speechReady = false;
+            _speechError = 'خدمة التعرف أبلغت عن خطأ: ${error.errorMsg}';
+          });
+        }
+      };
+      widget.speech.statusListener = (status) {
+        if (mounted) setState(() => _status = 'حالة خدمة التعرف: $status');
+      };
       final ready = await widget.speech.initialize(
         onError: (error) {
           if (mounted) {
