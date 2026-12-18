@@ -1,105 +1,111 @@
 # RHM Mobile Server roadmap
 
-**Target:** one RHM Android client with a recoverable local runtime host, while preserving the private RHM core as the source of truth.
+**Review date:** 2026-12-18  
+**Main baseline:** `e2f1779a1af562e5e8f5dd7f4888f2d04e002095` (PR #22)  
+**Application version on main:** `0.1.14+15`  
+**Product decision:** standalone Android runtime, app-private SQLite, cloud AI providers.
 
-## Flutter client and UI/UX refactor — completed on the current work branch
+## Product architecture and scope
 
-- [x] Keep Flutter as the single mobile UI and Kotlin as the Android lifecycle/service layer.
-- [x] Separate the application entry point and root application shell.
-- [x] Organize the chat screen into storage/preferences, updates, connection, conversations, voice and navigation modules while preserving one lifecycle/state owner.
-- [x] Extract message, composer, suggestion and version-footer widgets.
-- [x] Split the API client into an authenticated transport facade and domain endpoint modules.
-- [x] Separate API DTO models from the HTTP transport facade.
-- [x] Split workspace screens into projects, tasks, memories, agents, audit, devices and voice diagnostics modules, retaining a compatibility export.
-- [x] Keep existing backend request/response contracts, token boundary, database and private-core ownership unchanged.
-- [x] Polish draft autosave, app-background draft flush, project context retention, semantic status announcements and adaptive message layout.
-- [x] Maintain shared semantic theme tokens, light/dark/system theme selection, four primary navigation destinations and adaptive tablet navigation.
-- [x] Add focused widget tests for message bubbles and the composer.
-- [x] Pass Flutter tests, static analysis, Android ARM64 debug build, debug package identity check and artifact upload in CI run [#134](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/44945841695).
+- Flutter owns the application UI and navigation.
+- Kotlin owns Android lifecycle, secure native bridges, notifications, update scheduling and platform integrations.
+- Chaquopy hosts the selected Python Core/FastAPI services inside the application process.
+- FastAPI/Uvicorn listens only on `127.0.0.1:8765` and uses a process-local bearer token.
+- SQLAlchemy persists to app-private SQLite; local files are stored under app-private storage.
+- Cloud AI providers are used for inference. Local Ollama, Termux/PRoot, PostgreSQL, laptop dependencies, LAN exposure and always-on/24×7 guarantees are outside the Android MVP.
+- Cross-device synchronization is deferred and optional.
 
-Architecture and delivery records:
-- [Flutter client architecture](FLUTTER_CLIENT_ARCHITECTURE.md)
-- [Refactor report](REFACTOR_REPORT.md)
-- [Verified status](STATUS.md)
+Older roadmap material describing Termux-managed Debian/PostgreSQL, boot-started server supervision or a laptop-first deployment is historical only. It is not an implementation instruction for the standalone Android app.
 
-## Android runtime-host implementation — source complete, device acceptance pending
+## Merged implementation on main
 
-- [x] Add a foreground service and opt-in boot receiver.
-- [x] Preserve the private RHM Core as the source of truth for backend, database and secrets.
-- [x] Use the existing `rhm.cli server-update supervise` entrypoint via a fixed Termux RUN_COMMAND allow-list rather than a duplicate Uvicorn launcher.
-- [x] Start an existing offline PostgreSQL cluster only when Debian cluster tools are present; do not create, reset or migrate a database.
-- [x] Add authenticated FastAPI health polling via Android Keystore-protected Bearer token.
-- [x] Add bounded recovery with exponential backoff; distinguish API downtime from missing/invalid authentication.
-- [x] Expose recovery diagnostics in Flutter.
-- [x] Validate Linux process start-time and command identity before PID status/stop operations.
+- [x] Embedded Kotlin/Chaquopy runtime, loopback FastAPI and SQLite foundation (PR #16).
+- [x] Built-in and dynamic cloud-provider onboarding, secure credential bridge and custom OpenAI-compatible providers (PR #17).
+- [x] Signed Android production-release workflow (PR #18).
+- [x] App update settings, release discovery, checksum verification and installer handoff (PR #19 and updater implementation).
+- [x] Project context and audited Task PATCH parity (PR #21).
+- [x] Project rename/archive/restore and conversation-scope propagation; confirmed task deletion; authenticated Activity feed; app-private Files; encrypted full-app backup/restore; Agent profiles/grants/plans/approval records and validated DAG persistence; custom-provider DNS/IP pinning and proxy/redirect hardening (PR #22).
 
-## Independent Android app update manager — implementation CI passed; device and release acceptance pending
+The merged app includes Conversations/Chat/SSE, Memory, Projects/Tasks, provider onboarding, Activity, Files, encrypted Backup/Restore and the Agent control plane. A planned Agent run or an approval record does not itself mean an operation is executing.
 
-- [x] Move Android app release discovery away from the private Core FastAPI update proxy.
-- [x] Read stable release metadata directly from the fixed `HamoideAbd123/RHM-Mobile-Server` GitHub Releases endpoint without sending an RHM bearer token.
-- [x] Allowlist the exact release page, tag, APK asset and SHA-256 asset URLs.
-- [x] Replace in-memory APK buffering with streamed file download and byte-progress callbacks.
-- [x] Resume interrupted APK transfers using HTTP Range; restart safely when the server ignores Range.
-- [x] Enforce the APK/checksum size limits, validate the APK ZIP header and verify SHA-256 before installation.
-- [x] Add explicit download cancellation and a progress dialog; retain incomplete parts only for later resume.
-- [x] Hand the verified APK to Android's installer; Android remains responsible for signature continuity and user approval.
-- [x] Check releases on app launch and during foreground/resume intervals without requiring the local backend.
-- [x] Schedule a best-effort 12-hour WorkManager check with a network-connected constraint and a dedicated app-update notification.
-- [x] Declare `REQUEST_INSTALL_PACKAGES` and add a CI manifest-permission assertion for sideloaded updates.
-- [x] Pass the Flutter tests, static analysis, ARM64 debug build, package identity and install/notification permission assertions in [CI run #44953230929](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/44953230929).
-- [ ] Complete on-device update tests on Huawei Android 10: Wi-Fi loss/resume, checksum rejection, installer approval, update-in-place and data preservation.
-- [ ] Restore/replace the private Core signing workflow (the merged PR #45 workflow was later removed during Core cleanup) and enable release publication to this repository only after the original package ID and certificate fingerprint are verified. Never create a replacement keystore.
+## Active review branches
 
-The updater is independent of Core server updates. `/server-update/*` continues to manage the local Python/Next.js runtime only.
+| PR | Scope | Current state | Acceptance boundary |
+|---|---|---|---|
+| [#23](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/23) | Synchronize roadmap and engineering documentation | Open documentation PR | Keep architecture, version, release and CI claims aligned with main |
+| [#24](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/24) | Provider model metadata and adapter-capability registry | Open; exact-head CI previously passed | Real provider acceptance still requires user-supplied credentials and phone testing |
+| [#25](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/25) | One confirmed, bounded, read-only Agent project-context execution slice | Draft/open; exact-head CI pending | CI, authorization/privacy review, then physical-device acceptance |
 
-## Source review and merge gates
+PR #25 is limited to one fixed `project.context` read-only operation followed by one cloud completion. It is not general Core AgentLoop, MCP transport, multi-agent scheduling, arbitrary tool execution or write-capable automation.
 
-- [x] Reconcile the app-import PR #2 with the latest `main` head and pass both push and PR CI.
-- [x] Merge PR #2 into `main` on 2026-11-21. Merge commit: `927dc2d8708ba951fad90bf845ed871060680ab3`.
-- [x] Keep the private core, production secrets, database and web UI outside this public mobile repository.
+## Next implementation priorities
 
-## Device acceptance: Huawei Android 10
+### P0 — exact-head validation and device acceptance
 
-- [ ] Complete one-time Termux config and RUN_COMMAND authorization.
-- [ ] Verify authenticated health, invalid-token behavior and Start/Stop/Restart.
-- [ ] Verify backend and supervisor crash recovery.
-- [ ] Verify PostgreSQL data is preserved and existing clusters are never recreated.
-- [ ] Verify Next.js at loopback port 3000 when its production build exists.
-- [ ] Reboot and verify boot receiver, foreground notification and hands-off startup.
-- [ ] Check Huawei auto-launch/battery policy and screen-off behavior.
-- [ ] Test chat history, new chat, rename/delete confirmation, draft restore, project context and interrupted-turn recovery.
-- [ ] Test Arabic/English RTL/LTR, keyboard scrolling, long messages and text scaling.
-- [ ] Test speech recognition, TTS, permissions, offline behavior and stop-speaking.
-- [ ] Confirm conversations, memory, projects, settings, tokens and PostgreSQL rows are preserved.
+- [ ] Finish PR #25 CI on its latest commit: Python/FastAPI/SQLite, Flutter tests, Flutter analysis, Kotlin tests, Android ARM64 packaging and package-identity checks.
+- [ ] Review Agent run admission, one-use action authorization, project grant revalidation, provider timeout and project-only cloud context.
+- [ ] On the target Huawei Android 10 device, test cold start, stop/restart, process death, SQLite persistence, real provider requests, cancellation and run-state recovery.
+- [ ] Exercise Files and encrypted Backup/Restore on the phone, including Arabic filenames, low storage, wrong passphrase, tampering and restore recovery.
+- [ ] Verify a production signed update only after the original package identity and signing certificate are confirmed.
 
-## Signed release and end-to-end use
+### P1 — Provider Gateway
 
-- [ ] Use the existing protected signing identity in the private-core release workflow.
-- [ ] Verify production package ID `com.rhm.rhm_mobile` and certificate fingerprint against a trusted installed APK.
-- [ ] Publish a signed ARM64 artifact with SHA-256 only after signer comparison and acceptance.
-- [ ] Install the signed release and verify data/settings preservation.
-- [ ] Verify app chat and local web chat without manually launching Uvicorn, Next.js or Termux.
+- [ ] Complete Provider Gateway P0–P4 from Notion: adapter contract, provider-declared model metadata, secure credential UX, quota/error behavior and explicit fallback policy.
+- [ ] Test Gemini first, then OpenAI, then DeepSeek with credentials entered locally on the phone.
+- [ ] Keep Responses API and other non-Chat-Completions protocols behind separate explicit adapters.
+- [ ] Never infer capabilities from model names or silently switch to another billable provider.
 
+### P1 — voice and cancellation
 
-## UI/UX engineering specification follow-through — 2026-12-14
+- [ ] Complete full-duplex transport, VAD, provider-side cancellation, reconnect/recovery and bounded resource use.
+- [ ] Test Arabic/Sudanese speech quality and interruption behavior on the target device.
+- [ ] Do not label a response as cancellable while its provider connection cannot be stopped.
 
-### Implemented in draft PR #5
-- [x] Add backend-driven provider/model selection without moving provider credentials to the client.
-- [x] Improve Markdown/code/blockquote visual hierarchy and narrow-phone table density.
-- [x] Switch composer text direction live for Arabic and English input.
-- [x] Add tests for live RTL/LTR direction changes.
-- [x] Preserve the reader's position when a reply arrives below the visible history and provide a jump-to-latest action.
-- [x] Keep a newly sent user message visible even when it is sent from an older scroll position.
-- [x] Keep the existing authenticated loopback API and request-id retry contract unchanged.
+### P1 — MCP and Tool Gateway
 
-### Remaining P0/P1 work
-- [ ] Verify every primary and secondary mobile route with widget/integration tests, including offline and unauthorized states.
-- [ ] Add a dedicated accessibility pass for contrast, semantics, screen-reader announcements, text scaling and 48dp touch targets.
-- [ ] Validate keyboard insets, landscape, long histories and scroll anchoring on the Huawei Android 10 device.
-- [ ] Add message-body/project/file search only after a matching backend search contract exists.
-- [ ] Add attachment controls only for file types and upload lifecycle supported by the backend.
-- [ ] Add edit/regenerate/feedback/stop-generation only when their backend semantics and cancellation guarantees are confirmed.
-- [ ] Confirm whether the backend offers true streaming; do not label post-response rendering as streaming.
-- [ ] Complete the latest ARM64 debug build and upload an artifact before promoting PR #5 from draft.
+- [ ] Design Android MCP transport only after the fixed read-only Agent execution slice is accepted.
+- [ ] Begin with an isolated read-only GitHub pilot through the pinned Core Tool Gateway.
+- [ ] Require allowlists, scoped credentials/OAuth where applicable, owner/project authorization, explicit side-effect confirmation and audit events.
+- [ ] Keep MCP and external write tools hidden until security and device gates pass.
 
-PR #5 is intentionally not merged. No production APK or signing operation is part of this UI slice.
+### P2 — Update Manager and release security
+
+- [ ] Verify the existing production package ID and signing-certificate fingerprint against a trusted installed production APK.
+- [ ] Keep the signing key in a protected private workflow; never generate a replacement just to make CI pass.
+- [ ] Add independently authenticated release-manifest metadata/signature before treating a same-source SHA-256 sidecar as publisher authentication.
+- [ ] Complete device tests for Wi-Fi loss/resume, checksum rejection, installer approval, update-in-place and data preservation.
+- [ ] Consider stable/beta channels and rollback only after release signing and recovery behavior are proven.
+
+## App update behavior currently implemented
+
+- [x] Stable release discovery from the fixed GitHub Releases endpoint, independent of the local FastAPI server.
+- [x] Foreground checks on app launch and resume interval.
+- [x] Best-effort WorkManager check every 12 hours when network is connected; Android may defer it.
+- [x] Exact release/tag/asset URL validation, APK size bounds, streamed download, progress, cancellation and HTTP Range resume.
+- [x] APK ZIP-header and SHA-256 verification before handing the file to Android's package installer.
+- [x] User-controlled automatic-check preference; disabling it stops automatic foreground/background checks while manual checks remain available.
+- [ ] Verify production signing continuity and update-in-place data preservation on the physical device.
+- [ ] Add independently authenticated release-manifest verification.
+
+The updater is separate from server-runtime update operations. It does not need the local API URL, local bearer token or AI-provider API key to discover an app release.
+
+## Physical-device acceptance checklist
+
+- [ ] Cold start, embedded runtime start/stop and safe restart after Android kills the process.
+- [ ] Conversation history, project context, streamed chat, retry and provider/network failure behavior.
+- [ ] Project rename/archive/restore, task edit/delete, Memory CRUD/search and cross-project isolation.
+- [ ] Activity filtering/pagination and audit redaction.
+- [ ] File upload/download/preview/delete, Arabic filenames and low-storage behavior.
+- [ ] Encrypted backup/restore on the same and a clean installation; wrong passphrase, tampering, process death and file-blob consistency.
+- [ ] Agent profile/grant/plan persistence, explicit run confirmation, project-only context and no unauthorized external action.
+- [ ] Live Gemini/OpenAI/DeepSeek requests, quotas, timeouts and network errors.
+- [ ] Signed update over the previous production install with SQLite, file blobs and secure-stored provider keys preserved.
+- [ ] Arabic RTL, English LTR, keyboard/insets, screen reader, touch targets, voice permissions, low memory and thermal behavior.
+
+## Release and merge guardrails
+
+- No direct unreviewed changes to `main`; feature work goes through reviewable PRs.
+- No changes to the separate Core repository or the user's existing Termux/PostgreSQL environment as part of Android work.
+- No API keys, passphrases, private keys, signing secrets or production data in code, fixtures, logs or CI artifacts.
+- CI success is required on the exact latest commit but does not replace physical-device acceptance.
+- No stable release tag until production signing identity, update-in-place behavior and backup/restore recovery have been verified.

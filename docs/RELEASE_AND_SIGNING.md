@@ -1,59 +1,72 @@
 # Android releases and signing continuity
 
-## Current state
+**Review date:** 2026-12-18  
+**Main application version:** `0.1.14+15` (`mobile/pubspec.yaml`)  
+**Production application ID:** `com.rhm.rhm_mobile`  
+**CI debug application ID:** `com.rhm.rhm_mobile.debug`
 
-The updater release candidate declares package version `0.1.11+12` (version name `0.1.11`, version code `12`). The previously published Core release remains `0.1.10+11`. The private source workflow generates the Android project using `--org com.rhm --project-name rhm_mobile`, which yields the expected application ID `com.rhm.rhm_mobile`; this is the project build configuration to preserve. The exact ID and signer fingerprint still must be checked against the APK installed on the target phone before publishing an update. The private source workflow previously built a signed ARM64 release using four repository Actions secrets:
+## Current release state
 
-- `RHM_ANDROID_KEYSTORE_BASE64`
-- `RHM_ANDROID_STORE_PASSWORD`
-- `RHM_ANDROID_KEY_PASSWORD`
-- `RHM_ANDROID_KEY_ALIAS`
+The public mobile CI workflow builds an ARM64 **debug** APK and verifies that it uses the separate debug package ID. A debug artifact is not a production release and must not be installed as an update over the production package.
 
-Those values are not readable through this workflow, and they have not been copied to the public repository. No new signing key has been generated.
+The repository contains a production release workflow at `.github/workflows/mobile-release.yml`. It triggers on a matching `vMAJOR.MINOR.PATCH` tag, requires four Actions secrets, builds the ARM64 release, verifies package identity and APK signature, then publishes `app-release.apk` and `app-release.apk.sha256`.
 
-## Why this matters
+A workflow definition is not proof that a release has been published. At the latest documented verification on 2026-12-18, no stable release asset set had been verified. Before distributing an APK, check the actual GitHub Release, its tag, both expected assets, APK package ID and signer certificate.
 
-Android in-place updates require the installed app and the new APK to have the same application identity and an accepted signing lineage. A new, unrelated keystore can make the APK fail to update an existing installation. Therefore:
+## Signing continuity is mandatory
 
-- Never generate a new keystore merely to make CI green.
-- Do not use the debug key for a public release.
-- Confirm the existing package ID and certificate fingerprint before release.
-- Add the existing signing material only through protected GitHub Actions secrets in the target repository, with access tightly restricted.
-- Never paste or upload keystore bytes or passwords into chat, issues, commits or artifacts.
+Android updates to an existing installation require the same application identity and a compatible signing certificate/signing lineage. A different keystore can make an update fail, even when the APK contents are otherwise valid.
 
-## Current CI output
+- Preserve the original production keystore and its backup.
+- Never generate a replacement key merely to make CI pass or publish a first release without checking the installed app's signer.
+- Never use the debug key for a production release.
+- Verify the signer SHA-256 fingerprint against a trusted production APK or trusted recorded fingerprint before the first production install/update.
+- Keep keystore bytes and passwords in protected GitHub Actions secrets or the approved private signing workflow only.
+- Never paste signing material into chat, issues, pull requests, commits, logs or downloadable artifacts.
 
-The public workflow runs unit/widget tests and static analysis, then creates an **ARM64 debug APK** as a short-lived CI artifact. This proves compile viability only; it is not a release candidate and is not compatible with the existing signing identity by default.
+## Release workflow secrets
+
+The public repository's production workflow expects:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+The secret values are not readable through repository source inspection; their existence and validity must be verified by a repository administrator through GitHub Actions settings and a controlled release run.
+
+Do not copy the keystore into this public repository. If the existing production identity is held by a separate private signing workflow, keep that workflow private and grant it only the permissions needed to build and publish the reviewed mobile source.
+
+## CI and package identities
+
+- Public mobile CI runs signing-configuration checks, Python/FastAPI/SQLite tests, Flutter tests and analysis, Kotlin tests, and Android ARM64 debug packaging.
+- The debug package must be exactly `com.rhm.rhm_mobile.debug`.
+- The production package must be exactly `com.rhm.rhm_mobile`.
+- A successful debug CI artifact proves that the debug app builds; it does not prove production signing credentials are configured, a stable release exists, or an installed production app can be updated in place.
+
+## Independent app updater
+
+The app updater reads stable release metadata from the fixed public repository `HamoideAbd123/RHM-Mobile-Server`. Discovery does not depend on the embedded FastAPI server, local bearer token or AI-provider credentials.
+
+The updater accepts a stable semantic-version release with exactly the expected `app-release.apk` and `app-release.apk.sha256` assets. It validates trusted release and asset URLs, enforces size bounds, streams the APK to app-private temporary storage, supports HTTP Range resume, validates the APK ZIP header and checks SHA-256 before handing the file to Android's installer.
+
+SHA-256 detects accidental or malicious file mismatch only when the expected digest is trusted. Because the checksum is delivered from the same release source, it does not independently authenticate the publisher. APK signing-certificate continuity remains the Android authenticity and update-compatibility control. A future signed release manifest is a separate hardening item.
+
+Android displays its package installer and requires user approval on ordinary personal devices. RHM does not silently install or replace itself.
 
 ## Release checklist
 
-1. Confirm the package ID of the currently installed trusted RHM APK.
-2. Obtain the existing permanent keystore from the user's protected backup location (not from the public repository).
-3. Verify the certificate fingerprint against the installed APK or a recorded trusted value.
-4. Configure the four secrets in this repository's Actions settings.
-5. Add a protected release workflow that fails closed when any signing secret is missing.
-6. Sign the release APK with the existing key, generate SHA-256, run installation/update tests on a copy/test device, and verify data preservation.
-7. Only then publish a matching `vX.Y.Z` GitHub Release.
+1. Verify the currently installed production package ID and signer fingerprint from a trusted APK/device record.
+2. Confirm the original long-lived production keystore is available in its protected location and has a secure backup.
+3. Confirm the four required release secrets are configured in the authorized workflow.
+4. Increase the app version and Android build number in `mobile/pubspec.yaml`.
+5. Review and merge the source change; run tests and analysis on the exact release commit.
+6. Create a matching protected `vX.Y.Z` tag only after device acceptance.
+7. Verify the produced APK has package ID `com.rhm.rhm_mobile` and the expected signer fingerprint.
+8. Verify the GitHub Release contains both expected assets and that the checksum matches the APK.
+9. On a test device, update an existing installation and verify SQLite, local files, secure-stored provider keys and preferences are preserved.
+10. Record the release tag, commit, signer fingerprint, APK SHA-256 and device acceptance result without recording any secret.
 
-## Independent app update path
+## First-install and debug migration note
 
-The Android application updater now reads the latest stable release directly from the fixed public repository `HamoideAbd123/RHM-Mobile-Server`. It does not depend on the private FastAPI backend, an API token, or the server's `/mobile/updates/*` routes.
-
-The Flutter client validates the release page and exact asset URLs, requires one `app-release.apk` and one `app-release.apk.sha256` asset, checks the APK's declared size, streams the APK to temporary storage, supports resuming interrupted transfers with HTTP Range, and verifies the SHA-256 digest before invoking Android's installer. WorkManager runs a best-effort 12-hour background check and posts a notification for a newly discovered stable version. Android still requires the user to approve installation.
-
-SHA-256 is an integrity check and the checksum is delivered by the same release source. It does not independently authenticate who published the release. The original Android APK signing certificate is the authenticity and update-compatibility control: Android must reject an APK signed by an unrelated key. Do not install a release build over the existing app until the package ID and signer fingerprint are verified.
-
-The signing workflow must remain private. It should check out this public repository at a reviewed immutable commit or protected release tag, run tests and analysis, build ARM64, verify `com.rhm.rhm_mobile`, verify the expected certificate SHA-256 fingerprint, and upload the signed APK plus checksum to a GitHub Release in this repository using a narrowly scoped publishing credential. Never move the keystore or passwords into this public repository. The existing private-core workflow proposal in [private PR #45](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/45) has not yet produced a signed artifact; confirm it is still suitable before relying on it.
-
-## Debug package isolation
-
-CI now adds `.debug` to the debug build application ID, producing `com.rhm.rhm_mobile.debug` while leaving the intended release ID `com.rhm.rhm_mobile` unchanged. The workflow inspects the APK manifest with Android `aapt` and fails if the debug package name is not exact. This allows a development build to be installed side-by-side without replacing the existing release installation. It does not prove the release signing key is available or that a future signed build can update the installed app.
-
-
-## Private signing workflow for public mobile source — 2026-11-20
-
-A private workflow proposal is available in [private PR #45](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/45). It checks out a selected public RHM-Mobile-Server branch, runs Flutter tests and analysis, and builds an ARM64 production APK using the existing private repository secrets. The APK remains a private Actions artifact.
-
-The first workflow run and retry failed before runner allocation and before any step executed; no signed artifact was produced. This is not evidence of a signing-key mismatch or Gradle failure. Do not move signing secrets to the public repository. Re-run after private GitHub Actions runner execution is available.
-
-The workflow prints the signer SHA-256 fingerprint. Configure the non-secret private repository variable `RHM_ANDROID_CERT_SHA256` to enforce a fingerprint check. Before installing over any existing production app, compare the APK application ID and certificate fingerprint against a trusted previous production APK or the installed app's known certificate. A debug APK with `.debug` package identity is not an in-place release update.
+The debug app `com.rhm.rhm_mobile.debug` is a different Android application from `com.rhm.rhm_mobile`. Installing production alongside debug does not automatically transfer the debug app's private SQLite database or secure storage. Plan a verified export/import or keep the two installations separate. Once production is installed, subsequent updates require the same production package ID and signing identity.
