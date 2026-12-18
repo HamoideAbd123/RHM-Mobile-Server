@@ -239,7 +239,7 @@ class _RhmAgentsScreenState extends State<RhmAgentsScreen>
         agentId,
         projectId,
         capabilities: const ['project.read'],
-        allowedTools: const ['read_project'],
+        allowedTools: const ['project.context'],
       );
       await _load();
       if (mounted) {
