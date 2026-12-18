@@ -173,6 +173,8 @@ class OpenAICompatibleProvider:
             else:
                 category = "request_error"
             raise ProviderError(self.provider, category, status) from None
+        except httpx.TimeoutException:
+            raise ProviderError(self.provider, "timeout") from None
         except httpx.RequestError:
             raise ProviderError(self.provider, "network_error") from None
         except (IndexError, KeyError, TypeError, ValueError):
