@@ -28,8 +28,7 @@ extension _ChatScreenVoice on _ChatScreenState {
   }
 
   Future<void> _toggleVoiceInput() async {
-    if (_voiceInitializing) return;
-    if (_voiceListening) {
+    if (_voiceInitializing || _voiceListening) {
       await _stopVoiceInput();
       return;
     }
