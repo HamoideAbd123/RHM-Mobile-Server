@@ -147,12 +147,25 @@ Map<String, dynamic> _releaseForApk(
   List<int> bytes,
   String checksumText, {
   String tag = 'v0.1.6',
+  String platform = 'android',
+  String abi = 'arm64-v8a',
+  String channel = 'stable',
+  String minimumAppVersion = '0.1.4',
+  List<Object?> dependencies = const [],
 }) {
   final release = stableRelease(tag: tag);
   final assets = release['assets'] as List<Map<String, dynamic>>;
   assets[0]['size'] = bytes.length;
   assets[1]['size'] = utf8.encode(checksumText).length;
-  assets[2]['size'] = _manifestBytes(bytes, tag).length;
+  assets[2]['size'] = _manifestBytes(
+    bytes,
+    tag,
+    platform: platform,
+    abi: abi,
+    channel: channel,
+    minimumAppVersion: minimumAppVersion,
+    dependencies: dependencies,
+  ).length;
   assets[3]['size'] = _fakeManifestSignature().length;
   release['body'] = 'Verified RHM mobile update.';
   return release;
@@ -717,7 +730,15 @@ void main() {
         final bytes = _apkBytes();
         final checksumText = '${_checksum(bytes)}  app-release.apk\n';
         final update = RhmUpdateService.parseRelease(
-          _releaseForApk(bytes, checksumText),
+          _releaseForApk(
+            bytes,
+            checksumText,
+            platform: platform,
+            abi: abi,
+            channel: channel,
+            minimumAppVersion: minimumAppVersion,
+            dependencies: dependencies,
+          ),
           currentVersion: '0.1.5',
         )!;
         final client = MockClient((request) async {
@@ -763,6 +784,7 @@ void main() {
       await expectManifestRejected(abi: 'arm64-v8b');
       await expectManifestRejected(channel: 'beta');
       await expectManifestRejected(minimumAppVersion: '0.1.6');
+      await expectManifestRejected(minimumAppVersion: '01.0.4');
       await expectManifestRejected(dependencies: ['unknown-runtime-package']);
     });
 
