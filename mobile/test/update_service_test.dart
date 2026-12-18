@@ -584,7 +584,7 @@ void main() {
 
     test('rejects a signed manifest when its digest differs from the downloaded APK', () async {
       final bytes = _apkBytes();
-      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
       final release = _releaseForApk(bytes, checksumText);
       final update = RhmUpdateService.parseRelease(
         release,
@@ -601,6 +601,49 @@ void main() {
             update.tagName,
             digestOverride: List<String>.filled(64, '0').join(),
           );
+        }
+        if (request.url == update.signatureDownloadUri) {
+          return _signatureResponse(request);
+        }
+        if (request.url == update.apkDownloadUri) {
+          return http.Response.bytes(bytes, 200, request: request);
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      expect(
+        await File('${directory.path}/rhm-update-0.1.6.apk').exists(),
+        isFalse,
+      );
+      updater.close();
+    });
+
+    test('rejects a manifest whose detached signature is invalid', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, (call) async {
+        expect(call.method, 'verifyReleaseManifest');
+        return false;
+      });
+      final client = MockClient((request) async {
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(checksumText, 200, request: request);
+        }
+        if (request.url == update.manifestDownloadUri) {
+          return _manifestResponse(request, bytes, update.tagName);
         }
         if (request.url == update.signatureDownloadUri) {
           return _signatureResponse(request);
