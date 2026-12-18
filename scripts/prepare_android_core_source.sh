@@ -16,6 +16,7 @@ required_files=(
   "rhm/core/audit.py"
   "rhm/core/projects.py"
   "rhm/core/tasks.py"
+  "rhm/core/service.py"
   "rhm/core/memory.py"
   "rhm/core/chat.py"
   "rhm/core/context.py"
