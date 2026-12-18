@@ -186,6 +186,30 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         current = self.client.get(f"/agent-runs/{run_id}", headers=self.headers)
         self.assertEqual(current.json()["status"], "planned")
 
+    def test_cancellation_during_provider_request_discards_late_result(self):
+        _project_id, _agent_id, run_id = self._create_run(suffix="cancel-provider")
+        control = self.app.state.agent_control_plane
+
+        def cancel_during_generation(*args, **kwargs):
+            cancelled = control.cancel_run(run_id, confirmed=True)
+            self.assertEqual(cancelled["status"], "cancelled")
+            return SimpleNamespace(content="This late provider result must be discarded.")
+
+        with patch(
+            "rhm_android_agent_executor.ChatService._generate",
+            side_effect=cancel_during_generation,
+        ) as generate:
+            response = self.client.post(
+                f"/agent-runs/{run_id}/execute",
+                headers=self.headers,
+                json={"confirm": True},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "cancelled")
+        self.assertIsNone(response.json()["result"])
+        generate.assert_called_once()
+
     def test_confirmation_is_required_and_does_not_change_planned_run(self):
         _project_id, _agent_id, run_id = self._create_run()
         response = self.client.post(
@@ -275,6 +299,43 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
                 tool_name="project.context",
                 arguments=arguments,
             )
+
+    def test_action_envelope_rejects_tampering_and_expiration(self):
+        import dataclasses
+        import time
+
+        _project_id, _agent_id, run_id = self._create_run(suffix="envelope-expiry")
+        context = self.app.state.agent_control_plane.start_run_for_execution(
+            run_id,
+            confirmed=True,
+        )
+        executor = AndroidReadOnlyAgentExecutor(
+            self.app.state.core_store,
+            self.app.state.agent_control_plane,
+        )
+        arguments = {"name": context["project_name"]}
+        envelope = executor._issue_envelope(context, arguments)
+
+        tampered = dataclasses.replace(envelope, envelope_hmac="0" * 64)
+        with self.assertRaises(AgentExecutionDenied):
+            executor._consume_envelope(
+                tampered,
+                context=context,
+                tool_name="project.context",
+                arguments=arguments,
+            )
+
+        with patch(
+            "rhm_android_agent_executor.time.time",
+            return_value=envelope.expires_at + 1,
+        ):
+            with self.assertRaises(AgentExecutionDenied):
+                executor._consume_envelope(
+                    envelope,
+                    context=context,
+                    tool_name="project.context",
+                    arguments=arguments,
+                )
 
 
 if __name__ == "__main__":
