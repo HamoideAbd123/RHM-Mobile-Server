@@ -83,6 +83,56 @@ class RhmModelCatalogEntry {
   }
 }
 
+class RhmProviderAdapterInfo {
+  const RhmProviderAdapterInfo({
+    required this.adapterId,
+    required this.protocol,
+    required this.inputModalities,
+    required this.outputModalities,
+    required this.features,
+    required this.capabilityScope,
+  });
+
+  final String adapterId;
+  final String protocol;
+  final List<String> inputModalities;
+  final List<String> outputModalities;
+  final Map<String, String> features;
+  final String capabilityScope;
+
+  factory RhmProviderAdapterInfo.fromJson(Object? value) {
+    if (value is! Map ||
+        value['adapter_id'] is! String ||
+        value['protocol'] is! String ||
+        value['input_modalities'] is! List ||
+        value['output_modalities'] is! List ||
+        value['features'] is! Map ||
+        value['capability_scope'] is! String) {
+      throw const RhmApiException('Invalid provider adapter descriptor.');
+    }
+
+    final input = value['input_modalities'] as List;
+    final output = value['output_modalities'] as List;
+    final rawFeatures = value['features'] as Map;
+    if (input.any((item) => item is! String) ||
+        output.any((item) => item is! String) ||
+        rawFeatures.entries.any(
+          (entry) => entry.key is! String || entry.value is! String,
+        )) {
+      throw const RhmApiException('Invalid provider adapter capability values.');
+    }
+
+    return RhmProviderAdapterInfo(
+      adapterId: value['adapter_id'] as String,
+      protocol: value['protocol'] as String,
+      inputModalities: input.cast<String>().toList(growable: false),
+      outputModalities: output.cast<String>().toList(growable: false),
+      features: Map<String, String>.from(rawFeatures),
+      capabilityScope: value['capability_scope'] as String,
+    );
+  }
+}
+
 class RhmProviderInfo {
   const RhmProviderInfo(
     this.provider,
@@ -91,8 +141,7 @@ class RhmProviderInfo {
     this.models, {
     this.displayName,
     this.error,
-    this.adapterProtocol,
-    this.adapterFeatures = const {},
+    this.adapter,
     this.modelCatalog = const [],
   });
 
@@ -102,14 +151,27 @@ class RhmProviderInfo {
   final List<String> models;
   final String? displayName;
   final String? error;
-  final String? adapterProtocol;
-  final Map<String, String> adapterFeatures;
+  final RhmProviderAdapterInfo? adapter;
   final List<RhmModelCatalogEntry> modelCatalog;
+
+  // Compatibility getters keep call sites concise while the adapter remains
+  // a distinct typed contract from model-specific catalog metadata.
+  String? get adapterProtocol => adapter?.protocol;
+  Map<String, String> get adapterFeatures => adapter?.features ?? const {};
 
   factory RhmProviderInfo.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) {
       throw const RhmApiException('Invalid provider information.');
     }
+    final rawAdapter = value['adapter'];
+    if (rawAdapter != null && rawAdapter is! Map) {
+      throw const RhmApiException('Invalid provider adapter descriptor.');
+    }
+    final rawCatalog = value['model_catalog'];
+    if (rawCatalog != null && rawCatalog is! List) {
+      throw const RhmApiException('Invalid provider model catalog.');
+    }
+
     return RhmProviderInfo(
       value['provider'] as String? ?? '',
       value['status'] as String? ?? 'unknown',
@@ -119,17 +181,11 @@ class RhmProviderInfo {
           .toList(),
       displayName: value['display_name'] as String?,
       error: value['error'] as String?,
-      adapterProtocol: value['adapter'] is Map<String, dynamic>
-          ? (value['adapter'] as Map<String, dynamic>)['protocol'] as String?
-          : null,
-      adapterFeatures: value['adapter'] is Map<String, dynamic> &&
-              (value['adapter'] as Map<String, dynamic>)['features'] is Map
-          ? Map<String, String>.from(
-              (value['adapter'] as Map<String, dynamic>)['features'] as Map,
-            )
-          : const {},
-      modelCatalog: value['model_catalog'] is List
-          ? (value['model_catalog'] as List)
+      adapter: rawAdapter == null
+          ? null
+          : RhmProviderAdapterInfo.fromJson(rawAdapter),
+      modelCatalog: rawCatalog is List
+          ? rawCatalog
               .map(RhmModelCatalogEntry.fromJson)
               .toList(growable: false)
           : const [],
