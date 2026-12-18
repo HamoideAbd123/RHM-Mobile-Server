@@ -1,4 +1,5 @@
 import json
+import threading
 from dataclasses import dataclass
 from collections.abc import Iterator
 from typing import Protocol
@@ -27,6 +28,56 @@ class LLMResponse:
     routing_reason: str | None = None
 
 
+class StreamCancelled(RuntimeError):
+    """Raised when the local client explicitly cancels a provider stream."""
+
+
+class StreamCancellation:
+    """Thread-safe cancellation signal that closes the active provider response."""
+
+    def __init__(self) -> None:
+        self._cancelled = threading.Event()
+        self._lock = threading.Lock()
+        self._response = None
+
+    @property
+    def is_cancelled(self) -> bool:
+        return self._cancelled.is_set()
+
+    def raise_if_cancelled(self) -> None:
+        if self.is_cancelled:
+            raise StreamCancelled("Streaming response was cancelled by the client")
+
+    def attach_response(self, response) -> None:
+        with self._lock:
+            if self._cancelled.is_set():
+                close_now = True
+            else:
+                self._response = response
+                close_now = False
+        if close_now:
+            try:
+                response.close()
+            except Exception:
+                pass
+            self.raise_if_cancelled()
+
+    def detach_response(self, response) -> None:
+        with self._lock:
+            if self._response is response:
+                self._response = None
+
+    def cancel(self) -> None:
+        self._cancelled.set()
+        with self._lock:
+            response = self._response
+        if response is not None:
+            try:
+                response.close()
+            except Exception:
+                pass
+
+
 class ProviderError(RuntimeError):
     """Normalized provider failure with a safe category for routing and audit logs."""
 
@@ -43,7 +94,13 @@ class ProviderError(RuntimeError):
 class LLMProvider(Protocol):
     provider: str
 
-    def stream_chat(self, messages: list[ChatMessage], model: str) -> Iterator[str]:
+    def stream_chat(
+        self,
+        messages: list[ChatMessage],
+        model: str,
+        *,
+        cancellation: StreamCancellation | None = None,
+    ) -> Iterator[str]:
         ...
 
     def chat(self, messages: list[ChatMessage], model: str) -> LLMResponse:
@@ -77,7 +134,15 @@ class OpenAICompatibleProvider:
         elif host_header is not None or sni_hostname is not None:
             raise ValueError("Pinned provider transport requires both Host and SNI names")
 
-    def stream_chat(self, messages: list[ChatMessage], model: str) -> Iterator[str]:
+    def stream_chat(
+        self,
+        messages: list[ChatMessage],
+        model: str,
+        *,
+        cancellation: StreamCancellation | None = None,
+    ) -> Iterator[str]:
+        if cancellation is not None:
+            cancellation.raise_if_cancelled()
         payload = {
             "model": model,
             "messages": [
@@ -101,29 +166,43 @@ class OpenAICompatibleProvider:
                     json=payload,
                     extensions=self._request_extensions,
                 ) as response:
-                    response.raise_for_status()
-                    for line in response.iter_lines():
-                        if not line or not line.startswith("data:"):
-                            continue
-                        data = line[5:].strip()
-                        if data == "[DONE]":
-                            break
-                        chunk = json.loads(data)
-                        choices = chunk.get("choices")
-                        if not isinstance(choices, list) or not choices:
-                            continue
-                        delta = choices[0].get("delta", {})
-                        if not isinstance(delta, dict):
-                            raise ValueError("Provider stream delta must be an object")
-                        content = delta.get("content", "")
-                        if not isinstance(content, str):
-                            raise ValueError("Provider stream content must be a string")
-                        if content:
-                            received_content = True
-                            yield content
+                    if cancellation is not None:
+                        cancellation.attach_response(response)
+                    try:
+                        response.raise_for_status()
+                        for line in response.iter_lines():
+                            if cancellation is not None:
+                                cancellation.raise_if_cancelled()
+                            if not line or not line.startswith("data:"):
+                                continue
+                            data = line[5:].strip()
+                            if data == "[DONE]":
+                                break
+                            chunk = json.loads(data)
+                            choices = chunk.get("choices")
+                            if not isinstance(choices, list) or not choices:
+                                continue
+                            delta = choices[0].get("delta", {})
+                            if not isinstance(delta, dict):
+                                raise ValueError("Provider stream delta must be an object")
+                            content = delta.get("content", "")
+                            if not isinstance(content, str):
+                                raise ValueError("Provider stream content must be a string")
+                            if content:
+                                received_content = True
+                                yield content
+                    finally:
+                        if cancellation is not None:
+                            cancellation.detach_response(response)
+            if cancellation is not None:
+                cancellation.raise_if_cancelled()
             if not received_content:
                 raise ValueError("Provider stream returned no content")
+        except StreamCancelled:
+            raise
         except httpx.TimeoutException:
+            if cancellation is not None and cancellation.is_cancelled:
+                raise StreamCancelled("Streaming response was cancelled by the client") from None
             raise ProviderError(self.provider, "timeout") from None
         except httpx.HTTPStatusError:
             status = response.status_code if response is not None else None
@@ -138,13 +217,18 @@ class OpenAICompatibleProvider:
             else:
                 category = "request_error"
             raise ProviderError(self.provider, category, status) from None
-        except httpx.TimeoutException:
-            raise ProviderError(self.provider, "timeout") from None
         except httpx.RequestError:
+            if cancellation is not None and cancellation.is_cancelled:
+                raise StreamCancelled("Streaming response was cancelled by the client") from None
             raise ProviderError(self.provider, "network_error") from None
         except (IndexError, KeyError, TypeError, ValueError):
+            if cancellation is not None and cancellation.is_cancelled:
+                raise StreamCancelled("Streaming response was cancelled by the client") from None
             raise ProviderError(self.provider, "invalid_response") from None
-
+        except Exception:
+            if cancellation is not None and cancellation.is_cancelled:
+                raise StreamCancelled("Streaming response was cancelled by the client") from None
+            raise
     def chat(self, messages: list[ChatMessage], model: str) -> LLMResponse:
         payload = {
             "model": model,
@@ -223,7 +307,15 @@ class OllamaProvider:
         self.num_predict = num_predict
         self.keep_alive = keep_alive
 
-    def stream_chat(self, messages: list[ChatMessage], model: str) -> Iterator[str]:
+    def stream_chat(
+        self,
+        messages: list[ChatMessage],
+        model: str,
+        *,
+        cancellation: StreamCancellation | None = None,
+    ) -> Iterator[str]:
+        if cancellation is not None:
+            cancellation.raise_if_cancelled()
         timeout = httpx.Timeout(
             connect=self.connect_timeout_seconds,
             read=self.timeout_seconds,
@@ -252,29 +344,43 @@ class OllamaProvider:
                 timeout=timeout,
                 follow_redirects=False,
             ) as response:
-                response.raise_for_status()
-                for line in response.iter_lines():
-                    if not line:
-                        continue
-                    chunk = json.loads(line)
-                    if not isinstance(chunk, dict):
-                        raise ValueError("Ollama stream chunk must be an object")
-                    if isinstance(chunk.get("error"), str):
-                        raise ValueError("Ollama returned a stream error")
-                    message = chunk.get("message", {})
-                    if not isinstance(message, dict):
-                        raise ValueError("Ollama stream message must be an object")
-                    token = message.get("content", "")
-                    if not isinstance(token, str):
-                        raise ValueError("Ollama stream content must be a string")
-                    if token:
-                        received_content = True
-                        yield token
-                    if chunk.get("done") is True:
-                        break
+                if cancellation is not None:
+                    cancellation.attach_response(response)
+                try:
+                    response.raise_for_status()
+                    for line in response.iter_lines():
+                        if cancellation is not None:
+                            cancellation.raise_if_cancelled()
+                        if not line:
+                            continue
+                        chunk = json.loads(line)
+                        if not isinstance(chunk, dict):
+                            raise ValueError("Ollama stream chunk must be an object")
+                        if isinstance(chunk.get("error"), str):
+                            raise ValueError("Ollama returned a stream error")
+                        message = chunk.get("message", {})
+                        if not isinstance(message, dict):
+                            raise ValueError("Ollama stream message must be an object")
+                        token = message.get("content", "")
+                        if not isinstance(token, str):
+                            raise ValueError("Ollama stream content must be a string")
+                        if token:
+                            received_content = True
+                            yield token
+                        if chunk.get("done") is True:
+                            break
+                finally:
+                    if cancellation is not None:
+                        cancellation.detach_response(response)
+            if cancellation is not None:
+                cancellation.raise_if_cancelled()
             if not received_content:
                 raise ValueError("Ollama response content must be non-empty")
+        except StreamCancelled:
+            raise
         except httpx.TimeoutException:
+            if cancellation is not None and cancellation.is_cancelled:
+                raise StreamCancelled("Streaming response was cancelled by the client") from None
             raise ProviderError(self.provider, "timeout") from None
         except httpx.HTTPStatusError:
             status = response.status_code if response is not None else None
@@ -286,10 +392,17 @@ class OllamaProvider:
                 category = "request_error"
             raise ProviderError(self.provider, category, status) from None
         except httpx.RequestError:
+            if cancellation is not None and cancellation.is_cancelled:
+                raise StreamCancelled("Streaming response was cancelled by the client") from None
             raise ProviderError(self.provider, "network_error") from None
         except (IndexError, KeyError, TypeError, ValueError):
+            if cancellation is not None and cancellation.is_cancelled:
+                raise StreamCancelled("Streaming response was cancelled by the client") from None
             raise ProviderError(self.provider, "invalid_response") from None
-
+        except Exception:
+            if cancellation is not None and cancellation.is_cancelled:
+                raise StreamCancelled("Streaming response was cancelled by the client") from None
+            raise
     def chat(self, messages: list[ChatMessage], model: str) -> LLMResponse:
         timeout = httpx.Timeout(
             connect=self.connect_timeout_seconds,
