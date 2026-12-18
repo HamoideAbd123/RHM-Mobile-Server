@@ -1,0 +1,215 @@
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from rhm_android_agent_executor import (
+    AgentExecutionDenied,
+    AndroidReadOnlyAgentExecutor,
+)
+from rhm_android_server import create_app
+
+
+TOKEN = "rhm-agent-execution-test-" + ("x" * 48)
+
+
+class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        db_path = str(Path(self.temp_dir.name) / "agent-execution.sqlite")
+        migrations = str(
+            Path(__file__).resolve().parents[1]
+            / "python"
+            / "rhm_android_migrations"
+        )
+        self.app = create_app(db_path, TOKEN, migrations)
+        self.client = TestClient(
+            self.app,
+            base_url="http://127.0.0.1",
+            client=("127.0.0.1", 43123),
+        )
+        self.headers = {"Authorization": f"Bearer {TOKEN}"}
+
+    def tearDown(self):
+        self.client.close()
+        self.app.state.core_store.close()
+        self.temp_dir.cleanup()
+
+    def _create_run(self, *, suffix: str = "one") -> tuple[str, str, str]:
+        project = self.client.post(
+            "/projects",
+            headers=self.headers,
+            json={
+                "name": f"Agent execution project {suffix}",
+                "description": "A test-only project context.",
+            },
+        )
+        self.assertEqual(project.status_code, 200, project.text)
+        project_id = project.json()["id"]
+
+        profile = self.client.post(
+            "/agents",
+            headers=self.headers,
+            json={
+                "name": f"Read-only analyst {suffix}",
+                "role": "project_analyst",
+                "instructions": "Summarize the authorized project context.",
+                "description": "Can only read one explicitly granted project.",
+                "capabilities": ["project.read"],
+                "allowed_tools": ["project.context"],
+                "provider": None,
+                "model": None,
+                "max_steps": 3,
+                "timeout_seconds": 120,
+                "max_delegation_depth": 0,
+            },
+        )
+        self.assertEqual(profile.status_code, 200, profile.text)
+        agent_id = profile.json()["agent_id"]
+
+        grant = self.client.post(
+            f"/agents/{agent_id}/projects/{project_id}/grant",
+            headers=self.headers,
+            json={
+                "confirm": True,
+                "capabilities": ["project.read"],
+                "allowed_tools": ["project.context"],
+            },
+        )
+        self.assertEqual(grant.status_code, 200, grant.text)
+
+        planned = self.client.post(
+            "/agent-runs",
+            headers=self.headers,
+            json={
+                "agent_id": agent_id,
+                "project_id": project_id,
+                "title": f"Summarize {suffix}",
+                "prompt": "Summarize the current project context and open work.",
+            },
+        )
+        self.assertEqual(planned.status_code, 200, planned.text)
+        return project_id, agent_id, planned.json()["run_id"]
+
+    def test_confirmed_run_calls_only_project_context_and_persists_result(self):
+        _project_id, _agent_id, run_id = self._create_run()
+        with patch(
+            "rhm_android_agent_executor.ChatService._generate",
+            return_value=SimpleNamespace(
+                content="The project has one current objective and no external changes were made."
+            ),
+        ) as generate:
+            response = self.client.post(
+                f"/agent-runs/{run_id}/execute",
+                headers=self.headers,
+                json={"confirm": True},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["execution_mode"], "read_only_project_context_v1")
+        self.assertFalse(result["can_execute"])
+        self.assertIn("no external changes", result["result"])
+        generate.assert_called_once()
+        prompt = generate.call_args.args[1] if len(generate.call_args.args) > 1 else ""
+        self.assertIn("project.context", prompt)
+        self.assertIn("No more tools are available", prompt)
+        self.assertEqual(generate.call_args.kwargs["allow_cloud_fallback"], False)
+
+    def test_confirmation_is_required_and_does_not_change_planned_run(self):
+        _project_id, _agent_id, run_id = self._create_run()
+        response = self.client.post(
+            f"/agent-runs/{run_id}/execute",
+            headers=self.headers,
+            json={"confirm": False},
+        )
+        self.assertEqual(response.status_code, 409)
+        current = self.client.get(
+            f"/agent-runs/{run_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(current.status_code, 200)
+        self.assertEqual(current.json()["status"], "planned")
+
+    def test_running_cancellation_is_not_overwritten_by_late_completion(self):
+        _project_id, _agent_id, run_id = self._create_run()
+        control = self.app.state.agent_control_plane
+        control.start_run_for_execution(run_id, confirmed=True)
+
+        cancelled = self.client.post(
+            f"/agent-runs/{run_id}/cancel",
+            headers=self.headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(cancelled.status_code, 200)
+        self.assertEqual(cancelled.json()["status"], "cancelled")
+
+        late_finish = control.finish_run(
+            run_id,
+            result_text="This late result must not overwrite cancellation.",
+        )
+        self.assertEqual(late_finish["status"], "cancelled")
+        self.assertIsNone(late_finish["result"])
+
+    def test_interrupted_running_runs_are_failed_not_replayed(self):
+        _project_id, _agent_id, run_id = self._create_run()
+        control = self.app.state.agent_control_plane
+        control.start_run_for_execution(run_id, confirmed=True)
+
+        recovered = control.recover_interrupted_runs()
+        current = control.get_run(run_id)
+        self.assertEqual(recovered, 1)
+        self.assertEqual(current["status"], "failed")
+        self.assertEqual(current["error_code"], "agent_execution_interrupted")
+
+    def test_only_one_run_can_be_active_for_the_android_owner(self):
+        _project_a, _agent_a, first = self._create_run(suffix="first")
+        _project_b, _agent_b, second = self._create_run(suffix="second")
+        control = self.app.state.agent_control_plane
+        control.start_run_for_execution(first, confirmed=True)
+        with self.assertRaises(RuntimeError):
+            control.start_run_for_execution(second, confirmed=True)
+
+    def test_action_envelope_rejects_changed_arguments_and_replay(self):
+        project_id, agent_id, run_id = self._create_run()
+        context = self.app.state.agent_control_plane.start_run_for_execution(
+            run_id,
+            confirmed=True,
+        )
+        executor = AndroidReadOnlyAgentExecutor(
+            self.app.state.core_store,
+            self.app.state.agent_control_plane,
+        )
+        arguments = {"name": context["project_name"]}
+        envelope = executor._issue_envelope(context, arguments)
+        digest = executor._consume_envelope(
+            envelope,
+            context=context,
+            tool_name="project.context",
+            arguments=arguments,
+        )
+        self.assertEqual(len(digest), 64)
+
+        with self.assertRaises(AgentExecutionDenied):
+            executor._consume_envelope(
+                envelope,
+                context=context,
+                tool_name="project.context",
+                arguments={"name": "Another project"},
+            )
+
+        with self.assertRaises(AgentExecutionDenied):
+            executor._consume_envelope(
+                envelope,
+                context=context,
+                tool_name="project.context",
+                arguments=arguments,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
