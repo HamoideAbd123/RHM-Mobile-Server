@@ -12,6 +12,7 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     companion object {
         private val embeddedPythonExecutor = Executors.newSingleThreadExecutor()
+        private val updateVerificationExecutor = Executors.newSingleThreadExecutor()
         private val mainHandler = Handler(Looper.getMainLooper())
     }
 
@@ -175,12 +176,15 @@ class MainActivity : FlutterActivity() {
                             null
                         )
                     } else {
-                        val matches = try {
-                            hasCompatibleInstalledSigner(apkPath)
-                        } catch (_: Exception) {
-                            false
+                        val appContext = applicationContext
+                        updateVerificationExecutor.execute {
+                            val matches = try {
+                                hasCompatibleInstalledSigner(appContext, apkPath)
+                            } catch (_: Exception) {
+                                false
+                            }
+                            mainHandler.post { result.success(matches) }
                         }
-                        result.success(matches)
                     }
                 }
                 "probe", "startServer", "stopServer", "getServerStatus" -> {
@@ -229,11 +233,14 @@ class MainActivity : FlutterActivity() {
      * history includes the currently installed signer. Multi-signer apps
      * require an exact current signer-set match.
      */
-    private fun hasCompatibleInstalledSigner(apkPath: String): Boolean {
+    private fun hasCompatibleInstalledSigner(
+        appContext: android.content.Context,
+        apkPath: String
+    ): Boolean {
         val apkFile = java.io.File(apkPath)
         if (!apkFile.isFile || !apkFile.canRead()) return false
 
-        val manager = applicationContext.packageManager
+        val manager = appContext.packageManager
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
         } else {
