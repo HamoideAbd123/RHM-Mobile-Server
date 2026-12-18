@@ -137,6 +137,30 @@ Map<String, dynamic> _releaseForApk(
   return release;
 }
 
+class _RedirectedResponseClient extends http.BaseClient {
+  _RedirectedResponseClient({
+    required this.finalUri,
+    required this.body,
+  });
+
+  final Uri finalUri;
+  final List<int> body;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    return http.StreamedResponse(
+      Stream<List<int>>.value(body),
+      200,
+      request: http.Request(request.method, finalUri),
+      headers: {'content-length': body.length.toString()},
+      contentLength: body.length,
+    );
+  }
+
+  @override
+  void close() {}
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const signerChannel = MethodChannel('com.rhm.rhm_mobile/embedded_python');
@@ -454,6 +478,33 @@ void main() {
 
     tearDown(() async {
       if (await directory.exists()) await directory.delete(recursive: true);
+    });
+
+    test('rejects a GitHub asset redirect using a nonstandard HTTPS port', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final release = _releaseForApk(bytes, checksumText);
+      final update = RhmUpdateService.parseRelease(
+        release,
+        currentVersion: '0.1.5',
+      )!;
+      final client = _RedirectedResponseClient(
+        finalUri: Uri.parse(
+          'https://release-assets.githubusercontent.com:8443/assets/app-release.apk.sha256',
+        ),
+        body: utf8.encode(checksumText),
+      );
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      expect(await directory.list().isEmpty, isTrue);
+      updater.close();
     });
 
     test('streams APK to disk, reports progress and verifies SHA-256', () async {
