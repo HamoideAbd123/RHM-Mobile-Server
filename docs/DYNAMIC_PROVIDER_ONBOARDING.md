@@ -81,3 +81,15 @@ The current branch implements the first Android delivery slice:
 - The DNS check reduces private-network SSRF exposure but does not pin resolved addresses into the HTTP transport. A DNS-rebinding time-of-check/time-of-use window remains and must be eliminated or formally accepted before production rollout. Redirects are disabled on catalog and chat requests.
 - Dynamic model catalogs are cached for 30 seconds using provider ID, endpoint and a one-way credential fingerprint; the credential itself is not placed in the cache key.
 - CI and physical-device verification must pass before treating this as a release-ready feature. CI does not validate any user's live API key.
+
+## Provider model registry contract — 2026-12-18
+
+The Android `GET /providers` response now adds an adapter descriptor and a model-catalog record for each discovered model ID.
+
+- Provider-level adapter features describe only what the current Android OpenAI-compatible Chat Completions adapter implements: text chat and SSE streaming are implemented; tool dispatch, structured output, vision inputs, embeddings and audio are not exposed by this adapter.
+- A model-list endpoint generally returns IDs, not reliable per-model capability metadata. The registry therefore marks discovered models as `identifier_only`, leaves model-specific capabilities and context limits unknown, and does not infer support from model names.
+- The existing `models: string[]` response is preserved for older clients. The new `adapter` and `model_catalog` fields are additive.
+- The registry contains no API keys, authorization headers, endpoint credentials or secret-derived cache values.
+- Flutter parses the additive metadata while remaining compatible with runtimes that return only the legacy fields.
+
+This is the first Provider Gateway P0 slice, not completion of all provider integrations. Separate Gemini, OpenAI and DeepSeek capability verification and live phone acceptance remain required.
