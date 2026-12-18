@@ -104,7 +104,10 @@ void main() {
 
     expect(find.byTooltip('إيقاف التوليد'), findsOneWidget);
     final stopButton = tester.widget<IconButton>(
-      find.byTooltip('إيقاف التوليد'),
+      find.ancestor(
+        of: find.byTooltip('إيقاف التوليد'),
+        matching: find.byType(IconButton),
+      ),
     );
     expect(stopButton.onPressed, isNotNull);
     expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
