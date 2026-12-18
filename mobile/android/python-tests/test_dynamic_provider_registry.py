@@ -55,6 +55,32 @@ class DynamicProviderRegistryTests(unittest.TestCase):
     def tearDown(self):
         configure_dynamic_providers([])
  
+    def test_android_provider_priority_matches_accepted_product_order(self):
+        custom = ProviderStatus(
+            "custom_acme",
+            "cloud",
+            "available",
+            True,
+            ["acme-chat-latest"],
+        )
+        self.assertEqual(
+            ModelRouter._priority({"custom_acme": custom}),
+            ["gemini", "openai", "deepseek", "custom_acme"],
+        )
+
+        statuses = [
+            ProviderStatus("deepseek", "cloud", "available", True, ["deepseek-chat"]),
+            ProviderStatus("openai", "cloud", "available", True, ["gpt-chat"]),
+            ProviderStatus("gemini", "cloud", "available", True, ["gemini-chat-current"]),
+        ]
+        routes = ModelRouter().fallback_routes(
+            ModelRequest(task_type="chat", prompt="hello"),
+            statuses=statuses,
+        )
+        self.assertEqual(len(routes), 1)
+        self.assertEqual(routes[0].provider, "gemini")
+        self.assertEqual(routes[0].model, "gemini-chat-current")
+
     def test_provider_model_registry_does_not_infer_model_capabilities(self):
         status = ProviderStatus(
             "gemini",
