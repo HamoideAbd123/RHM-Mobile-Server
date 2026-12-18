@@ -270,6 +270,76 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
 
         execute_tool.assert_not_called()
 
+    def test_project_grant_revocation_serializes_after_tool_dispatch_lock(self):
+        import threading
+        import uuid
+        from sqlalchemy import text
+
+        project_id, agent_id, run_id = self._create_run(suffix="grant-lock")
+        control = self.app.state.agent_control_plane
+        context = control.start_run_for_execution(run_id, confirmed=True)
+        arguments = {"name": context["project_name"]}
+        started = threading.Event()
+        finished = threading.Event()
+        failures = []
+
+        def revoke_grant():
+            started.set()
+            try:
+                with self.app.state.core_store.session() as revoke_db:
+                    revoke_db.execute(
+                        text(
+                            "DELETE FROM agent_project_grants WHERE owner_id=:owner "
+                            "AND project_id=:project AND agent_id=:agent"
+                        ),
+                        {
+                            "owner": "android-local-owner-v1",
+                            "project": uuid.UUID(project_id).hex,
+                            "agent": agent_id,
+                        },
+                    )
+                    revoke_db.commit()
+            except Exception as exc:
+                failures.append(exc)
+            finally:
+                finished.set()
+
+        with self.app.state.core_store.session() as dispatch_db:
+            authorized = control.revalidate_running_tool_in_session(
+                dispatch_db,
+                run_id,
+                tool_name="project.context",
+                arguments=arguments,
+            )
+            self.assertEqual(authorized["project_name"], context["project_name"])
+            worker = threading.Thread(target=revoke_grant)
+            worker.start()
+            self.assertTrue(started.wait(timeout=1))
+            self.assertFalse(
+                finished.wait(timeout=0.15),
+                "grant revocation must wait while the authorized read transaction holds the SQLite writer lock",
+            )
+            # Committing the bounded Tool Gateway transaction releases the
+            # writer lock; revocation may then complete as the next operation.
+            dispatch_db.commit()
+
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive(), "grant revocation did not resume after dispatch commit")
+        self.assertFalse(failures, failures)
+        with self.app.state.core_store.session() as verify_db:
+            count = verify_db.execute(
+                text(
+                    "SELECT COUNT(*) FROM agent_project_grants WHERE owner_id=:owner "
+                    "AND project_id=:project AND agent_id=:agent"
+                ),
+                {
+                    "owner": "android-local-owner-v1",
+                    "project": uuid.UUID(project_id).hex,
+                    "agent": agent_id,
+                },
+            ).scalar_one()
+        self.assertEqual(count, 0)
+
     def test_android_agent_runtime_rejects_local_ollama_profiles(self):
         from sqlalchemy import text
 

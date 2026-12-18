@@ -971,7 +971,27 @@ class AndroidAgentControlPlane:
         arguments: dict[str, Any],
         owner_id: str = ANDROID_LOCAL_OWNER_ID,
     ) -> dict:
-        """Revalidate authorization in the same DB session used for dispatch."""
+        """Lock the SQLite writer slot, then revalidate in the dispatch transaction.
+
+        The no-op UPDATE obtains SQLite's reserved write lock before reading the
+        grant/profile. In WAL mode, a plain SELECT would only hold a snapshot and
+        would still permit another connection to revoke the grant before tool
+        dispatch. Holding this transaction through the read makes revocation
+        serialize before or after the authorized operation.
+        """
+        locked = db.execute(
+            text(
+                "UPDATE agent_runs SET updated_at=updated_at "
+                "WHERE owner_id=:owner AND run_id=:run AND status=:running"
+            ),
+            {
+                "owner": owner_id,
+                "run": run_id,
+                "running": AgentRunStatus.RUNNING.value,
+            },
+        )
+        if locked.rowcount != 1:
+            raise RuntimeError("Agent run is no longer active")
         row = db.execute(
             text("SELECT * FROM agent_runs WHERE owner_id=:owner AND run_id=:run"),
             {"owner": owner_id, "run": run_id},
