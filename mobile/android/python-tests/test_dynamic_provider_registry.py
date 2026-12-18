@@ -100,6 +100,20 @@ class DynamicProviderRegistryTests(unittest.TestCase):
 
         with patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", False):
             disabled = ModelRouter().fallback_routes(request, statuses=statuses)
+        with patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", True):
+            request_opt_out = ModelRouter().fallback_routes(
+                ModelRequest(
+                    task_type="chat",
+                    prompt="hello",
+                    preferred_provider="gemini",
+                    allow_cloud_fallback=False,
+                ),
+                statuses=statuses,
+            )
+        self.assertEqual(
+            [(route.provider, route.model) for route in request_opt_out],
+            [("gemini", "gemini-primary")],
+        )
         self.assertEqual(
             [(route.provider, route.model) for route in disabled],
             [("gemini", "gemini-primary")],
