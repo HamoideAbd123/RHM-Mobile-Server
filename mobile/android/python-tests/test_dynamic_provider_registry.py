@@ -55,6 +55,65 @@ class DynamicProviderRegistryTests(unittest.TestCase):
     def tearDown(self):
         configure_dynamic_providers([])
  
+    def test_provider_model_registry_does_not_infer_model_capabilities(self):
+        status = ProviderStatus(
+            "gemini",
+            "cloud",
+            "available",
+            True,
+            ["candidate-chat-model"],
+        )
+
+        payload = status.as_dict()
+
+        self.assertEqual(
+            payload["adapter"]["adapter_id"],
+            "openai_compatible_chat_completions_v1",
+        )
+        self.assertEqual(
+            payload["adapter"]["features"]["chat_completions"],
+            "implemented",
+        )
+        self.assertEqual(
+            payload["adapter"]["features"]["streaming_sse"],
+            "implemented",
+        )
+        self.assertEqual(
+            payload["adapter"]["features"]["tool_call_dispatch"],
+            "not_implemented",
+        )
+        self.assertEqual(
+            payload["adapter"]["capability_scope"],
+            "android_adapter_contract_not_vendor_model_claim",
+        )
+        self.assertEqual(
+            payload["model_catalog"],
+            [{
+                "provider_id": "gemini",
+                "model_id": "candidate-chat-model",
+                "metadata_source": "provider_models_catalog",
+                "metadata_state": "identifier_only",
+                "model_capabilities": None,
+                "context_window": None,
+                "max_output_tokens": None,
+            }],
+        )
+
+    def test_provider_model_registry_preserves_catalog_order_without_duplicates(self):
+        status = ProviderStatus(
+            "custom_acme",
+            "cloud",
+            "available",
+            True,
+            ["model-b", "model-a"],
+        )
+        payload = status.as_dict()
+        self.assertEqual(
+            [item["model_id"] for item in payload["model_catalog"]],
+            ["model-b", "model-a"],
+        )
+        self.assertEqual(payload["adapter"]["protocol"], "openai_compatible_chat_completions")
+
     def test_custom_provider_is_discovered_and_secret_is_not_returned(self):
         configured = configure_dynamic_providers([PROFILE])
         self.assertEqual(
