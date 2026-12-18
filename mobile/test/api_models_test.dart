@@ -14,6 +14,7 @@ void main() {
 
       expect(info.provider, 'gemini');
       expect(info.models, ['model-a']);
+      expect(info.adapter, isNull);
       expect(info.adapterProtocol, isNull);
       expect(info.adapterFeatures, isEmpty);
       expect(info.modelCatalog, isEmpty);
@@ -50,10 +51,15 @@ void main() {
         ],
       });
 
+      expect(info.adapter?.adapterId, 'openai_compatible_chat_completions_v1');
       expect(
         info.adapterProtocol,
         'openai_compatible_chat_completions',
       );
+      expect(info.adapter?.capabilityScope,
+          'android_adapter_contract_not_vendor_model_claim');
+      expect(info.adapter?.inputModalities, ['text']);
+      expect(info.adapter?.outputModalities, ['text']);
       expect(info.adapterFeatures['streaming_sse'], 'implemented');
       expect(info.adapterFeatures['tool_call_dispatch'], 'not_implemented');
       expect(info.modelCatalog, hasLength(1));
@@ -61,6 +67,26 @@ void main() {
       expect(info.modelCatalog.single.metadataState, 'identifier_only');
       expect(info.modelCatalog.single.modelCapabilities, isNull);
       expect(info.modelCatalog.single.contextWindow, isNull);
+    });
+
+    test('rejects malformed adapter capability descriptors', () {
+      expect(
+        () => RhmProviderInfo.fromJson({
+          'provider': 'gemini',
+          'status': 'available',
+          'configured': true,
+          'models': ['candidate-chat-model'],
+          'adapter': {
+            'adapter_id': 'chat-v1',
+            'protocol': 'openai-compatible',
+            'input_modalities': ['text'],
+            'output_modalities': ['text'],
+            'features': {'streaming_sse': true},
+            'capability_scope': 'adapter_only',
+          },
+        }),
+        throwsA(isA<RhmApiException>()),
+      );
     });
 
     test('rejects malformed model catalog entries', () {
