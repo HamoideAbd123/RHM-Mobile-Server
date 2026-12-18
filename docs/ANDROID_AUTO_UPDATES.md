@@ -1,60 +1,69 @@
 # RHM Android automatic updates
 
-## What the app already does
+## Runtime behavior
 
-The mobile client checks GitHub Releases when it starts, while it remains in the foreground every six hours, and through Android WorkManager about every twelve hours in the background. Android may defer background work because of battery and network policy, so the background interval is not an exact alarm.
+The updater discovers stable releases directly from the fixed GitHub Releases endpoint for `HamoideAbd123/RHM-Mobile-Server`. Discovery is independent of the embedded FastAPI server and does not send a local API token, device credential or AI-provider key.
 
-Release discovery is independent of the embedded FastAPI server and does not need a server URL, device token, or AI-provider API key. When a stable release is found, RHM shows an in-app update prompt or a local notification. The app downloads the APK, resumes an interrupted transfer when possible, checks its declared size and SHA-256 checksum, and then opens Android's package installer.
+The current client supports:
 
-Android still requires the user to confirm installation. A normal third-party app cannot silently replace itself on a non-rooted personal phone. On Android 8 and later, the user may also need to allow RHM to install unknown apps in Android settings.
+- A check on app launch and foreground/resume checks at the configured interval.
+- A best-effort WorkManager check about every 12 hours when network connectivity is available. Android battery and network policy may defer it; this is not an exact alarm.
+- An in-app update prompt and a dedicated local notification for a newly discovered stable version.
+- Strict release tag, release-page, asset-name, HTTPS-origin and size validation.
+- Streamed APK download to app-private temporary storage with progress, explicit cancellation and HTTP Range resume when the server supports it.
+- APK ZIP-header and SHA-256 verification before the APK is handed to Android's package installer.
+- A user-controlled automatic-check preference; disabling it prevents automatic foreground/background checks while a manual check remains available.
 
-## Production release pipeline
+## Installation boundary
 
-The workflow at `.github/workflows/mobile-release.yml` runs only for version tags such as `v0.1.14`. It:
+The updater does not install silently. It opens Android's package installer after verification, and the user confirms installation. Android enforces package and signer compatibility with an existing installation. On Android 8 and later, the user may need to allow RHM to install unknown apps in Android settings.
 
-1. Checks that the tag matches the version in `mobile/pubspec.yaml`.
+A debug APK uses `com.rhm.rhm_mobile.debug`; the production app uses `com.rhm.rhm_mobile`. They are separate Android applications, and their private app data is not automatically transferred between them.
+
+## Production release workflow
+
+The workflow at `.github/workflows/mobile-release.yml` runs for version tags such as `v0.1.14`. It:
+
+1. Checks that the tag matches the version name in `mobile/pubspec.yaml`.
 2. Builds the app and runs Flutter and Kotlin checks.
-3. Signs the production package `com.rhm.rhm_mobile` with the persistent upload key.
-4. Verifies the APK signature and package identity.
+3. Requires the persistent signing secrets and signs the production package `com.rhm.rhm_mobile`.
+4. Verifies APK package identity and signature.
 5. Publishes `app-release.apk` and `app-release.apk.sha256` as a stable GitHub Release.
 
-The updater intentionally accepts only a stable release containing those two exact asset names. Drafts and prereleases are ignored.
+The updater ignores drafts and prereleases and requires those exact asset names. A workflow existing in the repository does not mean a stable release has been published. Verify the current release page and assets before claiming an update is available.
 
-## One-time GitHub setup
+## Required protected signing secrets
 
-A repository administrator must add these **Actions secrets** under repository Settings → Secrets and variables → Actions:
+The workflow expects:
 
-- `ANDROID_KEYSTORE_BASE64`: base64 encoding of the persistent JKS/keystore file.
-- `ANDROID_KEYSTORE_PASSWORD`: keystore password.
-- `ANDROID_KEY_ALIAS`: signing key alias.
-- `ANDROID_KEY_PASSWORD`: signing key password.
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
 
-Never commit the keystore, `key.properties`, passwords, or their base64 contents. The workflow creates them only in its temporary runner workspace.
+Never commit the keystore, `key.properties`, passwords or base64-encoded key material. Do not create a new signing identity merely because an existing key is unavailable. First verify the production APK currently installed on the target phone and preserve its signing certificate lineage.
 
-The repository currently has no published stable mobile release, so the first production release needs a new long-lived signing key unless you already have a production keystore that must be preserved. Generate one on a trusted computer with Java's `keytool`:
+## Integrity and authenticity
 
-```bash
-keytool -genkeypair -v -keystore rhm-upload-key.jks -alias rhm-upload -keyalg RSA -keysize 2048 -validity 10000
-base64 -w 0 rhm-upload-key.jks
-```
+The updater obtains the APK and its SHA-256 sidecar from the same GitHub Release. SHA-256 detects corruption or mismatch but does not independently authenticate the publisher because both files share the same release trust boundary. APK signing and Android's signer-compatibility check provide the application authenticity/update control. Independently signed release-manifest metadata remains a future hardening item.
 
-Copy the base64 output directly into the `ANDROID_KEYSTORE_BASE64` Actions secret, then add the chosen store password, alias (`rhm-upload` in this example), and key password to the other three secrets. Do not paste the output into chat, issues, pull requests, or source files. On Windows PowerShell, produce the base64 value with `[Convert]::ToBase64String([IO.File]::ReadAllBytes("rhm-upload-key.jks"))`.
+## Device acceptance still required
 
-The signing key must be backed up securely outside GitHub. Losing it prevents future APKs from updating installations signed with that key.
+- Wi-Fi loss and HTTP Range resume on the target phone.
+- A bad or mismatching checksum is rejected and the incomplete APK is deleted.
+- Installer handoff and required unknown-app install permission.
+- Update-in-place from an existing production APK with the same package ID and signer.
+- Preservation of SQLite, local file blobs, secure-storage provider keys and user preferences.
+- Behavior when storage is low, the app is backgrounded, Android defers WorkManager or the process is killed.
 
-## Important migration note for current test APKs
+## Publishing a release safely
 
-CI debug builds use the separate package ID `com.rhm.rhm_mobile.debug`. The production updater publishes `com.rhm.rhm_mobile`, signed with the persistent release key. Android treats these as different applications, and a debug signing certificate cannot be replaced by a production signing certificate through an in-place update.
+1. Complete the release checklist in [RELEASE_AND_SIGNING.md](RELEASE_AND_SIGNING.md).
+2. Increment `version:` in `mobile/pubspec.yaml` (including the Android build number after `+`).
+3. Merge the reviewed source and ensure exact-commit CI passes.
+4. Confirm the protected signing workflow has the original production keystore and expected signer fingerprint.
+5. Create and push the matching `vX.Y.Z` tag only after physical-device acceptance.
+6. Verify the stable GitHub Release and both APK/checksum assets.
+7. Let the app discover the release; the user reviews release notes and confirms installation in Android's installer.
 
-Therefore, a phone currently using the CI debug APK must install the first production APK as a separate app. Its private SQLite data and secure-storage keys are not automatically transferred between those two package IDs. After the first production installation, subsequent releases can update that production app in place as long as the same signing key and package ID are preserved.
-
-## Publishing a release
-
-After the release workflow is merged and the four Actions secrets are configured:
-
-1. Update `version:` in `mobile/pubspec.yaml` (increase the Android build number after the `+` too).
-2. Commit and merge the reviewed change.
-3. Create and push the matching tag, for example `git tag v0.1.14 && git push origin v0.1.14`.
-4. Wait for the **RHM Android Production Release** workflow to publish the stable release.
-
-The installed app then discovers it automatically. In Settings → Updates, the dedicated update page shows the installed version, automatic-check preference, last manual check, release notes, download progress, and a notification test. The user reviews the release notes and confirms the Android installation. Automatic checks default to enabled for existing installations; turning them off disables both foreground silent checks and the periodic background release check, while manual checks remain available.
+Do not promise silent installation, exact background execution times, or guaranteed installation while the device is in battery-restricted background mode.
