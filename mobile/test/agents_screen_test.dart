@@ -148,6 +148,9 @@ void main() {
     expect(executionCalls, 1);
     expect(find.text('اكتمل تشغيل الوكيل'), findsOneWidget);
     expect(find.text('The project has two open tasks.'), findsOneWidget);
+
+    await tester.tap(find.text('إغلاق'));
+    await tester.pumpAndSettle();
     api.close();
   });
 
