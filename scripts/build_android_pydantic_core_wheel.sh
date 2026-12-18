@@ -42,6 +42,26 @@ SDIST="${SDIST_DIR}/pydantic_core-2.50.2.tar.gz"
 test -f "${SDIST}"
 echo "1b0e8dc3932cf4e9ed5727570325cacc716b9409ffc794a221c0ccc72e8eb775  ${SDIST}" | sha256sum --check -
 
+# cibuildwheel 4.3.1 downloads this exact Chaquopy CPython runtime from Maven
+# Central. Pre-seed the documented cache from Google's Maven Central mirror with
+# bounded retries because concurrent CI runs can receive HTTP 429.
+CIBW_CACHE_PATH="${CIBW_CACHE_PATH:-${HOME}/.cache/cibuildwheel}"
+export CIBW_CACHE_PATH
+ANDROID_PYTHON_ARCHIVE="python-3.13.15-aarch64-linux-android.tar.gz"
+ANDROID_PYTHON_CACHE="${CIBW_CACHE_PATH}/${ANDROID_PYTHON_ARCHIVE}"
+ANDROID_PYTHON_SHA256="a51d1e153f68f1c40f612a5431e9f79870d993da795173b3d27564e42b056271"
+ANDROID_PYTHON_URL="https://maven-central.storage-download.googleapis.com/maven2/com/chaquo/python/python/3.13.15/${ANDROID_PYTHON_ARCHIVE}"
+mkdir -p "${CIBW_CACHE_PATH}"
+if [[ ! -f "${ANDROID_PYTHON_CACHE}" ]] || ! echo "${ANDROID_PYTHON_SHA256}  ${ANDROID_PYTHON_CACHE}" | sha256sum --check --status; then
+  TEMP_ANDROID_PYTHON="${ANDROID_PYTHON_CACHE}.download"
+  rm -f "${TEMP_ANDROID_PYTHON}" "${ANDROID_PYTHON_CACHE}"
+  curl --fail --show-error --location \
+    --retry 8 --retry-all-errors --retry-delay 10 --retry-max-time 900 \
+    "${ANDROID_PYTHON_URL}" --output "${TEMP_ANDROID_PYTHON}"
+  echo "${ANDROID_PYTHON_SHA256}  ${TEMP_ANDROID_PYTHON}" | sha256sum --check -
+  mv "${TEMP_ANDROID_PYTHON}" "${ANDROID_PYTHON_CACHE}"
+fi
+
 # cibuildwheel uses the official Chaquopy Android Python build environment.
 # The resulting wheel is for CPython 3.13 / Android API 24 / arm64-v8a.
 "${PYTHON}" -m pip install --disable-pip-version-check "cibuildwheel==4.3.1"
