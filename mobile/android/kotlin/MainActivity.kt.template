@@ -220,6 +220,39 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "verifyReleaseManifest" -> {
+                    val raw = call.arguments as? Map<*, *>
+                    val apkPath = raw?.get("apkPath") as? String
+                    val manifestBase64 = raw?.get("manifestBase64") as? String
+                    val signatureBase64 = raw?.get("signatureBase64") as? String
+                    if (raw == null || raw.keys != setOf(
+                            "apkPath", "manifestBase64", "signatureBase64"
+                        ) ||
+                        apkPath.isNullOrBlank() || apkPath.length > 4096 ||
+                        manifestBase64.isNullOrBlank() || manifestBase64.length > 32 * 1024 ||
+                        signatureBase64.isNullOrBlank() || signatureBase64.length > 8 * 1024) {
+                        result.error(
+                            "invalid_release_manifest_request",
+                            "Release manifest verification request is invalid.",
+                            null
+                        )
+                    } else {
+                        val appContext = applicationContext
+                        updateVerificationExecutor.execute {
+                            val verified = try {
+                                verifyReleaseManifestSignature(
+                                    appContext,
+                                    apkPath,
+                                    manifestBase64,
+                                    signatureBase64
+                                )
+                            } catch (_: Exception) {
+                                false
+                            }
+                            mainHandler.post { result.success(verified) }
+                        }
+                    }
+                }
                 "probe", "startServer", "stopServer", "getServerStatus" -> {
                     val appContext = applicationContext
                     val method = call.method
@@ -264,6 +297,58 @@ class MainActivity : FlutterActivity() {
      * Verifies a detached SHA256withRSA signature with the certificate embedded
      * in the candidate APK. A separate preflight checks that this candidate
      * signing lineage can update the currently installed package.
+     */
+    private fun verifyReleaseManifestSignature(
+        appContext: android.content.Context,
+        apkPath: String,
+        manifestBase64: String,
+        signatureBase64: String
+    ): Boolean {
+        val apkFile = java.io.File(apkPath)
+        if (!apkFile.isFile || !apkFile.canRead()) return false
+        val manifestBytes = android.util.Base64.decode(
+            manifestBase64,
+            android.util.Base64.DEFAULT
+        )
+        val signatureBytes = android.util.Base64.decode(
+            signatureBase64,
+            android.util.Base64.DEFAULT
+        )
+        if (manifestBytes.isEmpty() || manifestBytes.size > 16 * 1024 ||
+            signatureBytes.isEmpty() || signatureBytes.size > 4096) return false
+
+        val manager = appContext.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+        val candidate = manager.getPackageArchiveInfo(apkPath, flags) ?: return false
+        if (candidate.packageName != packageName) return false
+
+        val signerBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = candidate.signingInfo ?: return false
+            if (signingInfo.hasMultipleSigners()) return false
+            signingInfo.apkContentsSigners.singleOrNull()?.toByteArray()
+                ?: return false
+        } else {
+            @Suppress("DEPRECATION")
+            candidate.signatures?.singleOrNull()?.toByteArray() ?: return false
+        }
+        val certificate = java.security.cert.CertificateFactory
+            .getInstance("X.509")
+            .generateCertificate(java.io.ByteArrayInputStream(signerBytes))
+        val verifier = java.security.Signature.getInstance("SHA256withRSA")
+        verifier.initVerify(certificate.publicKey)
+        verifier.update(manifestBytes)
+        return verifier.verify(signatureBytes)
+    }
+
+    /**
+     * Verifies a detached SHA256withRSA signature with the certificate embedded
+     * in the candidate APK. The separate installed-signer preflight ensures
+     * this candidate signing lineage can update the currently installed app.
      */
     private fun verifyReleaseManifestSignature(
         appContext: android.content.Context,
