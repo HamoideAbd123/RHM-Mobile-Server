@@ -185,7 +185,12 @@ extension _ChatScreenConnection on _ChatScreenState {
       return;
     }
 
+    await _loadProviders();
+    if (!mounted) return;
     final metadata = await _readDynamicProviderMetadata();
+    final builtInProviders = _providers
+        .where((provider) => const {'gemini', 'openai', 'deepseek'}.contains(provider.provider))
+        .toList(growable: false);
     if (!mounted) return;
     final action = await showDialog<String>(
       context: context,
@@ -197,12 +202,47 @@ extension _ChatScreenConnection on _ChatScreenState {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (metadata.isEmpty)
+                if (metadata.isEmpty && builtInProviders.every((provider) => !provider.configured))
                   const ListTile(
                     leading: Icon(Icons.info_outline),
-                    title: Text('لا توجد مزوّدات مخصصة محفوظة.'),
-                    subtitle: Text('يمكنك إضافة مزوّد متوافق مع OpenAI.'),
+                    title: Text('لم تحفظ مفاتيح لمزوّدات الذكاء الاصطناعي بعد.'),
+                    subtitle: Text('أضف Gemini أو OpenAI أو DeepSeek، أو أضف مزوّداً مخصصاً.'),
                   ),
+                ...builtInProviders.map((provider) {
+                  final title = provider.provider == 'gemini'
+                      ? 'Google Gemini'
+                      : provider.provider == 'openai'
+                          ? 'OpenAI'
+                          : 'DeepSeek';
+                  final subtitle = provider.configured
+                      ? provider.status == 'available'
+                          ? 'مفتاح محفوظ • الاتصال متاح'
+                          : 'مفتاح محفوظ • الحالة: ${provider.status}'
+                      : 'لا يوجد مفتاح محفوظ';
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.cloud_outlined),
+                    title: Text(title),
+                    subtitle: Text(subtitle),
+                    trailing: PopupMenuButton<String>(
+                      tooltip: 'إدارة مفتاح $title',
+                      onSelected: (value) {
+                        Navigator.pop(dialogContext, '$value:${provider.provider}');
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'rotate_builtin',
+                          child: Text(provider.configured ? 'تغيير مفتاح API' : 'إضافة مفتاح API'),
+                        ),
+                        if (provider.configured)
+                          const PopupMenuItem(
+                            value: 'remove_builtin',
+                            child: Text('حذف المفتاح'),
+                          ),
+                      ],
+                    ),
+                  );
+                }),
                 ...metadata.map((profile) {
                   final id = profile['provider_id'] ?? '';
                   return ListTile(
@@ -275,6 +315,12 @@ extension _ChatScreenConnection on _ChatScreenState {
           return;
         case 'remove':
           await _removeDynamicProvider(providerId);
+          return;
+        case 'rotate_builtin':
+          await _rotateBuiltInProviderKey(providerId);
+          return;
+        case 'remove_builtin':
+          await _removeBuiltInProviderKey(providerId);
           return;
       }
     } catch (_) {
@@ -532,6 +578,164 @@ extension _ChatScreenConnection on _ChatScreenState {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم حذف المزوّد ومفتاحه المحفوظ.')),
+      );
+    }
+  }
+
+  Future<Map<String, String>> _readBuiltInCloudProviderKeys() async {
+    final storageKeys = <String, String>{
+      'gemini': _ChatScreenState._geminiApiKeyStorageKey,
+      'openai': _ChatScreenState._openaiApiKeyStorageKey,
+      'deepseek': _ChatScreenState._deepseekApiKeyStorageKey,
+    };
+    final entries = storageKeys.entries.toList(growable: false);
+    final values = await Future.wait<String?>(
+      entries.map((entry) => _ChatScreenState._storage.read(key: entry.value)),
+    );
+    return {
+      for (var index = 0; index < entries.length; index++)
+        entries[index].key: values[index] ?? '',
+    };
+  }
+
+  Future<void> _rotateBuiltInProviderKey(String providerId) async {
+    if (!const {'gemini', 'openai', 'deepseek'}.contains(providerId)) return;
+    if (!_connectionReady || _api == null) {
+      throw const RhmApiException('شغّل خادم RHM المحلي أولاً.');
+    }
+    final storageKeys = <String, String>{
+      'gemini': _ChatScreenState._geminiApiKeyStorageKey,
+      'openai': _ChatScreenState._openaiApiKeyStorageKey,
+      'deepseek': _ChatScreenState._deepseekApiKeyStorageKey,
+    };
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('مفتاح API — $providerId'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: 'مفتاح API الجديد',
+            helperText: 'لن يُستبدل المفتاح الحالي إلا بعد نجاح اختبار الاتصال واكتشاف النماذج.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final key = controller.text.trim();
+              if (key.length < 8 || key.length > 4096) return;
+              Navigator.pop(dialogContext, key);
+            },
+            child: const Text('تحقق واستبدل'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+
+    final previousValues = await _readBuiltInCloudProviderKeys();
+    final nextValues = Map<String, String>.from(previousValues)
+      ..[providerId] = value;
+    try {
+      await RhmEmbeddedPythonProbe.configureCloudProviders(nextValues);
+      final discovered = await _validateConfiguredProvider(providerId);
+      try {
+        await _ChatScreenState._storage.write(
+          key: storageKeys[providerId]!,
+          value: value,
+        );
+      } catch (_) {
+        await RhmEmbeddedPythonProbe.configureCloudProviders(previousValues);
+        rethrow;
+      }
+      await _loadProviders();
+      if (_preferredProvider == providerId &&
+          !discovered.models.contains(_preferredModel)) {
+        _setState(() => _preferredModel = discovered.models.first);
+        await _persistAppPreferences();
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم التحقق من مفتاح المزوّد وحفظه بأمان.')),
+        );
+      }
+    } catch (error) {
+      await RhmEmbeddedPythonProbe.configureCloudProviders(previousValues);
+      if (mounted) {
+        final message = error is RhmApiException
+            ? error.message
+            : 'تعذر التحقق من المفتاح الجديد. احتُفظ بالمفتاح السابق.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeBuiltInProviderKey(String providerId) async {
+    if (!const {'gemini', 'openai', 'deepseek'}.contains(providerId)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف مفتاح المزوّد'),
+        content: const Text(
+          'سيُحذف مفتاح API من التخزين الآمن ويُعطّل هذا المزوّد على الجهاز. لن تُحذف المحادثات السابقة.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف المفتاح'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final storageKeys = <String, String>{
+      'gemini': _ChatScreenState._geminiApiKeyStorageKey,
+      'openai': _ChatScreenState._openaiApiKeyStorageKey,
+      'deepseek': _ChatScreenState._deepseekApiKeyStorageKey,
+    };
+    final storageKey = storageKeys[providerId];
+    if (storageKey == null) return;
+    final previousValues = await _readBuiltInCloudProviderKeys();
+    final previousKey = previousValues[providerId];
+    final nextValues = Map<String, String>.from(previousValues)
+      ..[providerId] = '';
+    await RhmEmbeddedPythonProbe.configureCloudProviders(nextValues);
+    try {
+      await _ChatScreenState._storage.delete(key: storageKey);
+    } catch (_) {
+      await RhmEmbeddedPythonProbe.configureCloudProviders(previousValues);
+      if (previousKey != null && previousKey.isNotEmpty) {
+        await _ChatScreenState._storage.write(key: storageKey, value: previousKey);
+      }
+      rethrow;
+    }
+    await _loadProviders();
+    if (_preferredProvider == providerId) {
+      _setState(() {
+        _preferredProvider = null;
+        _preferredModel = null;
+      });
+      await _persistAppPreferences();
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم حذف المفتاح وتعطيل المزوّد.')),
       );
     }
   }
