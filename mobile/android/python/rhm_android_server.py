@@ -132,6 +132,13 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         created_at: str
         updated_at: str
 
+    class TaskPatch(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        status: Literal["open", "in_progress", "done", "cancelled"] | None = None
+        priority: Literal["low", "normal", "high", "urgent"] | None = None
+        title: str | None = Field(default=None, min_length=1, max_length=300)
+        description: str | None = Field(default=None, max_length=10_000)
+
     class MemoryIn(BaseModel):
         model_config = ConfigDict(extra="forbid")
         content: str = Field(min_length=1, max_length=20_000)
@@ -220,6 +227,26 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     def create_project(payload: ProjectIn):
         return store.create_project(payload.name.strip(), payload.description)
 
+    @app.get(
+        "/projects/{project_name}/context",
+        dependencies=[Depends(require_local_token)],
+    )
+    @app.get(
+        "/api/v1/projects/{project_name}/context",
+        dependencies=[Depends(require_local_token)],
+    )
+    def project_context(
+        project_name: str,
+        memory_limit: int = Query(default=8, ge=1, le=20),
+    ):
+        try:
+            return store.get_project_context(
+                project_name,
+                memory_limit=memory_limit,
+            )
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Project not found") from None
+
     @app.get("/tasks", dependencies=[Depends(require_local_token)])
     @app.get(
         "/api/v1/tasks",
@@ -248,6 +275,24 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
             )
         except ValueError:
             raise HTTPException(status_code=404, detail="Project not found") from None
+
+
+    @app.patch("/tasks/{task_id}", dependencies=[Depends(require_local_token)])
+    @app.patch(
+        "/api/v1/tasks/{task_id}",
+        dependencies=[Depends(require_local_token)],
+    )
+    def update_task(task_id: UUID, payload: TaskPatch):
+        changes = payload.model_dump(exclude_unset=True)
+        if not changes:
+            raise HTTPException(status_code=422, detail="At least one task field is required")
+        try:
+            item = store.update_task(task_id, changes)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid task update") from None
+        if item is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return item
 
 
     @app.get(

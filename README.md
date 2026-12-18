@@ -1,45 +1,46 @@
 # RHM Mobile Server
 
-RHM Android client and the embedded local runtime integration. The active implementation is being developed on `feature/android-python-dependency-poc-v2`; Draft PR [#16](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/16) targets `main` and has not been merged.
+RHM is a Flutter Android client with a Kotlin-hosted local runtime, FastAPI services, a pinned RHM Core slice, and an app-private SQLite database.
 
-## Active Android architecture
+**Current main baseline:** `60220bf99bf23b5b03d888ee6f057dac57c16e84`  
+**Application version:** `0.1.14+15`  
+**Core source pin:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
-The Android app contains the Flutter UI, an embedded Python runtime hosted by Kotlin/Chaquopy, the local FastAPI server, and an app-private SQLite database.
+## Android runtime architecture
 
 ```text
 Flutter UI
    │ authenticated loopback HTTP + SSE
    ▼
-Kotlin / Chaquopy host
-   │ Python in the app process
+Kotlin Android host / Chaquopy
+   │ embedded Python in the app process
    ▼
 FastAPI + Uvicorn (127.0.0.1:8765)
    │
-   ├── pinned RHM Core services
-   │     ├── Projects / Tasks
-   │     ├── Memory
-   │     └── Conversations / ChatService
-   │
-   └── SQLite (Android app-private database)
+   ├── pinned RHM Core: Projects / Tasks / Memory
+   ├── Conversations / ChatService / streaming
+   └── Gemini, DeepSeek, OpenAI and custom OpenAI-compatible providers
 
-Cloud model providers: Gemini · DeepSeek · OpenAI
+SQLite: Android app-private storage
 ```
 
-**Runtime decisions:** SQLite is local to the app; FastAPI is loopback-only; no Termux, PRoot, PostgreSQL service, local Ollama or boot-time service is used by the active Android build. The server is started while the app is in use. Android may stop the app process, so this is not a 24/7 service guarantee.
+SQLite is local to the Android app. The API binds only to `127.0.0.1`; it is not a LAN or public server. The runtime starts while the application is in use and is not a guaranteed 24/7 daemon. The target build does not depend on Termux, PRoot, Debian-in-Termux, PostgreSQL, Ollama or local-model inference.
 
-The Android repository vendors a narrow Core source subset pinned to `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`. Its origin is recorded in `mobile/android/python/RHM_CORE_SOURCE_SHA`. The original Core repository is not modified by this integration.
+The Android repository vendors only the required Core source subset. The Core repository itself is not modified.
 
-## Implemented API surface
+## Implemented application areas
 
-The embedded API provides authenticated Projects, Tasks, Memory, Conversation CRUD/history, ChatService message generation, SSE streaming, and cloud-provider discovery. Conversation request IDs are idempotent; the conversation project scope is immutable after it is initialized; per-conversation serialization compensates for SQLite not implementing PostgreSQL row-level locks.
+- **Chat and conversations:** persistent conversations, paginated history, Core ChatService, idempotent requests and SSE responses.
+- **Projects and tasks:** create/list operations are in the current main baseline. Project context and task updates are added in the open API-parity work in [PR #21](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/21); they are not part of main until merged.
+- **Memory:** create, read, search, update and confirmed deletion backed by the pinned Core service.
+- **Cloud AI providers:** built-in Gemini, DeepSeek and OpenAI, plus dynamic custom OpenAI-compatible provider onboarding. Credentials are kept in Android secure storage and passed to the Python process through a private Kotlin MethodChannel; they are not stored in SQLite or returned by API routes.
+- **Android app updates:** a dedicated Updates screen, automatic-check preference, manual checks, release notes, download progress, SHA-256 verification and Android installer handoff. Android still requires user confirmation to install.
 
-Provider keys are entered in the Flutter settings UI, stored through Android secure storage, and handed to Python through a private Kotlin MethodChannel. They are held in Python process memory only, not in SQLite or API responses. Android routing exposes Gemini, DeepSeek and OpenAI only.
-
-See [embedded FastAPI/Core integration](docs/ANDROID_LOCAL_FASTAPI_CORE_INTEGRATION.md), [current architecture](docs/ARCHITECTURE.md), and [automatic Android updates](docs/ANDROID_AUTO_UPDATES.md).
+Provider URL validation currently checks DNS answers before use, but transport-level IP pinning against DNS rebinding remains a security follow-up. Review [provider onboarding](docs/DYNAMIC_PROVIDER_ONBOARDING.md) before enabling untrusted custom endpoints.
 
 ## Build and test
 
-Requirements: Flutter 3.47+, Dart 3.13+, Python 3.13, Rust, Java/Android SDK, and the Android ARM64 build tools.
+Requirements: Flutter 3.47+, Dart 3.13+, Python 3.13, Rust, Java/Android SDK and Android ARM64 build tools.
 
 From the repository root:
 
@@ -50,30 +51,22 @@ bash scripts/prepare_android_project.sh
 
 cd mobile/build/rhm_mobile
 flutter pub get
-flutter test
+flutter test --reporter expanded
 flutter analyze
 ./gradlew :app:testDebugUnitTest
 flutter build apk --debug --target-platform android-arm64
 ```
 
-The build script creates the Android CPython 3.13 / API 24 / ARM64 `pydantic-core` wheel required by Chaquopy. The preparation script deliberately refuses to overwrite an existing generated project directory; remove or move that directory yourself before rerunning it.
+The preparation script refuses to overwrite an existing generated project directory. CI tests use mocked provider adapters and temporary SQLite databases; they do not call a user's provider account.
 
-GitHub Actions performs the same Python integration tests, ARM64 wheel build, Flutter tests/analysis, Kotlin tests, and debug APK build. The uploaded debug APK uses package ID `com.rhm.rhm_mobile.debug`; it is not a production update.
+## Release and verification status
 
-## What is not yet verified
+The signed production release workflow is merged, but the repository currently has no published stable Android release with the updater's required `app-release.apk` and `app-release.apk.sha256` assets. The only release currently listed is a draft prerelease with no assets. The release workflow requires four GitHub Actions secrets for the persistent signing keystore and passwords; never commit or paste those values into chat.
 
-- A successful complete ARM64 APK build for the latest branch head.
-- Installation and cold-start testing on a physical Android phone.
-- Real cloud provider requests using user-provided API keys, including provider billing/quota behavior.
-- SQLite persistence after Android process termination and app update.
-- Signed production release and data-preserving update installation.
+CI debug packages use `com.rhm.rhm_mobile.debug`; production packages use `com.rhm.rhm_mobile`. Android treats them as separate apps. Physical-device checks are still required for Chaquopy startup, SQLite persistence across process death, real provider requests, notifications, update installation and data-preserving production upgrades.
 
-CI uses mocked providers and temporary SQLite databases. It does not contact a user's AI account or modify production data.
+No user-facing encrypted database backup/restore workflow is currently verified. See [verified status](docs/STATUS.md), [API contract](docs/API_CONTRACT.md), and [architecture](docs/ARCHITECTURE.md).
 
-## Legacy material
+## Security rules
 
-Older Termux/PRoot scripts and runtime source files remain in the repository as historical/reference material. They are not copied into the generated Android APK and are not part of the active startup path. See [legacy Termux notes](docs/TERMUX_INTEGRATION.md) before using any old instructions.
-
-## Release and security
-
-Never commit provider keys, bearer tokens, signing keys, production database files or private environment files. Keep the production application ID and existing signing identity unchanged when a release pipeline is restored. The Draft PR must pass CI and physical-device acceptance before it is considered release-ready.
+Never commit provider keys, bearer tokens, keystores, signing passwords, production databases or private environment files. Do not expose the embedded API to Wi-Fi/LAN. Do not change the production application ID or signing identity as part of an update.
