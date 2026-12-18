@@ -35,25 +35,26 @@ The source slice is pinned in `mobile/android/python/RHM_CORE_SOURCE_SHA`. The o
 
 ## Main branch status
 
-Merged into `main` by 2026-12-17:
+Merged into `main` by 2026-12-18:
 - PR [#17](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/17): dynamic cloud-provider onboarding, secure credential bridge, custom OpenAI-compatible provider discovery and management.
 - PR [#18](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/18): signed Android production release workflow.
 - PR [#19](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/19): automatic app-update settings and diagnostics.
+- PR [#21](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/21): project context and audited task PATCH/API parity (merged 2026-12-18).
 
-The main branch contains authenticated Projects/Tasks listing and creation, Memory CRUD/search, Conversation CRUD and paginated history, Core ChatService message generation, SSE streaming, provider discovery, local runtime diagnostics and Android app-update checking.
+The main branch contains authenticated Projects/Tasks listing and creation, project-context retrieval, audited task updates, Memory CRUD/search, Conversation CRUD and paginated history, Core ChatService message generation, SSE streaming, provider discovery, local runtime diagnostics and Android app-update checking.
 
 ## Proposed Notion-spec completion branch
 
 The branch `feature/notion-spec-completion-2026-12-17` adds:
-- Project context, rename/archive/restore, and propagation of renamed project scopes to existing conversations.
-- Task editing, explicit-confirmation deletion, and auditable updates.
+- Project rename/archive/restore and propagation of renamed project scopes to existing conversations.
+- Explicit-confirmation task deletion; task PATCH/update parity is already merged through PR #21.
 - A filtered, paginated Activity feed with redacted payloads.
 - A private local file repository: bounded uploads, file signature/MIME checks, hash-verified downloads, explicit delete, and safe text/image/PDF previews.
 - SQLite-backed Agent profiles, owner/project grants, planned runs, approval records and multi-agent DAG plans. The screen can approve or reject a review record, but **does not execute AgentLoop, tools or MCP calls**.
 - Full encrypted app backup/restore containing SQLite and the actual local file blobs, with integrity checks and a private rollback copy.
 - A Notion-to-code traceability matrix and updated API, architecture, backup and acceptance documentation.
 
-These changes are **not merged or released**. PR [#20](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/20) is the earlier API-parity subset; the expanded branch remains a separate implementation branch pending CI and review. Do not treat these features as present in an installed APK until the exact branch head passes CI, is reviewed and merged, and a new signed release is published.
+The remaining branch-specific changes are **not merged or released**. PR #21 is already merged into `main`; PR [#22](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/22) contains the expanded workspace, Activity, local Files, Agent planning and full-backup work. Do not treat those branch-only features as present in an installed APK until the exact PR #22 head passes CI, is reviewed and merged, and a new signed release is published.
 
 ## Not yet implemented in the embedded Android runtime
 
@@ -66,7 +67,7 @@ Agent profiles, plans and approvals are only the persistent control plane. Appro
 - The API binds to `127.0.0.1:8765`; non-loopback peers and Host values are rejected.
 - Application routes require a per-process Bearer token held by the Kotlin/Flutter bridge, not in ordinary preferences.
 - Provider API keys are stored through Android secure storage and supplied to Python through a private MethodChannel. Keys are not stored in SQLite or returned in API responses.
-- Custom provider endpoints require HTTPS and are checked for public DNS answers. A DNS-rebinding time-of-check/time-of-use limitation remains until the transport pins the resolved IP.
+- Custom provider endpoints require HTTPS; all DNS answers must be globally routable. The current PR #22 candidate pins the selected IP for discovery and chat, preserves the hostname for HTTP Host/TLS SNI, disables redirects and bypasses environment proxies. This transport hardening is not in `main` until PR #22 is merged.
 - Local files are stored under generated opaque keys in app-private storage. User filenames are metadata, not filesystem paths. Only allowlisted passive types up to 10 MiB are accepted and verified on download.
 - Full backups contain local SQLite data and local file blobs, but exclude provider credentials and bearer tokens. Backup files require a passphrase; the app does not store it.
 - The updater downloads only the fixed repository's stable APK/checksum assets, validates SHA-256 and then opens Android's package installer. A normal personal Android app cannot silently install an update.

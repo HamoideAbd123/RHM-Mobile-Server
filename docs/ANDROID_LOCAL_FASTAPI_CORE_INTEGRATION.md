@@ -3,7 +3,8 @@
 **Architecture:** standalone Flutter Android app with Kotlin/Chaquopy, FastAPI/Uvicorn and app-private SQLite.  
 **Embedded listener:** `127.0.0.1:8765`.  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`.  
-**Expanded Notion implementation:** `feature/notion-spec-completion-2026-12-17` (not merged or released).
+**API parity:** PR [#21](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/21) merged into `main` on 2026-12-18.  
+**Expanded Notion implementation:** `feature/notion-spec-completion-2026-12-17` / PR [#22](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/22) (open; not merged or released).
 
 ## Purpose and accepted deployment
 
@@ -76,7 +77,7 @@ There is no AgentLoop, background scheduler, Core Tool Gateway invocation, MCP t
 
 Built-in and custom provider keys are stored with Android secure storage. Kotlin passes selected credentials over a private MethodChannel when the embedded Python process starts. Python holds them in memory, not SQLite or API responses. The custom provider protocol currently supports the OpenAI-compatible model catalog and chat-completions endpoints.
 
-The registry rejects unsafe URL forms, disables redirects and checks that DNS answers are globally routable. The HTTP transport does not pin the resolved IP yet, so DNS rebinding remains a hardening task before production acceptance of arbitrary custom endpoints.
+The registry rejects unsafe URL forms and requires every DNS answer to be globally routable. In the PR #22 candidate, provider discovery and chat connect to the selected resolved IP, preserve the configured hostname for the HTTP `Host` header and TLS SNI, disable redirects, and set HTTPX `trust_env=False` so environment proxies cannot bypass the pinned destination. This protection remains branch-only until PR #22 is reviewed, passes CI and is merged.
 
 ## Full encrypted application backup/restore — proposed branch
 

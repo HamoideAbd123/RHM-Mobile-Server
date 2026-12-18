@@ -1,8 +1,8 @@
 # RHM Android architecture
 
-**Merged baseline:** standalone embedded Android runtime in `main` (2026-12-17).  
+**Merged baseline:** standalone embedded Android runtime and project/task API parity in `main` (2026-12-18).  
 **Core source pin:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`.  
-**Expanded Notion-spec work:** `feature/notion-spec-completion-2026-12-17` (proposed; not merged or released).
+**Expanded Notion-spec work:** `feature/notion-spec-completion-2026-12-17` / PR #22 (open; not merged or released).
 
 ## 1. Product boundary
 
@@ -97,17 +97,14 @@ Cloud fallback is opt-in. Provider authentication errors, quota/rate limits, net
 
 Built-in provider profiles are Gemini, DeepSeek and OpenAI. Dynamic onboarding and custom OpenAI-compatible providers were merged in PR #17. Credentials are kept in Android secure storage, passed to Python through the private MethodChannel and retained in Python process memory only.
 
-Custom providers support the OpenAI-compatible `GET /models` and `POST /chat/completions` contract only. HTTPS, public hostname and DNS checks reduce SSRF exposure. The current DNS check does not pin the resolved IP into the transport, so DNS rebinding remains a known hardening item before production use of arbitrary custom URLs.
+Custom providers support the OpenAI-compatible `GET /models` and `POST /chat/completions` contract only. The PR #22 candidate requires HTTPS, rejects any non-global DNS answer, pins the selected IP for discovery/chat, preserves the configured hostname for HTTP Host and TLS SNI, disables redirects, and bypasses environment proxies. This is branch-only hardening until PR #22 is merged.
 
 ## 7. Project and task lifecycle
 
-The merged baseline has project/task list and create operations. The proposed Notion-spec branch adds:
-- Project detail/context backed by Core's project-context compiler.
-- Project rename with propagation to existing conversation project scopes.
-- Project archive and restore using the existing project `status` field.
-- Task title/description/priority editing.
+The merged baseline has project/task list and create operations, project-context retrieval and audited task PATCH/update through PR #21. The proposed Notion-spec branch adds:
+- Project detail actions, rename with propagation to existing conversation project scopes, and archive/restore using the existing project `status` field.
 - Task deletion with explicit confirmation.
-- Audit records for project updates, task updates and task deletion.
+- Additional audit and UI coverage for project updates and task deletion.
 
 The branch does not invent due dates, dependencies, assignment or recurrence because these fields are not in the pinned Core Task model. Those require a deliberate Core/schema extension and migration.
 

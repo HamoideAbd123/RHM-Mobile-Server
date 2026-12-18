@@ -1,6 +1,6 @@
 # RHM Mobile — Notion specification implementation matrix
 
-**Review date:** 2026-12-17  
+**Review date:** 2026-12-18  
 **Source of truth for the Android deployment:** Notion page *RHM — Standalone Runtime & AI Provider Gateway Execution Plan (2026-12-15)*.  
 **Product requirements:** Notion *RHM — Master Product & Engineering Specification + Multi-Agent Projects* and *UI/UX Engineering Specification*.  
 **Android repository:** `HamoideAbd123/RHM-Mobile-Server`  
@@ -32,14 +32,14 @@ Status terminology:
 
 | Notion requirement | Current evidence / code area | Status | Remaining acceptance |
 |---|---|---|---|
-| Embedded runtime, loopback auth, SQLite | Chaquopy host, embedded FastAPI, SQLAlchemy SQLite adapter, migration chain through 0005 | Merged baseline | Physical-device cold start/stop, database persistence after process death and upgrade |
-| Projects list/create/detail/context | Core project service, Flutter project detail page, context compiler | Merged baseline plus context route in PR #20 and this branch | Verify the branch route is merged before expecting details/context in an installed release |
-| Project rename/archive/restore | Project PATCH adapter, strict validation, audit event, Flutter detail actions | Proposed in this branch | Test duplicate names, historical conversations, archived project behavior on phone |
-| Tasks list/create/status | Core task service and Flutter tasks screen | Merged baseline | Verify task status transitions on phone |
-| Task edit/delete | Task PATCH/DELETE adapters, audit events, Flutter edit and confirmed delete actions | Proposed in this branch | Test null description clearing and explicit delete confirmation on phone |
+| Embedded runtime, loopback auth, SQLite | Chaquopy host, embedded FastAPI, SQLAlchemy SQLite adapter, main migrations through 0005; PR #22 adds revisions 0006–0007 | Merged baseline / branch extension | Physical-device cold start/stop, database and blob persistence after process death and upgrade |
+| Projects list/create/context | Core project service, Flutter project detail page and context compiler route | Main baseline; context/API parity merged by PR #21 | Verify context rendering and isolation on phone |
+| Project rename/archive/restore | Project PATCH adapter, strict validation, audit event, Flutter detail actions | Proposed in PR #22 | Test duplicate names, historical conversations and archived project behavior on phone |
+| Tasks list/create/status/update | Core task service and audited Task PATCH in the Android API | Merged by PR #21 | Verify task status, priority, description clearing and audit events on phone |
+| Task delete | Task DELETE adapter, explicit confirmation, audit events and Flutter action | Proposed in PR #22 | Verify the confirmation gate and deletion behavior on phone |
 | Memory CRUD/search | Pinned Core Memory service and authenticated embedded routes | Merged baseline | Acceptance for provenance display, memory editing/deletion and cross-project isolation |
 | Conversations/history/chat/SSE | Core ChatService, cursor history, idempotency keys, project scope, SSE stream | Merged baseline | Physical network interruption, cancellation, retry and real provider behavior |
-| Built-in and custom cloud providers | Secure-storage boundary, dynamic registry, OpenAI-compatible custom providers | PR #17 merged to main | Test live credentials and quotas on a real phone; complete DNS pinning before custom URL production use |
+| Built-in and custom cloud providers | Secure-storage boundary, dynamic registry, OpenAI-compatible custom providers; PR #22 adds pinned-IP transport and proxy bypass | PR #17 merged to main; hardening proposed in PR #22 | Test live credentials, quotas and pinned transport on a real phone |
 | App automatic APK update | Stable GitHub Release discovery, checksum, Android installer, Settings diagnostics | PR #18 and PR #19 merged to main | A stable tagged release and signed APK must exist; verify update-in-place and data preservation on device |
 | Full encrypted app backup/restore | Consistent SQLite snapshot + every local file blob + manifest, AES-256-GCM/PBKDF2, SHA-256/ZIP/schema checks, MediaStore Download, rollback of DB and file tree | Proposed in this branch | CI and device acceptance on two Android installations, wrong password, tampering, process death, low-memory and 256 MiB boundary |
 | Voice / speech | TTS, speech-to-text plugin, voice diagnostics and local audio library | Partial | Full audio streaming, cancellation, VAD, reconnect/recovery and Arabic/Sudanese quality evaluation |
@@ -74,8 +74,8 @@ All controls added in this branch must:
 ## Current release and validation boundary
 
 - The Android release workflow is merged, but it only publishes when a stable version tag is pushed.
-- PR #17 (dynamic providers) and PR #19 (update settings/diagnostics) are merged as of the review date.
-- The earlier API-parity PR #20 remains open. The new comprehensive implementation branch includes the route fixes plus project/task lifecycle and backup work; it has not yet been merged.
+- PR #17 (dynamic providers), PR #19 (update settings/diagnostics) and PR #21 (project context / task PATCH parity) are merged into `main` as of 2026-12-18.
+- PR #22 remains open. Its branch includes project rename/archive, task deletion, Activity, local Files, Agent planning/approval, full encrypted backup/restore and custom-provider transport hardening; none of those branch-only additions is in a published APK.
 - CI is asynchronous and must be checked against the latest branch SHA. A completed Python step alone is not proof that Flutter, Kotlin and ARM64 packaging passed.
 - No claim of full production acceptance is valid until CI passes on the merged SHA and the user tests the signed app on a real phone.
 

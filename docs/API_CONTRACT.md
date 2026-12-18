@@ -78,7 +78,7 @@ These operations persist profiles, project grants, plans, runs and approval deci
 
 Provider secrets do not travel through ordinary FastAPI JSON routes. Flutter stores keys in Android secure storage and supplies them to the Python process through a private Kotlin MethodChannel. Python retains keys in memory only. Provider responses, diagnostics and audit payloads must never include keys.
 
-Custom providers currently implement OpenAI-compatible `GET /models` and `POST /chat/completions`. The custom base URL must use HTTPS. Redirects are disabled, and DNS answers are checked for non-global addresses. Since the HTTP transport does not pin the checked IP, a DNS-rebinding time-of-check/time-of-use limitation remains documented.
+Custom providers implement OpenAI-compatible `GET /models` and `POST /chat/completions`. The custom base URL must use HTTPS, and every DNS answer must be globally routable. The PR #22 candidate pins the selected IP for discovery and chat while preserving the configured hostname for the HTTP `Host` header and TLS SNI; redirects are disabled and HTTPX environment proxies are bypassed with `trust_env=False`. This transport hardening is present on the open branch, not yet in `main`.
 
 Cloud fallback is opt-in. A provider authentication error, rate limit, quota failure or network error must not silently trigger a second billable provider.
 

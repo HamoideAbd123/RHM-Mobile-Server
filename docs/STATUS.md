@@ -1,8 +1,9 @@
 # RHM Mobile Server — verified project status
 
-**Status date:** 2026-12-17  
-**Main baseline:** `60220bf99bf23b5b03d888ee6f057dac57c16e84`  
-**Expanded implementation branch:** `feature/notion-spec-completion-2026-12-17` (not merged)  
+**Status date:** 2026-12-18  
+**Main baseline:** `41e00d87aea26d7a1563b8820ccea15790345435`  
+**Expanded implementation branch:** `feature/notion-spec-completion-2026-12-17` / PR #22 (open; not merged)  
+**Candidate merge commit:** `5fb2735ddc046f529308a0f12e407bc4a5cc34b1` (contains current `main` and the feature branch as parents)  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`  
 **Application version in main baseline:** `0.1.14+15`
 
@@ -12,13 +13,14 @@
 - PR #17: dynamic cloud-provider onboarding, secure credential bridge, custom OpenAI-compatible providers and provider lifecycle management.
 - PR #18: signed Android production release workflow.
 - PR #19: automatic app-update settings, diagnostics and download verification.
+- PR #21: project-context retrieval and audited Task PATCH/API parity (merged 2026-12-18, merge commit `41e00d87aea26d7a1563b8820ccea15790345435`).
 
-The main baseline contains Flutter, Kotlin/Chaquopy, loopback FastAPI/Uvicorn, app-private SQLite, Projects/Tasks list/create, Memory CRUD/search, Conversation CRUD/history, Core ChatService/SSE and built-in/dynamic cloud-provider discovery.
+The main baseline contains Flutter, Kotlin/Chaquopy, loopback FastAPI/Uvicorn, app-private SQLite, Projects/Tasks list/create, project context, Task PATCH, Memory CRUD/search, Conversation CRUD/history, Core ChatService/SSE and built-in/dynamic cloud-provider discovery.
 
 ## Proposed Notion-spec work in the implementation branch
 
-- Project context, rename/archive/restore and propagation of project renames to existing conversation scopes.
-- Task edit, explicit-confirmation deletion, description clearing and audit events.
+- Project rename/archive/restore and propagation of project renames to existing conversation scopes.
+- Explicit-confirmation task deletion and its UI/audit integration; project context and Task PATCH are already in `main` through PR #21.
 - Authenticated Activity feed with filters, pagination and safe payload redaction.
 - App-private Files repository with allowlisted uploads, 10 MiB size bound, file-signature checks, SHA-256 verification, explicit delete and text/image/PDF previews.
 - Owner-scoped Agent profiles, explicit project grants, planned runs, human approval records and multi-agent DAG plan persistence using pinned Core contracts.
@@ -27,11 +29,11 @@ The main baseline contains Flutter, Kotlin/Chaquopy, loopback FastAPI/Uvicorn, a
 
 **Important execution boundary:** Agent profiles/plans/approvals are only a control plane. No AgentLoop, background execution, Tool Gateway, MCP or external write side effect is enabled. An approved review record does not run the requested operation.
 
-These changes are not in main or any published APK. PR #20 is the earlier API-parity subset; the expanded branch is separate and has not yet been opened as its own review PR. Do not expect the new screens or routes in an installed APK until the branch is reviewed, CI passes on its final SHA, it is merged, and a new signed production release is published.
+The PR #22 branch-only features are not in `main` or any published APK. PR #22 remains open and must pass CI on its exact latest head and code review before merge. Do not expect the new Activity, Files, Agent-planning or full-backup screens/routes in an installed APK until PR #22 is merged and a new signed production release is published.
 
 ## CI evidence and limitations
 
-The branch has had multiple CI runs cancelled by newer commits while the implementation was changing. A prior run reached Python tests and found three issues: missing Event import for Activity, and two test expectations still pinned to schema 0005. The Event import and schema expectations were corrected. A subsequent run must be checked against the exact latest branch SHA; do not treat a queued, in-progress, cancelled or older run as proof of success.
+The candidate merge commit above triggered a new CI run. The run must be checked against the exact latest branch SHA; do not treat queued, in-progress, cancelled, or older runs as proof of success. Earlier intermediate heads had failures during development; those results do not determine the result for the current candidate.
 
 CI must pass all of:
 1. Python FastAPI/Core SQLite integration tests, including project/task, activity, Agent control-plane/DAG, local file and full backup/restore cases.
