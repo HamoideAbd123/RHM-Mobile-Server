@@ -48,6 +48,12 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Set up Java for Android and release signer tests
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Set up Python for Chaquopy
         uses: actions/setup-python@v7
         with:
@@ -83,6 +89,9 @@ jobs:
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Test JKS and PKCS12 release manifest signing
+        run: python3 scripts/tests/test_sign_release_manifest.py
 
       - name: Build Android pydantic-core wheel
         run: bash ./scripts/build_android_pydantic_core_wheel.sh
