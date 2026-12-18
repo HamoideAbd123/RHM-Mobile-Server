@@ -143,6 +143,9 @@ jobs:
           fi
           "${APKSIGNER}" verify --verbose "${APK}"
 
+      - name: Test signed release manifest generator
+        run: python3 scripts/tests/test_create_signed_release_manifest.py
+
       - name: Prepare release assets
         shell: bash
         run: |
