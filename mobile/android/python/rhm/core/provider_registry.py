@@ -25,7 +25,58 @@ class ProviderStatus:
     display_name: str | None = None
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        payload = asdict(self)
+        payload["adapter"] = _provider_adapter_descriptor(self.provider, self.kind)
+        payload["model_catalog"] = _model_catalog_entries(self.provider, self.models)
+        return payload
+
+
+# Provider model endpoints commonly return identifiers only. RHM must not
+# infer tool use, vision, context length, or structured output from an ID.
+# These fields describe the Android adapter contract, not vendor-wide features.
+_OPENAI_CHAT_ADAPTER_FEATURES = {
+    "chat_completions": "implemented",
+    "streaming_sse": "implemented",
+    "tool_call_dispatch": "not_implemented",
+    "structured_output": "not_implemented",
+    "vision_inputs": "not_implemented",
+    "embeddings": "not_implemented",
+    "audio_input": "not_implemented",
+    "audio_output": "not_implemented",
+}
+
+
+def _provider_adapter_descriptor(provider: str, kind: str) -> dict | None:
+    if kind != "cloud":
+        return None
+    is_builtin = provider in _OPENAI_COMPATIBLE_PROVIDERS
+    is_custom = bool(_DYNAMIC_PROVIDER_ID.fullmatch(provider))
+    if not (is_builtin or is_custom):
+        return None
+    return {
+        "adapter_id": "openai_compatible_chat_completions_v1",
+        "protocol": "openai_compatible_chat_completions",
+        "input_modalities": ["text"],
+        "output_modalities": ["text"],
+        "features": dict(_OPENAI_CHAT_ADAPTER_FEATURES),
+        "capability_scope": "android_adapter_contract_not_vendor_model_claim",
+    }
+
+
+def _model_catalog_entries(provider: str, model_ids: list[str]) -> list[dict]:
+    """Represent provider model IDs without fabricating model-specific metadata."""
+    return [
+        {
+            "provider_id": provider,
+            "model_id": model_id,
+            "metadata_source": "provider_models_catalog",
+            "metadata_state": "identifier_only",
+            "model_capabilities": None,
+            "context_window": None,
+            "max_output_tokens": None,
+        }
+        for model_id in model_ids
+    ]
 
 
 def _ollama_loopback_url() -> str:
