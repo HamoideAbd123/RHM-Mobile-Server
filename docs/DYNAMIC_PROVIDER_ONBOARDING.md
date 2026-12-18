@@ -77,8 +77,8 @@ The current branch implements the first Android delivery slice:
 
 - Custom providers must implement the OpenAI-compatible `GET /models` and `POST /chat/completions` protocol. Other protocols (Anthropic Messages, native Gemini API, etc.) require dedicated adapters and are not claimed as supported by this slice.
 - Automatic identification is best-effort: AIza and sk-proj prefixes are hints; generic sk- keys require a provider choice. Provider selection plus a successful models request is the actual confirmation.
-- Custom endpoints are restricted to HTTPS hostnames; loopback, literal IP, local suffixes, credentials in the URL, query strings, and fragments are rejected. DNS answers are checked at model discovery and provider construction; every returned address must be globally routable. The configuration save path performs syntax checks only, so the Android local runtime can still start while offline.
-- The DNS check reduces private-network SSRF exposure but does not pin resolved addresses into the HTTP transport. A DNS-rebinding time-of-check/time-of-use window remains and must be eliminated or formally accepted before production rollout. Redirects are disabled on catalog and chat requests.
+- Custom endpoints are restricted to HTTPS hostnames; loopback, literal IP, local suffixes, credentials in the URL, query strings, and fragments are rejected. The configuration save path performs syntax checks only, so the Android local runtime can still start while offline.
+- At discovery and request time, every DNS answer must be globally routable; the selected IP is pinned for model discovery and chat while the configured hostname is retained for the HTTP Host header and TLS SNI. Redirects are disabled and HTTPX environment proxies are bypassed for this transport. This closes the previous application-level DNS-rebinding resolution gap; deployment-level egress controls remain defense in depth.
 - Dynamic model catalogs are cached for 30 seconds using provider ID, endpoint and a one-way credential fingerprint; the credential itself is not placed in the cache key.
 - CI and physical-device verification must pass before treating this as a release-ready feature. CI does not validate any user's live API key.
 
@@ -92,4 +92,4 @@ The Android `GET /providers` response now adds an adapter descriptor and a model
 - The registry contains no API keys, authorization headers, endpoint credentials or secret-derived cache values.
 - Flutter parses the additive metadata while remaining compatible with runtimes that return only the legacy fields.
 
-This is the first Provider Gateway P0 slice, not completion of all provider integrations. Separate Gemini, OpenAI and DeepSeek capability verification and live phone acceptance remain required.
+This is the first Provider Gateway P0 slice, not completion of all provider integrations. The accepted Android priority is Gemini, then OpenAI, then DeepSeek; registered custom providers follow unless explicitly selected. Hard-coded Gemini model IDs were removed so routing uses the live catalog or the user's explicit model selection. Legacy turns lacking provider/model metadata are labelled `unknown` rather than assigned an invented model. Separate Gemini, OpenAI and DeepSeek adapter contract verification, timeout/cancellation behavior and live phone acceptance remain required.
