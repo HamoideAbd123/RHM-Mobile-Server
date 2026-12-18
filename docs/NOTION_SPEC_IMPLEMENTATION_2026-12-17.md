@@ -3,7 +3,7 @@
 **Source of truth:** Notion *RHM — Standalone Runtime & AI Provider Gateway Execution Plan (2026-12-15)* and the Master Product/UI/UX specifications.  
 **Repository:** `HamoideAbd123/RHM-Mobile-Server`  
 **Verification date:** 2026-12-18  
-**Main SHA:** `5133a06ae4967de435cd563ad5e3624d824f7f44`  
+**Main SHA:** `ca7f6049c927dabf63a4e0292d60f1c84a76d289`  
 **Current app version:** `0.1.14+15`
 
 This matrix records evidence rather than approval intent. CI completion is not physical-device acceptance. A feature remains Partial until its required device/provider/security acceptance is recorded.
@@ -24,7 +24,7 @@ This matrix records evidence rather than approval intent. CI completion is not p
 | Embedded Python / Android runtime | Kotlin host, Chaquopy, Android ARM64 wheel and Debug APK pipeline; main CI #995 passed | Merged baseline | Cold start, process death, restart, memory/thermal behavior on target phone |
 | FastAPI local service | Embedded FastAPI/Uvicorn bound to 127.0.0.1:8765 with process-local bearer token | Merged baseline | End-to-end phone test, host/peer rejection, runtime lifecycle |
 | SQLite | App-private SQLite and migrations through main's supported schema; agent candidate adds 0008/0009 | Merged baseline / candidate extension | Real upgrade, interrupted migration, backup/restore on phone |
-| Conversations / Chat / SSE | ChatService, history, idempotency, project scope and SSE adapter | Merged baseline | Real providers, network interruption, retry and cancellation behavior |
+| Conversations / Chat / SSE | ChatService, history, idempotency, project scope and SSE; PR #40 integrates cancellation from client disconnect through HTTPX provider response close | Merged baseline | Real providers, network interruption, cancellation races and interruption latency on device |
 | Memory | Local Memory CRUD/search integrated through pinned Core | Merged baseline | Provenance, edit/delete and cross-project isolation on device |
 | Projects / Tasks | CRUD, project context, audited task updates; rename/archive/restore and delete | Merged baseline | Physical acceptance, historical conversation scope and audit behavior |
 | Provider onboarding / credential bridge | Built-in and custom provider management with Android secure storage boundary | Merged baseline | Live key-add/test/delete/rotate flows and confirm secret redaction |
@@ -34,9 +34,9 @@ This matrix records evidence rather than approval intent. CI completion is not p
 | Encrypted Backup/Restore | Full SQLite + file blob archive, AES-256-GCM/PBKDF2, manifest/hash/schema validation and recovery copy | Merged baseline | Wrong passphrase, tamper, process death, clean install and blob consistency |
 | Agent profiles/grants/plans | SQLite control plane, owner/project grants, bounded DAG definitions and approval records | Merged baseline | Device persistence and confirmation UX |
 | Android Agent execution | PR #26 merged: one fixed `project.context` read, one-use run authorization, fresh confirmation, grant revalidation, recovery, project-only context and bounded summary | Merged baseline / phone acceptance pending | Real-provider execution, revocation, process recovery, persisted run UI and audit redaction on target phone. Not general AgentLoop or MCP |
-| Voice / speech | Existing STT/TTS/audio library plus PTT candidate PR #35 using speech_to_text 7.3.0, interim transcript review, offline on-device option and existing Chat/SSE/TTS | Partial / candidate | Exact-head CI, PTT phone tests, Arabic/Sudanese evaluation; full-duplex/VAD/WebSocket/WebRTC still not implemented |
+| Voice / speech | Existing STT/TTS/audio library plus merged PTT in PR #40 using speech_to_text 7.3.0, interim transcript review, offline on-device option and existing Chat/SSE/TTS | Partial | PTT phone tests, Arabic/Sudanese evaluation, offline language verification and lifecycle/privacy acceptance; full-duplex/VAD/WebSocket/WebRTC still not implemented |
 | MCP tools/resources/prompts | No embedded Android MCP transport/registry or remote GitHub pilot in main | Not implemented | Design only after Agent gate; read-only GitHub pilot via pinned Tool Gateway, strict allowlists/OAuth/TLS/revocation/audit |
-| Automatic APK update | Main contains stable discovery, foreground/WorkManager checks, progress, cancel/resume, checksum and installer handoff; PR #29 candidate adds detached signed manifest and installed signer-lineage preflight | Merged baseline / security candidate | Exact-head CI, security review, production signer continuity, update-in-place and preservation of SQLite/files/secure keys on device |
+| Automatic APK update | Main contains stable discovery, foreground/WorkManager checks, progress, cancel/resume, checksum and installer handoff. PR #42 adds detached signed manifest, strict asset checks, JKS/PKCS12 signer tests and installed signer-lineage preflight. | Merged baseline / security candidate | Exact-head CI and security review, production signer continuity, update-in-place and preservation of SQLite/files/secure keys on device |
 | Stable production release | Release workflow exists; main version 0.1.14+15; no verified stable APK/checksum release currently | Blocked by release gate | Original signer fingerprint/keystore, protected secrets, phone acceptance, exact release CI and assets |
 | Desktop runtime | No desktop host in this Android repository baseline | Deferred by decision | Separate product decision and resource-appropriate desktop plan |
 | Multi-device synchronization | Not an Android MVP prerequisite; no sync transport implemented | Deferred by decision | Separate opt-in design, device identity, conflict rules, secret exclusion and independent tests |
@@ -85,3 +85,16 @@ No requirement is complete merely because it is approved or described. It must h
 | Android MCP client/server | Still hidden / not implemented in Android runtime | The Android pinned Core slice includes Tool Gateway/Registry but not MCP Host/server modules. A read-only GitHub pilot requires allowlists, HTTPS/SSRF controls, scoped credentials, revocation and audit first. |
 
 Older PR #25/#28/#30/#33 branches are superseded and closed; current replacements are #31/#35. A requirement is not marked complete by a green CI job alone when it also needs phone, provider credential, signing or privacy acceptance.
+
+
+## Verified continuation addendum — 2026-12-18 (PR #40 and signed updater candidate)
+
+| Requirement | Current state | Evidence / remaining gate |
+|---|---|---|
+| Chat/SSE cancellation | Merged in PR #40 | Exact-head CI [#50371635955](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50371635955) passed. Physical-device cancellation latency and network-interruption tests remain. |
+| Push-to-talk | Integrated in PR #40; still partial voice | Pinned speech_to_text 7.3.0, transcript review before send and optional on-device recognition. Test Arabic/Sudanese quality, offline languages, permission revocation and foreground/background transitions on device. Not full-duplex. |
+| Custom provider DNS pinning | Merged with the workspace/provider security work | All DNS answers must be globally routable; the selected IP is pinned while Host/SNI retain the provider hostname; redirects and environment proxies are disabled. Live provider/device checks remain. |
+| Signed APK release metadata | Candidate PR #42 | Current head `f31fcbdfe7378691fbc4eed1e11c6c34cf517eb5`; exact-head run [#50383981054](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50383981054) is in progress. Python/FastAPI/SQLite, canonical manifest and JKS/PKCS12 signing tests passed; Android wheel/Flutter/Kotlin/ARM64 APK stages remain pending. |
+| Production update acceptance | Blocked by explicit release gate | Must verify the original installed production signer, protected release secrets and update-in-place preservation of SQLite, local files, secure provider credentials and preferences. No stable release is authorized yet. |
+
+PR #40 supersedes the earlier Chat/PTT candidate branches. PR #42 supersedes updater PR #29. Green CI alone is not physical-device acceptance.
