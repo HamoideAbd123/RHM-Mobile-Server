@@ -3,6 +3,7 @@ import httpx
 import socket
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -476,6 +477,81 @@ class DynamicProviderRegistryTests(unittest.TestCase):
         self.assertFalse(worker.is_alive(), "provider read was not interrupted")
         self.assertTrue(closed.is_set())
         self.assertEqual(result, ["cancelled"])
+
+    def test_stream_cancellation_interrupts_a_real_blocked_httpx_socket(self):
+        started = threading.Event()
+        client_closed = threading.Event()
+
+        class BlockingHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                # Deliberately omit the newline: iter_lines() must wait inside
+                # the actual socket read until cancellation shuts it down.
+                self.wfile.write(b"data: ")
+                self.wfile.flush()
+                started.set()
+                try:
+                    if not self.rfile.read(1):
+                        client_closed.set()
+                except OSError:
+                    client_closed.set()
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), BlockingHandler)
+        server.daemon_threads = True
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+
+        cancellation = StreamCancellation()
+        provider = OpenAICompatibleProvider(
+            "custom_acme",
+            "test-cancel-secret",
+            f"http://127.0.0.1:{server.server_port}/v1",
+            timeout_seconds=10,
+        )
+        result = []
+
+        def consume():
+            try:
+                result.extend(
+                    provider.stream_chat(
+                        [ChatMessage(role="user", content="hello")],
+                        "acme-chat-latest",
+                        cancellation=cancellation,
+                    )
+                )
+            except StreamCancelled:
+                result.append("cancelled")
+            except Exception as error:
+                result.append(type(error).__name__)
+
+        worker = threading.Thread(target=consume, daemon=True)
+        try:
+            worker.start()
+            self.assertTrue(started.wait(timeout=2))
+            cancellation.cancel()
+            worker.join(timeout=3)
+
+            self.assertFalse(
+                worker.is_alive(),
+                "cancellation did not interrupt the real blocked HTTPX socket read",
+            )
+            self.assertEqual(result, ["cancelled"])
+            self.assertTrue(client_closed.wait(timeout=2))
+        finally:
+            cancellation.cancel()
+            server.shutdown()
+            server.server_close()
+            server_thread.join(timeout=2)
+
 
     def test_stream_cancellation_before_provider_start_does_not_open_http_client(self):
         cancellation = StreamCancellation()
