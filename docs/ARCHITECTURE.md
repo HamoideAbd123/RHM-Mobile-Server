@@ -2,7 +2,7 @@
 
 **Merged baseline:** standalone embedded Android runtime and project/task API parity in `main` (2026-12-18).  
 **Core source pin:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`.  
-**Expanded Notion-spec work:** `feature/notion-spec-completion-2026-12-17` / PR #22 (open; not merged or released).
+**Expanded Notion-spec work:** `feature/notion-spec-completion-2026-12-17` / PR #22 is merged; PR #26 adds bounded read-only Agent execution; PR #40 adds Chat cancellation and push-to-talk.
 
 ## 1. Product boundary
 
@@ -31,7 +31,7 @@ FastAPI + Uvicorn
   │
   ├── Core Projects / Tasks / Memory / Conversations / ChatService
   ├── Core audit event reader
-  ├── Android Agent profiles / grants / plans / approvals (no execution)
+  ├── Android Agent profiles / grants / plans / approvals plus one fixed, confirmed read-only project.context action
   ├── Android local file metadata API
   └── SQLite adapter
         │
@@ -67,7 +67,7 @@ The merged baseline includes:
 - Core audit event model/service used by supported mutations.
 - Required Core Alembic migrations through `0005_conversation_project_scope`.
 
-The proposed Android branch adds pinned Core domain contracts for Agent profiles, run lifecycle, project grants, human approval records and multi-agent task DAGs. The original Core repository and its migration history are not changed by Android integration.
+The merged Android implementation includes pinned Core domain contracts for Agent profiles, run lifecycle, project grants, human approval records and multi-agent task DAGs. PR #26 adds a separate, bounded read-only execution path. The original Core repository and its migration history are not changed by Android integration.
 
 ## 4. SQLite and migrations
 
@@ -76,7 +76,7 @@ The proposed Android branch adds pinned Core domain contracts for Agent profiles
 - Existing Core/Android migration graph is extended in the proposal by:
   - `0006_android_agent_foundation`: owner-scoped Agent profiles, project grants, planned runs, approvals and DAG task plans.
   - `0007_android_local_files`: owner-scoped local file metadata, project relation, opaque storage key, size and SHA-256.
-- The current proposed schema revision is `0007_android_local_files`. A backup is accepted only with this complete required table set.
+- The original `0007_android_local_files` checkpoint is historical. Agent execution adds later migration revisions, including the one-use action-authorization table. Keep the schema revision synchronized with the current vendored migration graph and backup validator.
 - Core chat uses per-conversation in-process locks because SQLite does not provide PostgreSQL row-level `SELECT FOR UPDATE`.
 - Mutations are short transactions; provider/network I/O is not performed while holding a SQLite write transaction.
 
@@ -97,7 +97,7 @@ Cloud fallback is opt-in. Provider authentication errors, quota/rate limits, net
 
 Built-in provider profiles are Gemini, DeepSeek and OpenAI. Dynamic onboarding and custom OpenAI-compatible providers were merged in PR #17. Credentials are kept in Android secure storage, passed to Python through the private MethodChannel and retained in Python process memory only.
 
-Custom providers support the OpenAI-compatible `GET /models` and `POST /chat/completions` contract only. The PR #22 candidate requires HTTPS, rejects any non-global DNS answer, pins the selected IP for discovery/chat, preserves the configured hostname for HTTP Host and TLS SNI, disables redirects, and bypasses environment proxies. This is branch-only hardening until PR #22 is merged.
+Custom providers support the OpenAI-compatible `GET /models` and `POST /chat/completions` contract only. The PR #22 candidate requires HTTPS, rejects any non-global DNS answer, pins the selected IP for discovery/chat, preserves the configured hostname for HTTP Host and TLS SNI, disables redirects, and bypasses environment proxies. This DNS/IP pinning hardening is merged in PR #22 and covered by Android Core integration tests.
 
 ## 7. Project and task lifecycle
 
@@ -110,13 +110,13 @@ The branch does not invent due dates, dependencies, assignment or recurrence bec
 
 ## 8. Activity and audit
 
-The proposed branch adds a bounded, authenticated `GET /activity` feed with optional event/entity filters and offset pagination. It returns a redacted subset of safe event metadata and changed field names; it does not expose raw event payloads or arbitrary stored text. The Flutter screen presents a filterable activity timeline.
+The merged implementation provides a bounded, authenticated `GET /activity` feed with optional event/entity filters and offset pagination. It returns a redacted subset of safe event metadata and changed field names; it does not expose raw event payloads or arbitrary stored text. The Flutter screen presents a filterable activity timeline.
 
 The event feed currently reflects Core audit events already emitted by supported mutations. It is not yet a complete system-wide activity log for AgentLoop or MCP, because those execution systems are not integrated.
 
 ## 9. Local file repository
 
-The proposed branch adds:
+The merged implementation provides:
 - SQLite metadata rows linked optionally to projects.
 - Opaque generated storage keys inside app-private `rhm_files`; user filenames are not used as paths.
 - A strict passive-content allowlist: PDF, UTF-8 text/Markdown/CSV/JSON, PNG, JPEG and WebP.
@@ -139,7 +139,7 @@ The proposed branch adds durable SQLite storage for:
 
 ## 11. Full encrypted application backup
 
-The proposed branch bundles:
+The merged implementation bundles:
 - A consistent SQLite snapshot containing Core data, Agent control-plane records and local file metadata.
 - Every verified local file blob registered in `local_files`.
 - A manifest containing migration revision, database hash, file count and each blob's opaque key, byte count and SHA-256.
@@ -150,8 +150,8 @@ Provider credentials and process Bearer tokens are excluded because they are not
 
 ## 12. Navigation and excluded modules
 
-The proposed branch exposes Activity, local Files and the Agent planning/approval control plane in embedded Android mode. It continues to hide:
-- Actual Agent execution / AgentLoop.
+The merged Android navigation exposes Activity, local Files and the Agent control plane in embedded mode. PR #26 allows only one fixed, freshly confirmed read-only project.context action. It continues to hide:
+- General AgentLoop, LLM-selected or multi-step tool execution and write-capable actions.
 - MCP server/tools/resources/prompts and all external write actions.
 - Registered-device administration, Notifications and server-side Python/Next.js updates.
 - Cross-device synchronization and laptop continuity.
@@ -164,6 +164,7 @@ The signed Android release workflow is merged. PR #19's update settings and diag
 - Reads the fixed public GitHub Releases endpoint without sending the local API token.
 - Checks the exact APK and SHA-256 assets.
 - Downloads and validates the APK, then opens Android's package installer.
+- PR #42 is the unmerged candidate for a detached signed release manifest and installed-signer-lineage preflight; do not treat this as part of main until exact-head CI passes and it is merged.
 - Requires the user to approve installation on a normal personal Android device.
 
 A workflow existing in the repository is not proof that a stable release is published. Verify the release tag and assets. Debug and production package IDs are separate and use separate app storage.
@@ -173,4 +174,13 @@ CI runs host Python integration tests, Flutter tests/analyze, Kotlin tests and a
 
 ## Android read-only Agent runtime v1
 
-See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md). The feature branch executes one confirmed `project.context` read-only operation and one cloud summary call; it does not enable general AgentLoop or MCP.
+See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md). PR #26 merged the fixed, confirmed `project.context` read-only operation and one cloud summary call; this does not enable a general AgentLoop or MCP.
+
+
+## 14. Verified continuation — 2026-12-18
+
+- Main is `ca7f6049c927dabf63a4e0292d60f1c84a76d289`; PR #22, PR #26 and PR #40 are merged.
+- The embedded runtime now contains the merged workspace, Activity, Files, encrypted Backup/Restore and Agent control plane. Agent v1 is restricted to one freshly confirmed `project.context` read-only action; there is no general AgentLoop or write-capable tool executor.
+- PR #40 integrates Chat/SSE cancellation and push-to-talk. Its exact-head CI passed in run [#50371635955](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50371635955). On-device cancellation latency and voice acceptance remain open.
+- Custom OpenAI-compatible provider URLs are pinned to validated public DNS addresses for discovery and chat; the configured host is preserved for HTTP Host/TLS SNI, redirects are disabled, and environment proxies are not trusted.
+- PR #42 is the open signed-updater hardening candidate. It is not yet merged or a published production release. The update-in-place test must preserve SQLite, local files, secure provider credentials and preferences.
