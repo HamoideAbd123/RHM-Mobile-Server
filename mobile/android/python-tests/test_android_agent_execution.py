@@ -233,6 +233,43 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
                 executor._execute_project_context(context)
         execute_tool.assert_not_called()
 
+    def test_grant_revoked_after_authorization_consumption_blocks_tool_dispatch(self):
+        import uuid
+        from sqlalchemy import text
+
+        project_id, _agent_id, run_id = self._create_run(suffix="revoke-after-consume")
+        control = self.app.state.agent_control_plane
+        executor = self.app.state.agent_executor
+        context = control.start_run_for_execution(run_id, confirmed=True)
+        original_consume = control.consume_action_envelope
+
+        def consume_then_revoke(*args, **kwargs):
+            approved = original_consume(*args, **kwargs)
+            with self.app.state.core_store.session() as db:
+                db.execute(
+                    text(
+                        "DELETE FROM agent_project_grants WHERE owner_id=:owner "
+                        "AND project_id=:project AND agent_id=:agent"
+                    ),
+                    {
+                        "owner": "android-local-owner-v1",
+                        "project": uuid.UUID(project_id).hex,
+                        "agent": context["agent_id"],
+                    },
+                )
+                db.commit()
+            return approved
+
+        with patch.object(
+            control,
+            "consume_action_envelope",
+            side_effect=consume_then_revoke,
+        ), patch.object(executor._registry, "execute") as execute_tool:
+            with self.assertRaises(PermissionError):
+                executor._execute_project_context(context)
+
+        execute_tool.assert_not_called()
+
     def test_android_agent_runtime_rejects_local_ollama_profiles(self):
         from sqlalchemy import text
 
