@@ -124,3 +124,4 @@ The Android model picker displays provider-declared display names, context/outpu
 - When no model is explicitly selected, routing chooses one model ID from the first eligible provider. It does not silently try alternate models after a failure.
 - Cross-provider fallback is only available when both the individual chat request and the application policy explicitly enable it.
 - A selected provider/model failure is surfaced as an error by default; RHM does not switch to another billable service without opt-in.
+- Explicit provider fallback is now supported only when both the individual chat request and the app setting `rhm_cloud_fallback_enabled` are true; otherwise exactly one provider/model route is returned.
