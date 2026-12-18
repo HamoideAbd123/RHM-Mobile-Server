@@ -186,6 +186,45 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         current = self.client.get(f"/agent-runs/{run_id}", headers=self.headers)
         self.assertEqual(current.json()["status"], "planned")
 
+    def test_grant_revoked_after_project_read_blocks_cloud_submission(self):
+        import uuid
+        from sqlalchemy import text
+
+        project_id, _agent_id, run_id = self._create_run(suffix="revoke-before-cloud")
+        executor = self.app.state.agent_executor
+        control = self.app.state.agent_control_plane
+        original_read = executor._execute_project_context
+
+        def read_then_revoke(context):
+            data, envelope_digest = original_read(context)
+            with self.app.state.core_store.session() as db:
+                db.execute(
+                    text(
+                        "DELETE FROM agent_project_grants WHERE owner_id=:owner "
+                        "AND project_id=:project AND agent_id=:agent"
+                    ),
+                    {
+                        "owner": "android-local-owner-v1",
+                        "project": uuid.UUID(project_id).hex,
+                        "agent": context["agent_id"],
+                    },
+                )
+                db.commit()
+            return data, envelope_digest
+
+        with patch.object(
+            executor,
+            "_execute_project_context",
+            side_effect=read_then_revoke,
+        ), patch(
+            "rhm_android_agent_executor.ChatService._generate"
+        ) as generate:
+            result = executor.execute(run_id, confirmed=True)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertIsNone(result["result"])
+        generate.assert_not_called()
+
     def test_cancellation_during_provider_request_discards_late_result(self):
         _project_id, _agent_id, run_id = self._create_run(suffix="cancel-provider")
         control = self.app.state.agent_control_plane
@@ -302,7 +341,6 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
 
     def test_action_envelope_rejects_tampering_and_expiration(self):
         import dataclasses
-        import time
 
         _project_id, _agent_id, run_id = self._create_run(suffix="envelope-expiry")
         context = self.app.state.agent_control_plane.start_run_for_execution(
