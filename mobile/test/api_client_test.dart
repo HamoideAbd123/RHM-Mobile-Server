@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,15 @@ import 'package:http/testing.dart';
 import 'package:rhm_mobile/api_client.dart';
 
 const token = 'rhm_test_token_that_is_at_least_32_urlsafe_chars';
+
+class _StreamingMockClient extends http.BaseClient {
+  _StreamingMockClient(this.handler);
+
+  final Future<http.StreamedResponse> Function(http.BaseRequest request) handler;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => handler(request);
+}
 
 void main() {
   test('restricts the shared API token to loopback hosts', () {
@@ -467,6 +477,73 @@ void main() {
     expect(turn.assistantMessage.provider, 'openai');
     expect(turn.assistantMessage.model, 'gpt-test');
     expect(turn.replayed, isFalse);
+    client.close();
+  });
+
+  test('cancelling a conversation stream closes the underlying HTTP body', () async {
+    final body = StreamController<List<int>>();
+    final listening = Completer<void>();
+    final cancelled = Completer<void>();
+    body.onListen = () {
+      if (!listening.isCompleted) listening.complete();
+    };
+    body.onCancel = () {
+      if (!cancelled.isCompleted) cancelled.complete();
+    };
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8765',
+      token: token,
+      httpClient: _StreamingMockClient((request) async {
+        expect(request.url.path, endsWith('/messages/stream'));
+        return http.StreamedResponse(
+          body.stream,
+          200,
+          request: request,
+          headers: const {'content-type': 'text/event-stream'},
+        );
+      }),
+    );
+    final cancellation = RhmStreamCancellation();
+    final pending = client.sendConversationMessageStream(
+      '11111111-1111-4111-8111-111111111111',
+      'أوقف هذا الرد',
+      requestId: '55555555-5555-4555-8555-555555555555',
+      cancellation: cancellation,
+    );
+
+    await listening.future.timeout(const Duration(seconds: 1));
+    cancellation.cancel();
+
+    await expectLater(
+      pending,
+      throwsA(isA<RhmStreamCancelledException>()),
+    );
+    await cancelled.future.timeout(const Duration(seconds: 1));
+    client.close();
+  });
+
+  test('does not send a request when a stream was cancelled before starting', () async {
+    var requestSent = false;
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8765',
+      token: token,
+      httpClient: MockClient((_) async {
+        requestSent = true;
+        return http.Response('', 200);
+      }),
+    );
+    final cancellation = RhmStreamCancellation()..cancel();
+
+    await expectLater(
+      client.sendConversationMessageStream(
+        '11111111-1111-4111-8111-111111111111',
+        'رسالة ملغاة',
+        requestId: '66666666-6666-4666-8666-666666666666',
+        cancellation: cancellation,
+      ),
+      throwsA(isA<RhmStreamCancelledException>()),
+    );
+    expect(requestSent, isFalse);
     client.close();
   });
 

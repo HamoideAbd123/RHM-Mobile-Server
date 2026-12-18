@@ -10,6 +10,7 @@ class RhmChatComposer extends StatelessWidget {
     required this.onTextChanged,
     required this.directionFor,
     required this.onSend,
+    required this.onStop,
   });
 
   final TextEditingController controller;
@@ -17,6 +18,7 @@ class RhmChatComposer extends StatelessWidget {
   final ValueChanged<String> onTextChanged;
   final TextDirection Function(String) directionFor;
   final VoidCallback onSend;
+  final VoidCallback onStop;
 
   @override
   Widget build(BuildContext context) {
@@ -77,21 +79,22 @@ class RhmChatComposer extends StatelessWidget {
               ),
               const SizedBox(width: RhmDesignTokens.spacing4),
               IconButton.filled(
-                tooltip: isBusy ? 'جارٍ الإرسال' : 'إرسال الرسالة',
-                onPressed: isBusy ? null : onSend,
+                tooltip: isBusy ? 'إيقاف التوليد' : 'إرسال الرسالة',
+                onPressed: isBusy ? onStop : onSend,
                 style: IconButton.styleFrom(
                   minimumSize: const Size(
                     RhmDesignTokens.minimumTouchTarget,
                     RhmDesignTokens.minimumTouchTarget,
                   ),
-                  backgroundColor: theme.colorScheme.primary,
-                  foregroundColor: theme.colorScheme.onPrimary,
+                  backgroundColor: isBusy
+                      ? theme.colorScheme.errorContainer
+                      : theme.colorScheme.primary,
+                  foregroundColor: isBusy
+                      ? theme.colorScheme.onErrorContainer
+                      : theme.colorScheme.onPrimary,
                 ),
                 icon: isBusy
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
+                    ? const Icon(Icons.stop_rounded)
                     : const Icon(Icons.arrow_upward_rounded),
               ),
             ],
