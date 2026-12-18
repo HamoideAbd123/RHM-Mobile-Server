@@ -59,13 +59,13 @@ Still required on the target Android device:
 - Main declares `0.1.14+15`.
 - Production package: `com.rhm.rhm_mobile`; CI Debug package: `com.rhm.rhm_mobile.debug`.
 - The latest-release endpoint did not return a stable Release; no production APK/checksum pair is verified as published.
-- A SHA-256 sidecar from the same GitHub Release is not independent publisher authentication. PR #42 is the unmerged candidate adding a detached signed release manifest, JKS/PKCS12 signing-tool tests and installed signer-lineage preflight. Exact-head CI and physical-device update-in-place remain open.
+- A SHA-256 sidecar from the same GitHub Release is not independent publisher authentication. PR #44 is the current unmerged candidate adding a detached signed release manifest, strict platform/ABI/channel/minimum-version checks, JKS/PKCS12 signing-tool tests and installed signer-lineage preflight. Exact-head CI [#50387018096](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50387018096) and physical-device update-in-place remain open.
 - Production release tagging is blocked until physical-device acceptance, original signer/keystore continuity and update-in-place data preservation are documented. Never generate a replacement signing key merely to make CI pass.
 
 ## Active development PRs
 
 - [PR #40 — cancellable Chat/SSE and push-to-talk](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/40) is merged into main at `ca7f6049c927dabf63a4e0292d60f1c84a76d289`; exact-head CI #50371635955 passed.
-- [PR #42 — signed release manifest and signer continuity](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/42), current head `f31fcbdfe7378691fbc4eed1e11c6c34cf517eb5`, is open and unmerged. Exact-head CI #50383981054 is in progress. The older updater PR #29 is superseded.
+- [PR #44 — signed release manifest and signer continuity](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44), current head `488300d5af133fe4d0797b8f3c78d46af7f7943f`, is open and unmerged. Exact-head CI #50387018096 is in progress. PR #42 was closed as superseded because its branch had diverged from main.
 
 ## Deferred by product decision
 
@@ -83,7 +83,7 @@ Desktop runtime, multi-device synchronization, Tailscale, Postgres continuity, l
 
 PR #40 is merged into main. Its exact-head CI #50371635955 passed, and main CI #50373350839 passed on the current main SHA. Chat/SSE cancellation and push-to-talk are now part of main; physical Android testing is still required for cancellation latency, Arabic/Sudanese recognition, offline recognition, permissions and lifecycle interruptions.
 
-PR #42 is the only active development PR. It adds signed release metadata and installed signer-lineage verification. Current head is `f31fcbdfe7378691fbc4eed1e11c6c34cf517eb5`; exact-head CI #50383981054 is running. The host Python/FastAPI/SQLite tests, canonical manifest test and JKS/PKCS12 signing tests passed in that run. Android wheel, Flutter, Kotlin, ARM64 APK and artifact gates are not yet confirmed.
+PR #44 is the active signed-updater candidate. It is based directly on current main, carries platform/ABI/channel/minimum-version metadata and installed signer-lineage verification. Exact-head CI #50387018096 is running on `488300d5af133fe4d0797b8f3c78d46af7f7943f`; host Python/FastAPI/SQLite and manifest/signer tests are being checked. Android wheel, Flutter, Kotlin, ARM64 APK and artifact gates must all pass before merge.
 
 The older Chat candidate PR #31 and updater candidate PR #29 are superseded/closed. PR #35's PTT work is integrated into the PR #40 release line. No stable production release or data-preserving update-in-place test is claimed.
 
