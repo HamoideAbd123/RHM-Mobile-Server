@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -53,4 +54,94 @@ void main() {
     expect(find.text('لا توجد طلبات مراجعة بعد.'), findsOneWidget);
     api.close();
   });
+  testWidgets('requires per-run confirmation before read-only project execution', (tester) async {
+    const runId = 'run-readonly-1';
+    const projectId = '00000000-0000-4000-8000-000000000001';
+    var executionCalls = 0;
+    Map<String, dynamic> currentRun = {
+      'run_id': runId,
+      'agent_id': 'agent-readonly',
+      'project_id': projectId,
+      'title': 'Summarize project context',
+      'prompt': 'Summarize current project work',
+      'status': 'planned',
+      'can_execute': true,
+    };
+    final api = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: _token,
+      httpClient: MockClient((request) async {
+        expect(request.headers['authorization'], 'Bearer $_token');
+        switch (request.url.path) {
+          case '/agents':
+            return http.Response(
+              jsonEncode([
+                {
+                  'agent_id': 'agent-readonly',
+                  'name': 'Project analyst',
+                  'role': 'analyst',
+                  'instructions': 'Summarize only.',
+                  'capabilities': ['project.read'],
+                  'allowed_tools': ['project.context'],
+                  'enabled': true,
+                },
+              ]),
+              200,
+            );
+          case '/projects':
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': projectId,
+                  'name': 'RHM',
+                  'description': 'Personal AI workspace',
+                  'status': 'active',
+                },
+              ]),
+              200,
+            );
+          case '/agent-runs':
+            return http.Response(jsonEncode([currentRun]), 200);
+          case '/agent-approvals':
+          case '/agent-plans':
+            return http.Response('[]', 200);
+          case '/agent-runs/$runId/execute':
+            expect(request.method, 'POST');
+            expect(jsonDecode(request.body), {'confirm': true});
+            executionCalls++;
+            currentRun = {
+              ...currentRun,
+              'status': 'completed',
+              'can_execute': false,
+              'result': 'The project has two open tasks.',
+            };
+            return http.Response(jsonEncode(currentRun), 200);
+          default:
+            return http.Response('{}', 404);
+        }
+      }),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: RhmAgentsScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الخطط'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('تنفيذ قراءة آمنة'), findsOneWidget);
+    await tester.tap(find.text('تنفيذ قراءة آمنة'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('تأكيد تشغيل الوكيل — قراءة فقط'), findsOneWidget);
+    expect(find.textContaining('لن ينفذ تغييرات'), findsOneWidget);
+    expect(executionCalls, 0);
+
+    await tester.tap(find.text('تأكيد التشغيل'));
+    await tester.pumpAndSettle();
+
+    expect(executionCalls, 1);
+    expect(find.text('اكتمل تشغيل الوكيل'), findsOneWidget);
+    expect(find.text('The project has two open tasks.'), findsOneWidget);
+    api.close();
+  });
+
 }
