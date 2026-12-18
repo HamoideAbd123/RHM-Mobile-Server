@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
+import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 
@@ -32,6 +34,7 @@ import '../../settings_screen.dart';
 import '../../workspace_screens.dart';
 import '../../rhm_primary_navigation.dart';
 import '../../rhm_theme.dart';
+import '../../voice_input_draft.dart';
 
 part 'chat_screen_storage.dart';
 part 'chat_screen_updates.dart';
@@ -133,6 +136,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   RhmStreamCancellation? _activeStreamCancellation;
   bool _offlineRecognition = false;
   bool _voiceReplyPending = false;
+  bool _voiceInitializing = false;
+  bool _voiceListening = false;
+  bool _speechInitialized = false;
+  int _voiceInputEpoch = 0;
+  final RhmVoiceInputDraft _voiceInputDraft = RhmVoiceInputDraft();
   String _voiceSpeechBuffer = '';
   Future<void> _voiceSpeechQueue = Future<void>.value();
   int _voicePlaybackEpoch = 0;
@@ -221,7 +229,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _token.dispose();
     _scrollController.removeListener(_handleScrollPosition);
     _scrollController.dispose();
-    _speech.stop();
+    _voiceInputEpoch++;
+    _speech.cancel();
     _tts.stop();
     super.dispose();
   }
@@ -234,6 +243,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      if (_voiceListening || _voiceInitializing) {
+        _voiceInputEpoch++;
+        unawaited(_speech.cancel());
+        _setState(() {
+          _voiceListening = false;
+          _voiceInitializing = false;
+          if (_voiceInputDraft.hasRecognizedText) {
+            _voiceReplyPending = true;
+            _status = 'توقف الاستماع عند مغادرة التطبيق؛ احتفظ RHM بالنص المتعرف عليه للمراجعة.';
+          }
+        });
+      }
       unawaited(_flushComposerDraft());
       return;
     }
@@ -522,6 +543,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 directionFor: _directionFor,
                 onSend: _sendMessage,
                 onStop: _stopGeneration,
+                isListening: _voiceListening || _voiceInitializing,
+                onVoiceInput: _toggleVoiceInput,
               ),
             ],
           ),
