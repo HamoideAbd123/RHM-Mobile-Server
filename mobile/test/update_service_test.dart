@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -504,6 +505,58 @@ void main() {
         throwsA(isA<RhmUpdateException>()),
       );
       expect(await directory.list().isEmpty, isTrue);
+      updater.close();
+    });
+
+    test('cancels safely while the signed manifest is being fetched', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final manifestRequested = Completer<void>();
+      final releaseManifestResponse = Completer<http.Response>();
+      final client = MockClient((request) async {
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(checksumText, 200, request: request);
+        }
+        if (request.url == update.manifestDownloadUri) {
+          manifestRequested.complete();
+          return releaseManifestResponse.future;
+        }
+        if (request.url == update.signatureDownloadUri) {
+          return _signatureResponse(request);
+        }
+        if (request.url == update.apkDownloadUri) {
+          return http.Response.bytes(bytes, 200, request: request);
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      final pendingDownload = updater.downloadVerifiedApk(update);
+      await manifestRequested.future;
+      await updater.cancelDownload();
+      releaseManifestResponse.complete(
+        _manifestResponse(
+          http.Request('GET', update.manifestDownloadUri),
+          bytes,
+          update.tagName,
+        ),
+      );
+
+      await expectLater(
+        pendingDownload,
+        throwsA(isA<RhmUpdateCancelledException>()),
+      );
+      expect(
+        await File('${directory.path}/rhm-update-0.1.6.apk').exists(),
+        isFalse,
+      );
       updater.close();
     });
 
