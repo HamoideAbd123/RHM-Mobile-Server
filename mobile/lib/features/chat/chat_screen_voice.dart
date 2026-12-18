@@ -127,9 +127,9 @@ extension _ChatScreenVoice on _ChatScreenState {
 
       await _speech.listen(
         onResult: (result) => _applyVoiceRecognitionResult(result, epoch),
+        listenFor: const Duration(seconds: 45),
         listenOptions: SpeechListenOptions(
           localeId: selectedLocale.localeId,
-          listenFor: const Duration(seconds: 45),
           partialResults: true,
           cancelOnError: true,
           onDevice: _offlineRecognition,
