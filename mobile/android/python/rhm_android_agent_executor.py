@@ -203,6 +203,26 @@ class AndroidReadOnlyAgentExecutor:
             tool_name=spec.name,
             arguments=arguments,
         )
+        # Persist a fresh user confirmation for this exact digest, then consume
+        # it atomically before the allowlisted Tool Gateway call.
+        self._control_plane.approve_action_envelope(
+            context["run_id"],
+            envelope_digest=envelope_digest,
+            arguments_sha256=envelope.arguments_sha256,
+            tool_name=spec.name,
+            policy_version=envelope.policy_version,
+            issued_at=envelope.issued_at,
+            expires_at=envelope.expires_at,
+            owner_id=context["owner_id"],
+        )
+        authorized = self._control_plane.consume_action_envelope(
+            context["run_id"],
+            envelope_digest=envelope_digest,
+            arguments_sha256=envelope.arguments_sha256,
+            tool_name=spec.name,
+            policy_version=envelope.policy_version,
+            owner_id=context["owner_id"],
+        )
         # Only the pinned Core ToolRegistry/Tool Gateway can execute the tool.
         with self._core_store.session() as db:
             self._ensure_still_running(context["run_id"], context["owner_id"])
