@@ -127,6 +127,13 @@ void main() {
     await tester.tap(find.text('الخطط'));
     await tester.pumpAndSettle();
 
+    // The run cards follow the multi-agent plan form in a scrollable list.
+    // Scroll into the run card before looking for its per-run execution action.
+    await tester.scrollUntilVisible(
+      find.text('تنفيذ قراءة آمنة'),
+      420,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('تنفيذ قراءة آمنة'), findsOneWidget);
     await tester.tap(find.text('تنفيذ قراءة آمنة'));
     await tester.pumpAndSettle();
