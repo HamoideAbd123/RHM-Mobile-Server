@@ -110,14 +110,15 @@ _DYNAMIC_PROVIDERS_LOCK = Lock()
 _DYNAMIC_PROVIDER_ID = re.compile(r"^custom_[a-z0-9][a-z0-9_-]{2,47}$")
 
 
-def _assert_public_dns_resolution(hostname: str, port: int) -> None:
-    """Reject custom endpoints whose DNS answers include non-global addresses.
+@dataclass(frozen=True)
+class PinnedCustomProviderEndpoint:
+    base_url: str
+    host_header: str
+    sni_hostname: str
 
-    This validation is repeated at configuration, discovery and provider
-    construction time. It reduces accidental/private-network SSRF exposure;
-    a DNS rebinding race between resolution and the HTTP client's connection
-    remains a limitation unless the transport pins the resolved address.
-    """
+
+def _resolve_public_dns_addresses(hostname: str, port: int) -> tuple[str, ...]:
+    """Resolve once and return only after every answer is confirmed globally routable."""
     try:
         answers = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
     except OSError:
@@ -135,7 +136,40 @@ def _assert_public_dns_resolution(hostname: str, port: int) -> None:
 
     if not addresses:
         raise ValueError("Custom provider hostname has no usable DNS addresses")
+    return tuple(sorted(addresses, key=lambda item: (ipaddress.ip_address(item).version, ipaddress.ip_address(item).packed)))
 
+
+def _assert_public_dns_resolution(hostname: str, port: int) -> None:
+    _resolve_public_dns_addresses(hostname, port)
+
+
+def pin_custom_base_url(value: str) -> PinnedCustomProviderEndpoint:
+    """Pin the network destination to a validated IP while retaining HTTPS host identity.
+
+    HTTPX connects to the explicit IP in ``base_url``. The original hostname is
+    retained in Host and the TLS SNI extension, so certificate verification and
+    virtual-host routing still use the configured provider hostname.
+    """
+    normalized = validate_custom_base_url(value, resolve_dns=False)
+    parsed = urlsplit(normalized)
+    hostname = (parsed.hostname or "").lower().rstrip(".")
+    try:
+        hostname = hostname.encode("idna").decode("ascii")
+        port = parsed.port or 443
+    except (UnicodeError, ValueError):
+        raise ValueError("Custom provider hostname or port is invalid") from None
+
+    addresses = _resolve_public_dns_addresses(hostname, port)
+    selected_ip = ipaddress.ip_address(addresses[0])
+    ip_host = f"[{selected_ip.compressed}]" if selected_ip.version == 6 else selected_ip.compressed
+    authority = ip_host if port == 443 else f"{ip_host}:{port}"
+    pinned_base_url = urlunsplit(("https", authority, parsed.path, "", "")).rstrip("/")
+    host_header = hostname if port == 443 else f"{hostname}:{port}"
+    return PinnedCustomProviderEndpoint(
+        base_url=pinned_base_url,
+        host_header=host_header,
+        sni_hostname=hostname,
+    )
 
 def validate_custom_base_url(value: str, *, resolve_dns: bool = True) -> str:
     if not isinstance(value, str) or len(value) > 512:
@@ -303,23 +337,25 @@ def discover_openai_compatible(provider: str) -> ProviderStatus:
         return ProviderStatus(provider, "cloud", "not_configured", False, [], display_name=display_name)
 
     try:
-        base_url = (
-            validate_custom_base_url(raw_base_url, resolve_dns=True)
-            if dynamic is not None
-            else _compatible_base_url(raw_base_url)
-        )
+        endpoint = pin_custom_base_url(raw_base_url) if dynamic is not None else None
+        base_url = endpoint.base_url if endpoint is not None else _compatible_base_url(raw_base_url)
+        request_headers = {"Authorization": f"Bearer {api_key.strip()}"}
+        request_extensions = {}
+        if endpoint is not None:
+            request_headers["Host"] = endpoint.host_header
+            request_extensions["sni_hostname"] = endpoint.sni_hostname
     except (AttributeError, TypeError, ValueError):
         return ProviderStatus(
             provider, "cloud", "error", True, [], "invalid_configuration"
         )
 
     try:
-        response = httpx.get(
-            f"{base_url}/models",
-            headers={"Authorization": f"Bearer {api_key.strip()}"},
-            timeout=2.0,
-            follow_redirects=False,
-        )
+        with httpx.Client(timeout=2.0, follow_redirects=False) as client:
+            response = client.get(
+                f"{base_url}/models",
+                headers=request_headers,
+                extensions=request_extensions,
+            )
         response.raise_for_status()
         models = _chat_model_ids(response.json())
     except httpx.TimeoutException:
