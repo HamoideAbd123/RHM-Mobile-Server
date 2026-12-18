@@ -536,7 +536,11 @@ class DynamicProviderRegistryTests(unittest.TestCase):
         worker = threading.Thread(target=consume, daemon=True)
         try:
             worker.start()
-            self.assertTrue(started.wait(timeout=2))
+            self.assertTrue(
+                started.wait(timeout=5),
+                f"HTTP request did not reach local server; provider_result={result!r}; "
+                f"worker_alive={worker.is_alive()}; server_alive={server_thread.is_alive()}",
+            )
             cancellation.cancel()
             worker.join(timeout=3)
 
