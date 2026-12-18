@@ -746,7 +746,8 @@ class AndroidAgentControlPlane:
                     "run_id": run_id,
                     "agent_id": agent_id,
                     "project_id": str(project_id),
-                    "execution_enabled": False,
+                    "execution_enabled": True,
+                    "execution_mode": "read_only_project_context_v1",
                 },
             )
             db.commit()
