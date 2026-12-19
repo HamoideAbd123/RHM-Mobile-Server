@@ -28,13 +28,13 @@ The pinned Core source is recorded in `mobile/android/python/RHM_CORE_SOURCE_SHA
 
 ## Verified implementation
 
-The latest main commit is `10bbcea2d4edd819c0bdedf789bb126281ec619c`, which merges PR #54 (AUD-011 project/task cursor pagination) on top of PR #53 schema hardening. Main merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs, including Python static analysis, FastAPI/SQLite, Flutter tests/analysis, Kotlin tests and Android ARM64 Debug packaging/package identity. Application version remains `0.1.14+15`; no production tag or version bump was created.
+The latest main commit is `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`, which includes merged PRs #53–#56 (SQLite revision hardening, project/task cursor pagination, documentation reconciliation and provider-stream cancellation tests). Exact-main CI [#50522231489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522231489) passed both jobs on this SHA, including Python static analysis, FastAPI/SQLite, Flutter tests/analysis, Kotlin tests and Android ARM64 Debug packaging. Application version remains `0.1.14+15`; no production tag or version bump was created.
 
 Merged implementation includes:
 
 - Embedded Kotlin/Chaquopy runtime, authenticated loopback FastAPI and app-private SQLite.
 - Projects, Tasks, Memory, Conversations, Chat/SSE, Activity, local Files and encrypted full-app Backup/Restore.
-- Dynamic Gemini, OpenAI and DeepSeek onboarding, Android secure credential storage and custom OpenAI-compatible profiles.
+- Dynamic Gemini, OpenAI and DeepSeek onboarding, Android secure credential storage and custom OpenAI-compatible profiles with validated DNS/IP pinning (PR #22).
 - Chat/SSE cancellation and push-to-talk voice (PR #40). Push-to-talk is not full-duplex Realtime/VAD/WebRTC.
 - Agent v1 (PR #26): one freshly confirmed, fixed read-only `project.context` action followed by one cloud summary. It is not a general AgentLoop or MCP runtime.
 - Signed Android update manifest, redirect-hop validation, package/version/hash checks and signer-lineage preflight (PR #44).
