@@ -390,11 +390,10 @@ class RhmUpdateService {
         }
 
         final location = streamed.headers['location'];
-        final targetUri = location == null
+        final locationUri = location == null ? null : Uri.tryParse(location);
+        final targetUri = locationUri == null
             ? null
-            : Uri.tryParse(location) == null
-                ? null
-                : currentUri.resolveUri(Uri.parse(location));
+            : currentUri.resolveUri(locationUri);
         if (redirectsFollowed >= redirectLimit ||
             targetUri == null ||
             !_isTrustedAssetResponse(targetUri)) {
@@ -429,31 +428,45 @@ class RhmUpdateService {
     int? maxBodyBytes,
     Future<void>? cancellation,
   }) async {
-    final streamed = await _sendStreamed(
-      request,
-      timeout: timeout,
-      cancellation: cancellation,
-    );
-    final builder = BytesBuilder(copy: false);
-    var received = 0;
-    await _awaitWithCancellation(() async {
-      await for (final chunk in streamed.stream.timeout(timeout)) {
-        received += chunk.length;
-        if (maxBodyBytes != null && received > maxBodyBytes) {
-          throw const RhmUpdateException('تجاوز ملف بيانات التحديث الحجم المسموح.');
+    try {
+      final streamed = await _sendStreamed(
+        request,
+        timeout: timeout,
+        cancellation: cancellation,
+      );
+      final builder = BytesBuilder(copy: false);
+      var received = 0;
+      await _awaitWithCancellation(() async {
+        await for (final chunk in streamed.stream.timeout(timeout)) {
+          received += chunk.length;
+          if (maxBodyBytes != null && received > maxBodyBytes) {
+            throw const RhmUpdateException('تجاوز ملف بيانات التحديث الحجم المسموح.');
+          }
+          builder.add(chunk);
         }
-        builder.add(chunk);
-      }
-    }(), cancellation);
-    return http.Response.bytes(
-      builder.takeBytes(),
-      streamed.statusCode,
-      request: streamed.request,
-      headers: streamed.headers,
-      isRedirect: streamed.isRedirect,
-      persistentConnection: streamed.persistentConnection,
-      reasonPhrase: streamed.reasonPhrase,
-    );
+      }(), cancellation);
+      return http.Response.bytes(
+        builder.takeBytes(),
+        streamed.statusCode,
+        request: streamed.request,
+        headers: streamed.headers,
+        isRedirect: streamed.isRedirect,
+        persistentConnection: streamed.persistentConnection,
+        reasonPhrase: streamed.reasonPhrase,
+      );
+    } on RhmUpdateCancelledException {
+      rethrow;
+    } on http.RequestAbortedException {
+      throw const RhmUpdateCancelledException();
+    } on TimeoutException {
+      throw const RhmUpdateException('انتهت مهلة الاتصال بخدمة تحديث RHM.');
+    } on RhmUpdateException {
+      rethrow;
+    } on http.ClientException {
+      throw const RhmUpdateException('تعذر الاتصال بـ GitHub. تحقق من الإنترنت ثم أعد المحاولة.');
+    } on SocketException {
+      throw const RhmUpdateException('لا يوجد اتصال إنترنت متاح لفحص تحديث RHM.');
+    }
   }
 
   Future<String> _fetchExpectedChecksum(
