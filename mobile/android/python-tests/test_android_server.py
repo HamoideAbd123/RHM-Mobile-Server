@@ -129,6 +129,24 @@ class AndroidServerTests(unittest.TestCase):
         ):
             _inspect_database_snapshot(snapshot_path)
 
+        # The public restore entry point must reject the same invalid snapshot
+        # before touching the existing live database.
+        with self.assertRaisesRegex(
+            ValueError,
+            "exactly one Alembic revision",
+        ):
+            restore_database_snapshot(snapshot_path, database_path)
+
+        with sqlite3.connect(database_path) as connection:
+            self.assertEqual(
+                connection.execute("PRAGMA integrity_check").fetchone()[0],
+                "ok",
+            )
+            self.assertEqual(
+                len(connection.execute("SELECT version_num FROM alembic_version").fetchall()),
+                1,
+            )
+
         self.app.state.core_store.initialize()
 
     def test_invalid_database_snapshot_does_not_replace_live_database(self):
