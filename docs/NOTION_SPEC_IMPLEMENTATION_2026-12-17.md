@@ -82,3 +82,11 @@ No requirement is complete merely because it appears in Notion or this matrix. I
 | Runtime SQLite schema reporting must reject an empty or multi-head Alembic state | PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) changes `AndroidCoreStore.schema_revision` to require exactly one supported Android revision (`0009_android_agent_action_authorizations`); regression test covers zero rows, an unsupported single revision, multiple rows and recovery to the supported revision. | Candidate only. Use the live Checks on [PR #53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) for the current head; predecessor runs were cancelled as the branch advanced. All current-head jobs must pass before review and merge. |
 
 This is consistent with the already merged backup/restore policy requiring exactly one supported Alembic revision. It does not alter migrations or the pinned Core source. Ordinary ChatService transaction-lifetime finding AUD-015 remains open and is not fixed by this candidate.
+
+## AUD-011 — Cursor pagination for projects and tasks (candidate, 2026-12-19)
+
+| Requirement | Candidate implementation | Verification gate |
+|---|---|---|
+| Projects and Tasks lists must not silently stop at the first page | New authenticated `/projects/page` and `/tasks/page` routes use keyset cursors over `(created_at DESC, id DESC)`, page sizes 1–100, and an opaque bounded cursor. Flutter adds typed page DTOs and explicit “load more” controls. Existing `/projects` and `/tasks` array endpoints remain backward-compatible. | Python regression forces equal timestamps and verifies full traversal without duplicates or omissions for projects and project-filtered tasks; Flutter tests validate request/response contracts and both load-more screens. Candidate only until exact-head CI passes and PR is reviewed/merged. |
+
+No schema migration or pinned Core source change is required. Cursor parsing fails closed for malformed values; project/task filtering is applied before the cursor limit.
