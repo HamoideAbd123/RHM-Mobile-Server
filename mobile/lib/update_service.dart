@@ -1111,9 +1111,9 @@ class RhmAppUpdatePreferences {
     try {
       return await _storage.read(key: _wifiOnlyDownloadsKey) == 'true';
     } catch (_) {
-      // Keep the existing, less restrictive download behavior if settings
-      // cannot be read. The user may explicitly turn this guard on again.
-      return false;
+      // A storage failure must not silently weaken a previously selected
+      // Wi-Fi-only restriction. Fail closed until the setting can be read.
+      return true;
     }
   }
 
