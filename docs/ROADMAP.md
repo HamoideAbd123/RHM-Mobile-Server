@@ -138,3 +138,16 @@ The signed updater candidate [PR #44](https://github.com/HamoideAbd123/RHM-Mobil
 - **PR #47 — Agent context boundary:** [current PR](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/47) `b80311c4450e71c4b5398dd6aaa0da8c6160d783`. Removes duplicate project-context fetch, keeps global memory retrieval disabled and tests that no DB transaction is open at provider invocation; host tests passed, full CI [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335) still running.
 
 Keep the Core source pin unchanged. These candidates do not authorize a stable release or replace physical-phone acceptance.
+
+
+## Hardening candidates — exact-head CI snapshot (2026-12-19 08:36 UTC)
+
+- PR #45 Python Ruff gate: all CI passed on exact head; PR open pending review.
+- PR #47 Android Agent context/transaction boundary: all CI passed on exact head; PR open pending review. This is limited to Agent v1 and does not resolve ordinary ChatService transaction lifetime.
+- PR #44 signed updater: Flutter, Kotlin and ARM64 wheel gates passed on latest head; APK/package verification remains in progress.
+- PR #46 SQLite data preservation: both migration branch paths are seeded; host, wheel and Flutter gates passed; Kotlin/APK stages remain.
+- PR #48 safe provider-key format hints: host tests passed; ARM64 and app gates remain.
+- PR #49 backup validation: host tests passed; ARM64 and app gates remain. It rejects multi-head Alembic snapshots by requiring exactly one supported revision row.
+- PR #43 documentation: current head queued for CI.
+
+No candidate has been merged in this continuation. Physical-device and release gates remain mandatory.
