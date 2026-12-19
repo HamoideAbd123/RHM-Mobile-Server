@@ -337,51 +337,77 @@ class RhmUpdateService {
     ]);
   }
 
-  Future<http.Response> _send(
+  Future<http.StreamedResponse> _sendStreamed(
     http.Request request, {
     required Duration timeout,
-    int? maxBodyBytes,
     Future<void>? cancellation,
   }) async {
     try {
-      http.BaseRequest outgoingRequest = request;
-      if (cancellation != null) {
-        outgoingRequest = http.AbortableRequest(
-          request.method,
-          request.url,
-          abortTrigger: cancellation,
-        )
-          ..followRedirects = request.followRedirects
-          ..maxRedirects = request.maxRedirects
+      var currentUri = request.url;
+      var redirectsFollowed = 0;
+      final redirectLimit = request.followRedirects ? request.maxRedirects : 0;
+
+      while (true) {
+        if (request.followRedirects && !_isTrustedAssetResponse(currentUri)) {
+          throw const RhmUpdateException(
+            'تم رفض وجهة وسيطة غير موثوقة أثناء تنزيل تحديث RHM.',
+          );
+        }
+
+        http.BaseRequest outgoingRequest;
+        if (cancellation == null) {
+          outgoingRequest = http.Request(request.method, currentUri);
+        } else {
+          outgoingRequest = http.AbortableRequest(
+            request.method,
+            currentUri,
+            abortTrigger: cancellation,
+          );
+        }
+        outgoingRequest
+          ..followRedirects = false
+          ..maxRedirects = 0
           ..persistentConnection = request.persistentConnection
           ..headers.addAll(request.headers)
           ..bodyBytes = request.bodyBytes;
-      }
 
-      final streamed = await _awaitWithCancellation(
-        _http.send(outgoingRequest).timeout(timeout),
-        cancellation,
-      );
-      final builder = BytesBuilder(copy: false);
-      var received = 0;
-      await _awaitWithCancellation(() async {
-        await for (final chunk in streamed.stream.timeout(timeout)) {
-          received += chunk.length;
-          if (maxBodyBytes != null && received > maxBodyBytes) {
-            throw const RhmUpdateException('تجاوز ملف بيانات التحديث الحجم المسموح.');
-          }
-          builder.add(chunk);
+        final streamed = await _awaitWithCancellation(
+          _http.send(outgoingRequest).timeout(timeout),
+          cancellation,
+        );
+        final responseUri = streamed.request?.url ?? currentUri;
+        if (responseUri != currentUri) {
+          await streamed.stream.listen((_) {}).cancel();
+          throw const RhmUpdateException(
+            'رفض عميل HTTP تحويل عنوان التنزيل خارج مسار التحقق.',
+          );
         }
-      }(), cancellation);
-      return http.Response.bytes(
-        builder.takeBytes(),
-        streamed.statusCode,
-        request: streamed.request,
-        headers: streamed.headers,
-        isRedirect: streamed.isRedirect,
-        persistentConnection: streamed.persistentConnection,
-        reasonPhrase: streamed.reasonPhrase,
-      );
+
+        const redirectStatuses = {301, 302, 303, 307, 308};
+        if (!request.followRedirects ||
+            !redirectStatuses.contains(streamed.statusCode)) {
+          return streamed;
+        }
+
+        final location = streamed.headers['location'];
+        final targetUri = location == null
+            ? null
+            : Uri.tryParse(location) == null
+                ? null
+                : currentUri.resolveUri(Uri.parse(location));
+        if (redirectsFollowed >= redirectLimit ||
+            targetUri == null ||
+            !_isTrustedAssetResponse(targetUri)) {
+          await streamed.stream.listen((_) {}).cancel();
+          throw const RhmUpdateException(
+            'تم رفض تحويل تنزيل التحديث إلى وجهة غير موثوقة أو تجاوز حد التحويلات.',
+          );
+        }
+
+        await streamed.stream.listen((_) {}).cancel();
+        currentUri = targetUri;
+        redirectsFollowed += 1;
+      }
     } on RhmUpdateCancelledException {
       rethrow;
     } on http.RequestAbortedException {
@@ -395,6 +421,39 @@ class RhmUpdateService {
     } on SocketException {
       throw const RhmUpdateException('لا يوجد اتصال إنترنت متاح لفحص تحديث RHM.');
     }
+  }
+
+  Future<http.Response> _send(
+    http.Request request, {
+    required Duration timeout,
+    int? maxBodyBytes,
+    Future<void>? cancellation,
+  }) async {
+    final streamed = await _sendStreamed(
+      request,
+      timeout: timeout,
+      cancellation: cancellation,
+    );
+    final builder = BytesBuilder(copy: false);
+    var received = 0;
+    await _awaitWithCancellation(() async {
+      await for (final chunk in streamed.stream.timeout(timeout)) {
+        received += chunk.length;
+        if (maxBodyBytes != null && received > maxBodyBytes) {
+          throw const RhmUpdateException('تجاوز ملف بيانات التحديث الحجم المسموح.');
+        }
+        builder.add(chunk);
+      }
+    }(), cancellation);
+    return http.Response.bytes(
+      builder.takeBytes(),
+      streamed.statusCode,
+      request: streamed.request,
+      headers: streamed.headers,
+      isRedirect: streamed.isRedirect,
+      persistentConnection: streamed.persistentConnection,
+      reasonPhrase: streamed.reasonPhrase,
+    );
   }
 
   Future<String> _fetchExpectedChecksum(
@@ -475,33 +534,11 @@ class RhmUpdateService {
         request.headers['range'] = 'bytes=$offset-';
       }
 
-      http.StreamedResponse response;
-      try {
-        final abortableRequest = http.AbortableRequest(
-          request.method,
-          request.url,
-          abortTrigger: cancellation.future,
-        )
-          ..followRedirects = request.followRedirects
-          ..maxRedirects = request.maxRedirects
-          ..persistentConnection = request.persistentConnection
-          ..headers.addAll(request.headers)
-          ..bodyBytes = request.bodyBytes;
-        response = await _awaitWithCancellation(
-          _http.send(abortableRequest).timeout(const Duration(minutes: 5)),
-          cancellation.future,
-        );
-      } on RhmUpdateCancelledException {
-        rethrow;
-      } on http.RequestAbortedException {
-        throw const RhmUpdateCancelledException();
-      } on TimeoutException {
-        throw const RhmUpdateException('انتهت مهلة تنزيل تحديث RHM. يمكنك إعادة المحاولة واستكمال التنزيل.');
-      } on http.ClientException {
-        throw const RhmUpdateException('انقطع الاتصال أثناء تنزيل تحديث RHM. يمكنك إعادة المحاولة.');
-      } on SocketException {
-        throw const RhmUpdateException('انقطع اتصال الإنترنت أثناء تنزيل تحديث RHM.');
-      }
+      final response = await _sendStreamed(
+        request,
+        timeout: const Duration(minutes: 5),
+        cancellation: cancellation.future,
+      );
 
       final finalUri = response.request?.url ?? update.apkDownloadUri;
       if (!_isTrustedAssetResponse(finalUri)) {
