@@ -1,8 +1,8 @@
 # RHM Android architecture
 
-**Merged baseline:** standalone embedded Android runtime and project/task API parity in `main` (2026-12-18).  
+**Verified baseline:** standalone embedded Android runtime and app feature integration in `main` (2026-12-19, commit `b7e4ee5d42ff693cb45b698824c9cb352d186796`).  
 **Core source pin:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`.  
-**Expanded Notion-spec work:** `feature/notion-spec-completion-2026-12-17` / PR #22 (open; not merged or released).
+**Expanded Notion-spec work:** `feature/notion-spec-completion-2026-12-17` / PR #22 is merged; PR #26 adds bounded read-only Agent execution; PR #40 adds Chat cancellation and push-to-talk.
 
 ## 1. Product boundary
 
@@ -31,7 +31,7 @@ FastAPI + Uvicorn
   │
   ├── Core Projects / Tasks / Memory / Conversations / ChatService
   ├── Core audit event reader
-  ├── Android Agent profiles / grants / plans / approvals (no execution)
+  ├── Android Agent profiles / grants / plans / approvals plus one fixed, confirmed read-only project.context action
   ├── Android local file metadata API
   └── SQLite adapter
         │
@@ -65,18 +65,18 @@ The merged baseline includes:
 - Core Conversation models and ChatService.
 - Core provider adapters, provider registry and router with Android cloud-only adaptations.
 - Core audit event model/service used by supported mutations.
-- Required Core Alembic migrations through `0005_conversation_project_scope`.
+- Required Core migrations plus Android-local extensions for workspace, files, backup and Agent action authorization; keep this graph synchronized with `scripts/prepare_android_core_source.sh`.
 
-The proposed Android branch adds pinned Core domain contracts for Agent profiles, run lifecycle, project grants, human approval records and multi-agent task DAGs. The original Core repository and its migration history are not changed by Android integration.
+The merged Android implementation includes pinned Core domain contracts for Agent profiles, run lifecycle, project grants, human approval records and multi-agent task DAGs. PR #26 adds a separate, bounded read-only execution path. The original Core repository and its migration history are not changed by Android integration.
 
 ## 4. SQLite and migrations
 
 - Database location is under Android app-private database storage.
 - SQLAlchemy connections configure foreign keys, WAL, busy timeout and synchronous mode.
-- Existing Core/Android migration graph is extended in the proposal by:
+- Android-local migrations extend the pinned Core graph with:
   - `0006_android_agent_foundation`: owner-scoped Agent profiles, project grants, planned runs, approvals and DAG task plans.
   - `0007_android_local_files`: owner-scoped local file metadata, project relation, opaque storage key, size and SHA-256.
-- The current proposed schema revision is `0007_android_local_files`. A backup is accepted only with this complete required table set.
+- The original `0007_android_local_files` checkpoint is historical. Agent execution adds later migration revisions, including the one-use action-authorization table. Keep the schema revision synchronized with the current vendored migration graph and backup validator.
 - Core chat uses per-conversation in-process locks because SQLite does not provide PostgreSQL row-level `SELECT FOR UPDATE`.
 - Mutations are short transactions; provider/network I/O is not performed while holding a SQLite write transaction.
 
@@ -97,11 +97,11 @@ Cloud fallback is opt-in. Provider authentication errors, quota/rate limits, net
 
 Built-in provider profiles are Gemini, DeepSeek and OpenAI. Dynamic onboarding and custom OpenAI-compatible providers were merged in PR #17. Credentials are kept in Android secure storage, passed to Python through the private MethodChannel and retained in Python process memory only.
 
-Custom providers support the OpenAI-compatible `GET /models` and `POST /chat/completions` contract only. The PR #22 candidate requires HTTPS, rejects any non-global DNS answer, pins the selected IP for discovery/chat, preserves the configured hostname for HTTP Host and TLS SNI, disables redirects, and bypasses environment proxies. This is branch-only hardening until PR #22 is merged.
+Custom providers support the OpenAI-compatible `GET /models` and `POST /chat/completions` contract only. The PR #22 candidate requires HTTPS, rejects any non-global DNS answer, pins the selected IP for discovery/chat, preserves the configured hostname for HTTP Host and TLS SNI, disables redirects, and bypasses environment proxies. This DNS/IP pinning hardening is merged in PR #22 and covered by Android Core integration tests.
 
 ## 7. Project and task lifecycle
 
-The merged baseline has project/task list and create operations, project-context retrieval and audited task PATCH/update through PR #21. The proposed Notion-spec branch adds:
+The merged baseline has project/task CRUD, project-context retrieval and audited task PATCH/update. PR #22 adds:
 - Project detail actions, rename with propagation to existing conversation project scopes, and archive/restore using the existing project `status` field.
 - Task deletion with explicit confirmation.
 - Additional audit and UI coverage for project updates and task deletion.
@@ -110,13 +110,13 @@ The branch does not invent due dates, dependencies, assignment or recurrence bec
 
 ## 8. Activity and audit
 
-The proposed branch adds a bounded, authenticated `GET /activity` feed with optional event/entity filters and offset pagination. It returns a redacted subset of safe event metadata and changed field names; it does not expose raw event payloads or arbitrary stored text. The Flutter screen presents a filterable activity timeline.
+The merged implementation provides a bounded, authenticated `GET /activity` feed with optional event/entity filters and offset pagination. It returns a redacted subset of safe event metadata and changed field names; it does not expose raw event payloads or arbitrary stored text. The Flutter screen presents a filterable activity timeline.
 
 The event feed currently reflects Core audit events already emitted by supported mutations. It is not yet a complete system-wide activity log for AgentLoop or MCP, because those execution systems are not integrated.
 
 ## 9. Local file repository
 
-The proposed branch adds:
+The merged implementation provides:
 - SQLite metadata rows linked optionally to projects.
 - Opaque generated storage keys inside app-private `rhm_files`; user filenames are not used as paths.
 - A strict passive-content allowlist: PDF, UTF-8 text/Markdown/CSV/JSON, PNG, JPEG and WebP.
@@ -125,9 +125,9 @@ The proposed branch adds:
 
 HTML, SVG, script and executable formats are rejected. The API serves file bytes as downloads; local previews use the supported safe handlers. Device testing is still required for document picker compatibility and low-storage behavior.
 
-## 10. Agent control plane — execution disabled
+## 10. Agent control plane and bounded read-only execution
 
-The proposed branch adds durable SQLite storage for:
+The merged control plane provides durable SQLite storage for:
 - Owner-scoped Agent profiles and enabled state.
 - Explicit project grants whose permissions cannot exceed the profile's declared capabilities/tools.
 - Planned single-agent runs.
@@ -135,11 +135,11 @@ The proposed branch adds durable SQLite storage for:
 - Multi-agent DAG plans validated through the pinned Core `AgentTaskPlan` contract, including unique IDs, existing dependencies and acyclic topological order.
 - Flutter tabs for profiles, plans and approvals.
 
-**No AgentLoop, background scheduler, MCP client, Tool Gateway invocation, provider execution, write operation or external side effect is connected.** An approved approval record is only a human review decision, not permission to execute. Before enabling execution the Android runtime must re-evaluate owner/project/profile/grant and capability intersection at the moment of invocation, enforce concurrency admission and bounded steps/timeouts, recover unfinished runs after process death, and write an audit record for every tool call and result.
+**Agent execution remains deliberately narrow.** PR #26 enables only one freshly confirmed, fixed `project.context` read through the pinned Core Tool Gateway followed by one cloud summary. It uses one-use authorization, owner/project/profile/grant revalidation, replay prevention, one-active-run admission, restart recovery and project-only provider context. It is not a general AgentLoop: no LLM-selected tools, multi-step dispatch, MCP, shell, file writes, task/project/memory writes or external side effects. Physical-phone revocation, provider and recovery acceptance remains open.
 
 ## 11. Full encrypted application backup
 
-The proposed branch bundles:
+The merged implementation bundles:
 - A consistent SQLite snapshot containing Core data, Agent control-plane records and local file metadata.
 - Every verified local file blob registered in `local_files`.
 - A manifest containing migration revision, database hash, file count and each blob's opaque key, byte count and SHA-256.
@@ -150,8 +150,8 @@ Provider credentials and process Bearer tokens are excluded because they are not
 
 ## 12. Navigation and excluded modules
 
-The proposed branch exposes Activity, local Files and the Agent planning/approval control plane in embedded Android mode. It continues to hide:
-- Actual Agent execution / AgentLoop.
+The merged Android navigation exposes Activity, local Files and the Agent control plane in embedded mode. PR #26 allows only one fixed, freshly confirmed read-only project.context action. It continues to hide:
+- General AgentLoop, LLM-selected or multi-step tool execution and write-capable actions.
 - MCP server/tools/resources/prompts and all external write actions.
 - Registered-device administration, Notifications and server-side Python/Next.js updates.
 - Cross-device synchronization and laptop continuity.
@@ -164,6 +164,7 @@ The signed Android release workflow is merged. PR #19's update settings and diag
 - Reads the fixed public GitHub Releases endpoint without sending the local API token.
 - Checks the exact APK and SHA-256 assets.
 - Downloads and validates the APK, then opens Android's package installer.
+- PR #44 merged the detached signed release manifest, platform/ABI/channel/minimum-version validation, per-hop redirect checks and installed-signer-lineage preflight. Exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed. Production update-in-place remains a separate device gate.
 - Requires the user to approve installation on a normal personal Android device.
 
 A workflow existing in the repository is not proof that a stable release is published. Verify the release tag and assets. Debug and production package IDs are separate and use separate app storage.
@@ -173,4 +174,23 @@ CI runs host Python integration tests, Flutter tests/analyze, Kotlin tests and a
 
 ## Android read-only Agent runtime v1
 
-See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md). The feature branch executes one confirmed `project.context` read-only operation and one cloud summary call; it does not enable general AgentLoop or MCP.
+See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md). PR #26 merged the fixed, confirmed `project.context` read-only operation and one cloud summary call; this does not enable a general AgentLoop or MCP.
+
+
+## 14. Verified implementation and hardening state — 2026-12-19
+
+Main is `b7e4ee5d42ff693cb45b698824c9cb352d186796`. Current main CI [#50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed Python static analysis, Flutter tests/analysis and Android ARM64 Debug packaging.
+
+The following hardening changes are merged and represented in main:
+
+- **PR #40 — Chat/SSE cancellation and push-to-talk:** exact-head CI #50371635955 passed. Voice remains push-to-talk, not full-duplex; interruption latency and Arabic/Sudanese recognition require phone acceptance.
+- **PR #44 — signed Android updater:** exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed. The updater verifies a detached release-manifest signature, strict package/platform/ABI/channel/version/hash data, redirect targets and installed signer lineage before the user-approved installer handoff.
+- **PR #46 — SQLite migration data preservation:** exact-head CI [#50465254396](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465254396) passed tests that seed Memory, Conversation and ConversationMessage rows and verify their preservation through both migration paths to `0009_android_agent_action_authorizations`.
+- **PR #47 — Agent prompt/transaction boundary:** exact-head CI [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335) passed. Provider submission uses only the approved Tool Gateway context result and begins without an open SQLAlchemy transaction. This is Agent-specific; it does not close the separate ordinary ChatService transaction-lifetime investigation.
+- **PR #48 — safe API-key format hints:** exact-head CI [#50465580412](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465580412) passed. Format prefixes are hints only; ambiguous formats require explicit provider selection and one destination validation request.
+- **PR #49 — backup revision integrity:** merged validator requires exactly one supported Alembic revision row and rejects empty, unsupported or multi-head snapshots.
+- **PR #50 — cloud-only Android provider routing:** exact-head CI [#50466730747](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50466730747) passed tests that local Ollama discovery/routing is not available in the Android registry.
+- **PR #51 — Python static analysis:** exact-head CI [#50468359976](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50468359976) passed the pinned Ruff 0.17.8 quality gate.
+
+These automated results do not establish physical-device acceptance, live provider behavior, production signing-key continuity, or an update installed over the user's existing production app. Track those gates in [STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md) and [NOTION_SPEC_IMPLEMENTATION_2026-12-17.md](NOTION_SPEC_IMPLEMENTATION_2026-12-17.md).
+
