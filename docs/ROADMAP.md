@@ -80,7 +80,7 @@ Current main `10bbcea2d4edd819c0bdedf789bb126281ec619c` includes merged PR #54 (
 ## P2 — security and integrations
 
 - [ ] Complete an independent review of updater manifest/signature and redirect trust boundaries.
-- [ ] Keep custom-provider DNS pinning and strict HTTPS checks under regression coverage; do not generalize the allowlist to arbitrary outbound endpoints.
+- [x] Custom-provider DNS pinning and strict HTTPS validation are in main and covered by `test_provider_dns_pinning.py` (PR #22, exact merge CI [#50240995098](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50240995098)). Keep these tests as a permanent regression gate; do not generalize the allowlist to arbitrary outbound endpoints.
 - [ ] Design any future MCP/remote integration separately with scoped credentials, allowlists, TLS/SSRF controls, revocation, audit and explicit user confirmation.
 - [ ] Do not enable arbitrary HTTP, shell, file mutation or write-capable Agent tools.
 
