@@ -28,7 +28,7 @@ The pinned Core source is recorded in `mobile/android/python/RHM_CORE_SOURCE_SHA
 
 ## Verified implementation
 
-The latest main commit is `ab9d08ed6a590eea252c38457e35dcba2017e0e9`, which merged PR #53 and now validates the runtime Alembic state against the single supported Android schema revision. The application version is `0.1.14+15`. Main CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) is running on this exact commit; Python static analysis has passed, while the Flutter/Android ARM64 job is still building the ARM64 `pydantic-core` wheel.
+The latest main commit is `ab9d08ed6a590eea252c38457e35dcba2017e0e9`, which merged PR #53 and validates the runtime Alembic state against the single supported Android schema revision. The application version is `0.1.14+15`. Main CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed both Python static analysis and Flutter/Android ARM64 Debug packaging on this exact commit.
 
 Merged implementation includes:
 
@@ -50,7 +50,7 @@ See [docs/STATUS.md](docs/STATUS.md), [the Notion specification implementation m
 
 ## Cursor pagination candidate — AUD-011
 
-PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) adds authenticated cursor-paginated project/task page endpoints and Flutter “load more” controls without changing legacy array endpoints. The cursor uses stable `(created_at, id)` ordering, strict opaque-cursor validation and bounded page sizes; no migration or pinned Core source change is required. Exact-head PR CI [#50479298137](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479298137) is pending; Python static analysis passed on the current head in push run [#50479139564](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479139564), while the Android/Flutter job is still running. Keep PR #54 open until every exact-head CI job passes and review is complete.
+PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) implements authenticated cursor-paginated project/task page endpoints and Flutter “load more” controls without changing legacy array endpoints. Stable `(created_at, id)` ordering, strict opaque-cursor validation, bounded page sizes, refresh/filter race handling, and UTF-8 Arabic test fixtures are covered. Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed both Python static analysis and the full Flutter/Android ARM64 pipeline, including Kotlin tests, Debug APK package/permission verification and artifact upload. PR #54 remains open pending review and merge; AUD-011 is not yet part of `main`.
 
 ## Remaining acceptance and release gates
 
