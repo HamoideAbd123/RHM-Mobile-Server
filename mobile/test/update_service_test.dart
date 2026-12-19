@@ -625,6 +625,41 @@ void main() {
       updater.close();
     });
 
+    test('maps checksum stream socket errors to a safe updater message', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final client = MockClient((request) async {
+        if (request.url == update.checksumDownloadUri) {
+          return http.StreamedResponse(
+            Stream<List<int>>.error(const SocketException('private socket detail')),
+            200,
+            request: request,
+          );
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(
+          isA<RhmUpdateException>().having(
+            (error) => error.message,
+            'message',
+            isNot(contains('private socket detail')),
+          ),
+        ),
+      );
+      updater.close();
+    });
+
     test('cancels safely while the signed manifest is being fetched', () async {
       final bytes = _apkBytes();
       final checksumText = '${_checksum(bytes)}  app-release.apk\n';
