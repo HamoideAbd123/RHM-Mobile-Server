@@ -72,6 +72,7 @@ class RhmUpdateService {
   static const int maxChecksumBytes = 1024;
   static const int maxManifestBytes = 16 * 1024;
   static const int maxManifestSignatureBytes = 8 * 1024;
+  static const Duration apkChunkIdleTimeout = Duration(seconds: 45);
   static const MethodChannel _signerChannel =
       MethodChannel('com.rhm.rhm_mobile/embedded_python');
   static const String repositoryOwner = 'HamoideAbd123';
@@ -661,7 +662,7 @@ class RhmUpdateService {
     var received = initialBytes;
     _activeDownloadCompleter = completer;
 
-    subscription = response.stream.listen(
+    subscription = response.stream.timeout(apkChunkIdleTimeout).listen(
       (chunk) {
         if (_cancelRequested) {
           unawaited(subscription?.cancel());
@@ -696,6 +697,22 @@ class RhmUpdateService {
     try {
       await completer.future;
       await sink.flush();
+    } on RhmUpdateCancelledException {
+      rethrow;
+    } on http.RequestAbortedException {
+      throw const RhmUpdateCancelledException();
+    } on TimeoutException {
+      throw const RhmUpdateException(
+        'توقف تدفق تنزيل APK لمدة طويلة. بقي الجزء الآمن ويمكن استكمال التنزيل عند إعادة المحاولة.',
+      );
+    } on http.ClientException {
+      throw const RhmUpdateException(
+        'انقطع اتصال تنزيل APK. بقي الجزء الذي تم تنزيله ويمكن استكماله عند إعادة المحاولة.',
+      );
+    } on SocketException {
+      throw const RhmUpdateException(
+        'انقطع اتصال الإنترنت أثناء تنزيل APK. بقي الجزء الذي تم تنزيله ويمكن استكماله.',
+      );
     } finally {
       await subscription.cancel();
       await sink.close();
