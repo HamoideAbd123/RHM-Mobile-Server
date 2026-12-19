@@ -10,12 +10,12 @@
 
 ## Mobile client rules
 
-- Use Android secure storage for the bearer token.
-- Do not place secrets in Dart constants, assets, Gradle files, manifest metadata or build logs.
-- Disable app backup for protected credential state unless a reviewed backup/restore design is introduced.
+- Use Android Keystore-backed secure storage for the app bearer token and model-provider API keys. Provider credentials remain on the user's device and are passed only to the embedded Python process through the narrow, private Kotlin bridge when the runtime is active.
+- Keep GitHub release-signing credentials (production keystore and passwords) in protected GitHub Actions secrets; never ship them in the APK or store them in the app.
+- Do not place any secret in Dart constants, assets, Gradle files, manifest metadata, ordinary preferences, SQLite, backup archives, API responses or build logs.
+- Disable Android Auto Backup for protected credential state. The explicit `.rhmbak` export intentionally excludes provider keys and app bearer tokens.
 - Disable redirect following on authenticated API requests so the bearer token is not forwarded to another host.
 - Keep loopback-only HTTP separate from any future remote profile.
-- Keep model-provider and GitHub release credentials on the backend.
 - Treat API responses, tool outputs and model-generated text as untrusted input.
 
 ## Runtime rules
