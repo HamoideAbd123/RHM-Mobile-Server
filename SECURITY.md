@@ -34,30 +34,12 @@
 - A public repository does not imply an open-source license; add a license only after making that decision.
 
 
-## Android foreground monitor
+## Current Android embedded runtime boundary
 
-- The foreground service starts through an explicit app action or the user's enabled backend/monitor boot preference.
-- The ongoing notification must remain visible and report the authenticated FastAPI health state, not merely a live TCP port.
-- The boot preference defaults to false. Do not silently enable it.
-- On Android 13+, the app requires notification permission before starting or enabling boot monitoring.
-- The Kotlin service sends the RHM bearer token only to `http://127.0.0.1:8000/mobile/health`, disables HTTP redirects, and distinguishes authentication failures from server unavailability.
-- The native health token is encrypted with AES-GCM using an Android Keystore key. The Flutter app's existing secure-storage token remains authoritative.
-- The manifest requests `com.termux.permission.RUN_COMMAND`. The owner must explicitly grant it in Android settings and enable `allow-external-apps=true` in Termux before the bridge works.
-- The Termux bridge accepts only the fixed operations `start`, `stop`, `restart`, and `status`; it never accepts arbitrary shell strings, model output, or user-supplied paths.
-- The wrapper invokes the fixed owner-installed script and the existing private RHM supervisor. It must validate the configured private checkout path and process identity before control operations.
-- Manual Backend stop disables backend boot autostart so the health monitor does not relaunch a service the owner deliberately stopped.
-- No root, stealth, process hiding, or Android security bypass is implemented.
-- The `specialUse` foreground-service classification must be re-evaluated against the actual workload and distribution policy before release.
+- Kotlin owns the Android app lifecycle and starts/stops the embedded CPython runtime through the in-process Chaquopy integration.
+- The runtime hosts FastAPI on `127.0.0.1`, stores SQLite and local file blobs in app-private storage, and runs only while the app/runtime is in use.
+- The current `mobile/android/AndroidManifest.xml.template` requests INTERNET, RECORD_AUDIO, POST_NOTIFICATIONS and REQUEST_INSTALL_PACKAGES. It does **not** request `com.termux.permission.RUN_COMMAND`, declare a Termux bridge, or provide a boot-persistent server service.
+- The embedded Python runtime explicitly states that it is not registered as a boot service. Do not describe the current app as a Termux/PRoot/Debian integration or tell users they must enable Termux external apps.
+- Historical Termux supervisor/health-monitor instructions from an older architecture are not part of the current Android target. They must not be copied into the APK or made prerequisites for RHM Mobile.
+- Do not add arbitrary shell/command execution, root, stealth or Android security bypasses.
 - The CI debug APK has a distinct `.debug` application ID and must not be treated as a release update.
-
-
-## Termux command bridge and health-monitor boundary
-
-- Android declares `com.termux.permission.RUN_COMMAND`; the permission is not granted automatically by the app.
-- Termux owner configuration `allow-external-apps=true` is also required. This setting and the Android permission are one-time owner-approved setup steps.
-- The MethodChannel exposes only fixed method names and the Termux controller only sends four allow-listed actions. Do not add general command execution.
-- The wrapper reads an owner-maintained config file inside Termux. The app cannot set or override the Debian path.
-- Kotlin polls only the fixed same-device endpoint `/mobile/health` with the RHM bearer token; redirects are disabled. Do not change this to a remote URL or follow redirects.
-- A healthy result proves the authenticated FastAPI health route responds. It does not prove PostgreSQL queries, provider availability, chat completion, or frontend health.
-- Recovery is rate-limited and does not restart on HTTP 401/403 or missing credentials.
-- The foreground-service type is declared as `specialUse`; reassess platform and distribution requirements before public-store release.
