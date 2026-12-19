@@ -11,7 +11,7 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "create_signed_release_manifest.py"
 sys.path.insert(0, str(SCRIPT.parent))
-from create_signed_release_manifest import build_manifest, write_canonical_manifest
+from create_signed_release_manifest import build_manifest, write_canonical_manifest  # noqa: E402
 
 
 class SignedReleaseManifestTests(unittest.TestCase):
