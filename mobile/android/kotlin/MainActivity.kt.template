@@ -1,6 +1,9 @@
 package com.rhm.rhm_mobile
 
+import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -164,6 +167,20 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                }
+                "isWifiConnected" -> {
+                    val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE)
+                        as? ConnectivityManager
+                    val network = connectivity?.activeNetwork
+                    val capabilities = if (connectivity != null && network != null) {
+                        connectivity.getNetworkCapabilities(network)
+                    } else {
+                        null
+                    }
+                    // Fail closed when Android cannot confirm an active Wi-Fi transport.
+                    result.success(
+                        capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                    )
                 }
                 "verifyUpdateSigner" -> {
                     val raw = call.arguments as? Map<*, *>
