@@ -152,11 +152,20 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
 
     def test_confirmed_run_calls_only_project_context_and_persists_result(self):
         _project_id, _agent_id, run_id = self._create_run()
+
+        def generate_without_database_transaction(chat_service, prompt, **_kwargs):
+            self.assertFalse(
+                chat_service.db.in_transaction(),
+                "The Agent provider request must not keep an SQLite transaction open",
+            )
+            return SimpleNamespace(
+                content="The project has one current objective and no external changes were made."
+            )
+
         with patch(
             "rhm_android_agent_executor.ChatService._generate",
-            return_value=SimpleNamespace(
-                content="The project has one current objective and no external changes were made."
-            ),
+            autospec=True,
+            side_effect=generate_without_database_transaction,
         ) as generate:
             response = self.client.post(
                 f"/agent-runs/{run_id}/execute",
@@ -173,7 +182,7 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         generate.assert_called_once()
         self.assertIsNone(generate.call_args.kwargs["project_name"])
         self.assertFalse(generate.call_args.kwargs["include_relevant_memories"])
-        prompt = generate.call_args.args[0] if generate.call_args.args else ""
+        prompt = generate.call_args.args[1] if len(generate.call_args.args) > 1 else ""
         self.assertIn("project.context", prompt)
         self.assertIn("No more tools are available", prompt)
         self.assertEqual(generate.call_args.kwargs["allow_cloud_fallback"], False)
