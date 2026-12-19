@@ -30,7 +30,7 @@
 
 ## CI baseline
 
-Current main `10bbcea2d4edd819c0bdedf789bb126281ec619c` includes merged PR #54 (AUD-011). Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed all jobs. Post-merge main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) is validating the merge commit; Python static analysis passed while Flutter/Android ARM64 packaging is in progress. Exact-head evidence for merged code hardening is listed in [STATUS.md](STATUS.md).
+Current main `10bbcea2d4edd819c0bdedf789bb126281ec619c` includes merged PR #54 (AUD-011). Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) and merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) both passed all jobs, including Python, FastAPI/SQLite, Flutter, Kotlin, ARM64 Debug APK and package identity checks. Exact-head evidence for merged code hardening is listed in [STATUS.md](STATUS.md).
 
 ## P0 — target-phone acceptance
 
@@ -95,4 +95,4 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 - Exact candidate head: `388da2afe2204d55799e95cb86d294f213d231c6`.
 - Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed Python static analysis, FastAPI/Core SQLite, ARM64 Python wheel, Flutter tests, Flutter analysis, Kotlin tests, Android ARM64 Debug APK build, package identity/permission verification and artifact upload.
 - The Arabic fixture issue was a test harness encoding defect: package:http's string `Response` encoded JSON fixtures as Latin-1; the fixtures now use UTF-8 bytes. No production API behavior was changed to mask the failed tests.
-- PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) was squash-merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. The capability is now in main; merge-head CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) is the current post-merge validation gate.
+- PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) was squash-merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. The capability is in main; merge-head CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed all jobs. Device pagination/refresh/filter acceptance remains open.
