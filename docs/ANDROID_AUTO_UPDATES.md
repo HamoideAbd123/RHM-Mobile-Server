@@ -65,7 +65,7 @@ The SHA-256 sidecar checks byte integrity but does not independently authenticat
 3. Merge the reviewed source and ensure exact-commit CI passes.
 4. Confirm the protected signing workflow has the original production keystore and expected signer fingerprint.
 5. Create and push the matching `vX.Y.Z` tag only after physical-device acceptance.
-6. Verify the stable GitHub Release and both APK/checksum assets.
+6. Verify the stable GitHub Release and all four required assets: `app-release.apk`, `app-release.apk.sha256`, `app-release.manifest.json`, and `app-release.manifest.json.sig`.
 7. Let the app discover the release; the user reviews release notes and confirms installation in Android's installer.
 
 Do not promise silent installation, exact background execution times, or guaranteed installation while the device is in battery-restricted background mode.
@@ -85,6 +85,6 @@ The release workflow signs the exact canonical JSON manifest bytes with a detach
 
 Download hardening now validates every HTTPS redirect target against the explicit GitHub asset-host allowlist before making the next request; it does not delegate redirect chains to the HTTP client. Checksum, manifest and signature responses are bounded and cancellable. APK streaming has a 45-second idle timeout, explicit cancellation, progress and HTTP Range resume; a transport failure preserves only the partial file so a verified retry can continue. Failed checksum, manifest or signature validation prevents installer handoff and removes the completed staged APK.
 
-**Verification status on 2026-12-19:** PR #44 latest head is `6d46e85e58714623a31ebd3591e0712b9776ba28`. The earlier head `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe` passed all CI gates in run [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221). The current redirect/stream-hardening head is being revalidated in run [#50463397251](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50463397251); do not treat the earlier pass as proof for this newer code.
+**Verification status on 2026-12-19:** PR #44 current head is `89f6be3f833555099e562099e81013d9f89d9efd`. Exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed all automated gates, including the redirect-chain allowlist test and rejection of a CDN redirect using a nonstandard port, host tests, manifest/JKS/PKCS12 signing, Flutter, Kotlin, ARM64 Debug APK, package identity and test artifact upload.
 
 **Production release remains blocked** until independent security review, confirmation that the protected Actions secrets contain the original production keystore, and a physical update-in-place test on the target phone. The test must preserve SQLite, local file blobs, secure provider credentials and preferences. Do not generate or rotate signing keys to work around missing secrets. The user must still approve Android's package installer; silent installation is not supported.
