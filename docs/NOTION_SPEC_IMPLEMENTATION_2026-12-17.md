@@ -3,7 +3,7 @@
 **Source of truth:** Notion *RHM — Standalone Runtime & AI Provider Gateway Execution Plan (2026-12-15)* and the Master Product/UI/UX specifications.  
 **Repository:** `HamoideAbd123/RHM-Mobile-Server`  
 **Verification date:** 2026-12-19  
-**Verified main SHA:** `ab9d08ed6a590eea252c38457e35dcba2017e0e9`  
+**Verified main SHA:** `10bbcea2d4edd819c0bdedf789bb126281ec619c`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
@@ -57,7 +57,7 @@ This matrix records implementation evidence, not assumptions. “Merged” means
 
 ## CI evidence
 
-- Current main `ab9d08ed6a590eea252c38457e35dcba2017e0e9`: [RHM Mobile CI #50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed Python static analysis, Flutter tests/analysis and Android ARM64 Debug build.
+- Previous main `ab9d08ed6a590eea252c38457e35dcba2017e0e9`: [RHM Mobile CI #50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed Python static analysis, Flutter tests/analysis and Android ARM64 Debug build. Current main is `10bbcea2d4edd819c0bdedf789bb126281ec619c`; merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both Python and Flutter/Android ARM64 jobs.
 - PR #44 updater: [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed on the exact merged head.
 - PR #46 migration preservation: [#50465254396](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465254396) passed on the exact merged head.
 - PR #47 Agent boundary: [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335) passed on the exact merged head.
@@ -83,10 +83,10 @@ No requirement is complete merely because it appears in Notion or this matrix. I
 
 This is consistent with the backup/restore policy requiring exactly one supported Alembic revision. It does not alter migrations or the pinned Core source. Ordinary ChatService transaction-lifetime finding AUD-015 remains open.
 
-## AUD-011 — Cursor pagination for projects and tasks (CI verified candidate; review/merge pending, 2026-12-19)
+## AUD-011 — Cursor pagination for projects and tasks (merged to main, 2026-12-19)
 
 | Requirement | Candidate implementation | Verification gate |
 |---|---|---|
-| Projects and Tasks lists must not silently stop at the first page | New authenticated `/projects/page` and `/tasks/page` routes use keyset cursors over `(created_at DESC, id DESC)`, page sizes 1–100, and an opaque bounded cursor. Flutter adds typed page DTOs and explicit “load more” controls. Existing `/projects` and `/tasks` array endpoints remain backward-compatible. | Python regression forces equal timestamps and verifies complete traversal without duplicates/omissions for projects and project-filtered tasks; Flutter tests cover API decoding, load-more behavior, refresh failure, project-filter failure and stale-response races. Arabic JSON fixtures use explicit UTF-8 encoding. PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) exact head `388da2afe2204d55799e95cb86d294f213d231c6` passed full CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256), including Python, FastAPI/SQLite, ARM64 wheel, Flutter tests/analysis, Kotlin, Android ARM64 Debug APK and package/permission checks. Review/merge is still pending; do not mark the candidate as a main-branch capability before merge. |
+| Projects and Tasks lists must not silently stop at the first page | New authenticated `/projects/page` and `/tasks/page` routes use keyset cursors over `(created_at DESC, id DESC)`, page sizes 1–100, and an opaque bounded cursor. Flutter adds typed page DTOs and explicit “load more” controls. Existing `/projects` and `/tasks` array endpoints remain backward-compatible. | Python regression forces equal timestamps and verifies complete traversal without duplicates/omissions for projects and project-filtered tasks; Flutter tests cover API decoding, load-more behavior, refresh failure, project-filter failure and stale-response races. Arabic JSON fixtures use explicit UTF-8 encoding. PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) was squash-merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed Python, FastAPI/SQLite, ARM64 wheel, Flutter tests/analysis, Kotlin, Android ARM64 Debug APK and package/permission checks. Main merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs. Device pagination/filter/refresh acceptance remains required before production release. |
 
 No schema migration or pinned Core source change is required. Cursor parsing fails closed for malformed values; project/task filtering is applied before the cursor limit.

@@ -20,11 +20,11 @@
 | Capability | Method and path | Status |
 |---|---|---|
 | Projects | `GET/POST /projects`, `GET/POST /api/v1/projects` | Merged baseline: list and create. |
-| Project cursor page | `GET /projects/page`, `GET /api/v1/projects/page` | PR #54 candidate (exact-head CI passed; not merged): stable keyset pagination by `created_at DESC, id DESC`; `limit` 1–100 and opaque `before` cursor. Legacy list response remains an array. |
+| Project cursor page | `GET /projects/page`, `GET /api/v1/projects/page` | Merged in PR #54: stable keyset pagination by `created_at DESC, id DESC`; `limit` 1–100 and opaque `before` cursor. Requires local bearer authentication. Legacy list response remains an array. |
 | Project context | `GET /projects/{project_name}/context` and versioned alias | Proposed: invokes Core's project-context compiler. |
 | Project update | `PATCH /projects/{project_id}` and versioned alias | Proposed: rename, description update/clear and active/archive status. Rename updates existing conversation project scopes. |
 | Tasks | `GET/POST /tasks`, `GET/POST /api/v1/tasks` | Merged baseline: list and create. |
-| Task cursor page | `GET /tasks/page`, `GET /api/v1/tasks/page` | PR #54 candidate (exact-head CI passed; not merged): stable keyset pagination by `created_at DESC, id DESC`, optional `project_name` filter, `limit` 1–100 and opaque `before` cursor. Legacy list response remains an array. |
+| Task cursor page | `GET /tasks/page`, `GET /api/v1/tasks/page` | Merged in PR #54: stable keyset pagination by `created_at DESC, id DESC`, optional `project_name` filter, `limit` 1–100 and opaque `before` cursor. Requires local bearer authentication. Legacy list response remains an array. |
 | Task update | `PATCH /tasks/{task_id}` and versioned alias | Proposed: title, description (including explicit null), status and priority. |
 | Task delete | `DELETE /tasks/{task_id}` and versioned alias | Proposed: JSON body requires `{"confirm": true}`. |
 | Memory | `GET/POST /memories`, `GET /memories/search`, `GET/PATCH/DELETE /memories/{memory_id}` and versioned aliases | Merged baseline; delete requires explicit confirmation. |
@@ -109,3 +109,11 @@ There are no routes for actual AgentLoop execution, MCP server/tools/resources/p
 FastAPI binds to `127.0.0.1:8765` and runs while the app is in use. It is not a 24/7 service. Android can kill the process. The app-private SQLite database and local file blobs survive ordinary process restarts but are removed by uninstall/clear-data unless separately backed up.
 
 Remote access needs a separately designed HTTPS and device-authentication architecture. Never relax loopback enforcement to make the app connect over LAN.
+
+
+## Cursor pagination rollout state — PR #54 merged (2026-12-19)
+
+- Project and task cursor pages are in main as part of merge commit `10bbcea2d4edd819c0bdedf789bb126281ec619c`.
+- Feature candidate CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed all Python/FastAPI/SQLite/Flutter/Kotlin/Android ARM64 gates.
+- Post-merge main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs. Physical-device pagination, refresh and filter acceptance remain outstanding.
+- Physical-device pagination, refresh, filter and offline-recovery acceptance remain required before production release.

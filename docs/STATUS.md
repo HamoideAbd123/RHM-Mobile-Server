@@ -1,11 +1,11 @@
 # RHM Mobile Server — verified project status
 
 **Verification date:** 2026-12-19  
-**Verified main SHA:** `ab9d08ed6a590eea252c38457e35dcba2017e0e9`  
+**Verified main SHA:** `10bbcea2d4edd819c0bdedf789bb126281ec619c`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
-This is the current status snapshot. Main is `ab9d08ed6a590eea252c38457e35dcba2017e0e9`; PR #53 is merged. Main CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed both jobs on this exact SHA (Python static analysis and Flutter/Android ARM64 Debug packaging). Earlier dated audit and CI notes below other project documents are historical evidence and must not override this snapshot.
+This is the current status snapshot. Main is `10bbcea2d4edd819c0bdedf789bb126281ec619c`; PR #54 (AUD-011 project/task cursor pagination) is merged on top of PR #53. Merge commit CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs on this exact SHA, including Python static analysis, FastAPI/SQLite, Flutter tests/analysis, Kotlin, ARM64 Debug APK build, package identity/permission checks and artifact upload. The merged feature's candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) also passed all jobs. Historical snapshots below must not override this current state.
 
 ## Current architecture
 
@@ -61,7 +61,7 @@ The following are not certified by CI and remain required on the target Android 
 
 ## Open review queue
 
-The active code review is [PR #54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54), which implements AUD-011 cursor pagination for Projects and Tasks. Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed both jobs: Python static analysis and the Flutter/Android ARM64 pipeline, including widget tests, analysis, Kotlin tests, Debug APK package/permission checks and artifact upload. The PR remains open pending review/merge; the capability is not yet on `main`.
+The active follow-ups at this snapshot are PR #56 (provider stream cancellation test-only) and PR #55 (documentation reconciliation). PR #54 was merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`; candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed full verification. Merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) also passed both jobs on the merge commit.
 
 ## Deferred by product decision
 
@@ -84,9 +84,9 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 
 AUD-015 for ordinary Core ChatService remains open. The Agent-specific transaction boundary change does not resolve the ordinary chat session held across provider I/O. The pinned Core source remains unchanged; this requires a separate Core-level design and concurrency/WAL-checkpoint acceptance.
 
-## AUD-011 — Project and task cursor pagination candidate (exact-head CI verified; review/merge pending)
+## AUD-011 — Project and task cursor pagination (merged to main)
 
-- Current main remains on the compatibility list endpoints `GET /projects` and `GET /tasks`, each returning a bounded first slice; the Flutter projects/tasks screens previously did not expose subsequent pages.
-- Candidate branch: `feature/cursor-pagination-projects-tasks-2026-12-19`. It adds `/projects/page` and `/tasks/page`, stable `(created_at, id)` keyset cursors, typed Flutter page DTOs and load-more controls. Legacy list endpoints are retained unchanged.
+- Main now exposes authenticated `GET /projects/page` and `GET /tasks/page` (including `/api/v1` aliases) with stable keyset cursors; the legacy `GET /projects` and `GET /tasks` array endpoints remain backwards-compatible.
+- PR #54 was reviewed against stable `(created_at, id)` keyset ordering, strict bounded cursors, filter/refresh race handling and the unchanged legacy array contract. Flutter screens now include typed page DTOs and explicit load-more controls.
 - Regression coverage forces tied creation timestamps to exercise the UUID tie-breaker and checks no duplicate/lost rows across multiple pages; Flutter tests cover page parsing, query parameters and load-more UI.
-- PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) remains open and unmerged. Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed all jobs on `388da2afe2204d55799e95cb86d294f213d231c6`, including Android ARM64 Debug APK package identity and permissions. The change is not a main-branch capability until reviewed and merged.
+- PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) and merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) both passed all jobs, including Android ARM64 Debug APK package identity and requested-permission checks.
