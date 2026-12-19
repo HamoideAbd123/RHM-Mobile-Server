@@ -5,7 +5,7 @@
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
-This is the current status snapshot. Earlier dated audit and CI notes below other project documents are historical evidence and must not override this snapshot.
+This is the current status snapshot. Main is `ab9d08ed6a590eea252c38457e35dcba2017e0e9`; PR #53 is merged. Main CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) is still running on this SHA (Python static analysis passed; Flutter/Android ARM64 remains in progress). Earlier dated audit and CI notes below other project documents are historical evidence and must not override this snapshot.
 
 ## Current architecture
 
@@ -61,7 +61,7 @@ The following are not certified by CI and remain required on the target Android 
 
 ## Open review queue
 
-At the time this snapshot was prepared, the remaining open documentation review was the older [PR #43](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/43), based on an obsolete main commit. This current-main documentation PR supersedes it. No other open code PR is required to represent the merged hardening listed above.
+The active code review is [PR #54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54), which implements AUD-011 cursor pagination for Projects and Tasks. Exact-head PR CI [#50479298137](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479298137) is pending; the corresponding push CI [#50479139564](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479139564) has passed Python static analysis and remains in progress on Flutter/Android ARM64.
 
 ## Deferred by product decision
 
@@ -75,14 +75,12 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 - Keep API keys, bearer tokens, signing keys, passphrases and production data out of Git, CI logs/artifacts, backups and Notion.
 - Never report a device, live-provider or production-release acceptance step as complete without observed evidence.
 
-## SQLite runtime revision reporting — PR #53 (2026-12-19)
+## SQLite runtime revision reporting — PR #53 merged (2026-12-19)
 
-- Base main SHA: `549f37e408d78640bef6f58be6f55b5cf446077b`.
-- Candidate: [PR #53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53), branch `fix/sqlite-schema-revision-cardinality-2026-12-19`, head at this documentation update is recorded in the PR.
-- `AndroidCoreStore.schema_revision` now requires exactly one supported `alembic_version` row: `0009_android_agent_action_authorizations`, matching backup/restore preflight. Empty, unsupported or multi-head state fails closed rather than reporting an arbitrary revision.
-- Regression test covers empty, unsupported single-revision and multiple-revision states, then verifies the supported Android head after recovery.
-- README's outdated main SHA and obsolete active-PR queue have been reconciled.
-- Verification gate: use the live Checks on [PR #53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) for its current head only. Runs attached to predecessor commits were cancelled as the branch advanced; do not count them as a pass or failure. Keep this candidate open until all current-head jobs pass and review is complete.
+- PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) merged to main as `ab9d08ed6a590eea252c38457e35dcba2017e0e9`.
+- Exact-head CI [#50475737608](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475737608) passed both workflow jobs.
+- Runtime status now requires exactly one supported `alembic_version` row: `0009_android_agent_action_authorizations`; empty, unsupported and multi-head states fail closed. The migration target, runtime status and backup validator share `ANDROID_SCHEMA_REVISION`.
+- Regression coverage exercises empty, unsupported single, multiple and recovery-to-supported states. No migration, production data or pinned Core source changed.
 
 AUD-015 for ordinary Core ChatService remains open. The Agent-specific transaction boundary change does not resolve the ordinary chat session held across provider I/O. The pinned Core source remains unchanged; this requires a separate Core-level design and concurrency/WAL-checkpoint acceptance.
 
@@ -91,4 +89,4 @@ AUD-015 for ordinary Core ChatService remains open. The Agent-specific transacti
 - Current main remains on the compatibility list endpoints `GET /projects` and `GET /tasks`, each returning a bounded first slice; the Flutter projects/tasks screens previously did not expose subsequent pages.
 - Candidate branch: `feature/cursor-pagination-projects-tasks-2026-12-19`. It adds `/projects/page` and `/tasks/page`, stable `(created_at, id)` keyset cursors, typed Flutter page DTOs and load-more controls. Legacy list endpoints are retained unchanged.
 - Regression coverage forces tied creation timestamps to exercise the UUID tie-breaker and checks no duplicate/lost rows across multiple pages; Flutter tests cover page parsing, query parameters and load-more UI.
-- This is a candidate, not a main-branch capability, until the PR is created, exact-head CI passes and it is reviewed/merged.
+- PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) is open. Exact-head PR CI [#50479298137](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479298137) is pending; push CI [#50479139564](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479139564) has passed Python static analysis and remains in progress in the Flutter/Android ARM64 job. The change is not a main-branch capability until the final PR-head checks pass and it is merged.
