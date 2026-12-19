@@ -738,7 +738,11 @@ class AndroidCoreStore:
     def _decode_message_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
         try:
             padded = cursor + ("=" * (-len(cursor) % 4))
-            raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+            raw = base64.b64decode(
+                padded.encode("ascii"),
+                altchars=b"-_",
+                validate=True,
+            ).decode("utf-8")
             timestamp, message_id = raw.rsplit("|", 1)
             return datetime.fromisoformat(timestamp), uuid.UUID(message_id)
         except (ValueError, UnicodeError, binascii.Error):
