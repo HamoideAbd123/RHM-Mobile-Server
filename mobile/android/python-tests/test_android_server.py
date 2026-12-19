@@ -399,9 +399,16 @@ class AndroidServerTests(unittest.TestCase):
         invalid_cursor = self.client.get(
             "/api/v1/projects/page",
             headers=headers,
-            params={"before": "not-a-valid-cursor"},
+            params={"before": "%%%not-a-valid-cursor"},
         )
         self.assertEqual(invalid_cursor.status_code, 422)
+
+        oversized_cursor = self.client.get(
+            "/api/v1/tasks/page",
+            headers=headers,
+            params={"before": "x" * 513},
+        )
+        self.assertEqual(oversized_cursor.status_code, 422)
 
         unauthorized = self.client.get("/api/v1/projects/page")
         self.assertEqual(unauthorized.status_code, 401)
