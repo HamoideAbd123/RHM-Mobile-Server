@@ -29,7 +29,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from rhm_android_core import AndroidCoreStore
+from rhm_android_core import ANDROID_SCHEMA_REVISION, AndroidCoreStore
 from rhm_android_agents import AndroidAgentControlPlane, ANDROID_LOCAL_OWNER_ID
 from rhm_android_agent_executor import (
     AgentExecutionBusy,
@@ -45,7 +45,7 @@ SERVER_PORT = 8765
 STARTUP_TIMEOUT_SECONDS = 20.0
 STOP_TIMEOUT_SECONDS = 8.0
 MAX_DATABASE_SNAPSHOT_BYTES = 128 * 1024 * 1024
-SUPPORTED_DATABASE_REVISIONS = {"0009_android_agent_action_authorizations"}
+SUPPORTED_DATABASE_REVISIONS = {ANDROID_SCHEMA_REVISION}
 
 
 def _is_loopback(host: str | None) -> bool:

@@ -84,3 +84,14 @@ The original findings and baseline above are a dated audit snapshot. This sectio
 ## Current acceptance boundary
 
 A passing CI run is not a substitute for target-phone testing, real provider credentials, production signer continuity or update-in-place data preservation. The current outstanding phone/release gates are tracked in [STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md) and [NOTION_SPEC_IMPLEMENTATION_2026-12-17.md](NOTION_SPEC_IMPLEMENTATION_2026-12-17.md).
+
+## AUD-032 — Runtime schema revision reporting could mask invalid Alembic state
+
+- **Priority:** P2 (data-integrity diagnostics).
+- **Finding:** `AndroidCoreStore.schema_revision` queried `SELECT version_num FROM alembic_version LIMIT 1` and therefore ignored additional revision rows. An empty state was also converted to the generic string `unknown`, and an unsupported single revision was reported without validation. This did not match backup/restore preflight, which requires exactly one supported Android revision and rejects empty, unsupported and multi-head snapshots.
+- **Impact:** the authenticated runtime diagnostics endpoint could report one arbitrary revision for a database whose migration state is invalid or ambiguous.
+- **Remediation candidate:** PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) reads every revision row, requires exactly one supported Android revision (`0009_android_agent_action_authorizations`), and fails closed otherwise. A regression test covers zero, unsupported single, multiple and restored supported-revision states.
+- **Verification:** use the live Checks on [PR #53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) for the current head. Runs for predecessor commits were cancelled as the branch advanced; keep this finding candidate/open until every current-head job passes and the PR is reviewed/merged.
+- **Scope:** no migration, Core source pin, database schema, production record, provider key or signing material is changed.
+
+AUD-015 remains independently open for ordinary Core ChatService transaction lifetime. It requires a separate Core-level design and tests; the Android repository must not silently edit the pinned Core slice.

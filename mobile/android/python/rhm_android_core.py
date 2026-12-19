@@ -48,6 +48,8 @@ from rhm.core.memory import (
 )
 
 
+ANDROID_SCHEMA_REVISION = "0009_android_agent_action_authorizations"
+
 class AndroidCoreStore:
     """Owns the local SQLite database used by the embedded RHM Core slice."""
 
@@ -91,7 +93,7 @@ class AndroidCoreStore:
         config = Config()
         config.set_main_option("script_location", str(migration_dir))
         config.set_main_option("sqlalchemy.url", self.database_url.replace("%", "%%"))
-        command.upgrade(config, "0009_android_agent_action_authorizations")
+        command.upgrade(config, ANDROID_SCHEMA_REVISION)
 
         engine = create_engine(
             self.database_url,
@@ -137,10 +139,14 @@ class AndroidCoreStore:
         if self.engine is None:
             return "uninitialized"
         with self.engine.connect() as connection:
-            revision = connection.execute(
-                text("SELECT version_num FROM alembic_version LIMIT 1")
-            ).scalar_one_or_none()
-        return str(revision or "unknown")
+            revisions = connection.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalars().all()
+        if len(revisions) != 1 or revisions[0] != ANDROID_SCHEMA_REVISION:
+            raise RuntimeError(
+                "CoreDatabaseRevisionInvalid: expected exactly one supported Android schema revision"
+            )
+        return str(revisions[0])
 
     def create_project(self, name: str, description: str | None = None) -> dict:
         with self.session() as db:
