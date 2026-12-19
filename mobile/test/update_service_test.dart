@@ -955,6 +955,7 @@ void main() {
 
       final file = await updater.downloadVerifiedApk(
         update,
+        wifiOnly: true,
         onProgress: (received, total) {
           expect(total, bytes.length);
           progress.add(received);
