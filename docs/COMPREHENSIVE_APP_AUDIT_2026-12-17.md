@@ -88,9 +88,9 @@ A passing CI run is not a substitute for target-phone testing, real provider cre
 ## AUD-032 — Runtime schema revision reporting could mask invalid Alembic state
 
 - **Priority:** P2 (data-integrity diagnostics).
-- **Finding:** `AndroidCoreStore.schema_revision` queried `SELECT version_num FROM alembic_version LIMIT 1` and therefore ignored additional revision rows. An empty state was also converted to the generic string `unknown`. This did not match the backup/restore validator, which requires exactly one revision row and rejects empty/multi-head snapshots.
+- **Finding:** `AndroidCoreStore.schema_revision` queried `SELECT version_num FROM alembic_version LIMIT 1` and therefore ignored additional revision rows. An empty state was also converted to the generic string `unknown`, and an unsupported single revision was reported without validation. This did not match backup/restore preflight, which requires exactly one supported Android revision and rejects empty, unsupported and multi-head snapshots.
 - **Impact:** the authenticated runtime diagnostics endpoint could report one arbitrary revision for a database whose migration state is invalid or ambiguous.
-- **Remediation candidate:** PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) reads every revision row, requires exactly one, and fails closed otherwise. A regression test covers zero, multiple and restored single-revision states.
+- **Remediation candidate:** PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) reads every revision row, requires exactly one supported Android revision (`0009_android_agent_action_authorizations`), and fails closed otherwise. A regression test covers zero, unsupported single, multiple and restored supported-revision states.
 - **Verification:** exact-head CI [#50475296697](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475296697) was queued/in progress when this audit note was added. Keep the finding candidate/open until all jobs pass and the PR is reviewed/merged.
 - **Scope:** no migration, Core source pin, database schema, production record, provider key or signing material is changed.
 
