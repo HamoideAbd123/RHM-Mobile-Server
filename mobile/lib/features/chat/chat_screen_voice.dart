@@ -65,7 +65,7 @@ extension _ChatScreenVoice on _ChatScreenState {
     _setState(() {
       _voiceInitializing = true;
       _error = null;
-      _status = 'جارٍ تهيئة التعرف الصوتي على الجهاز…';
+      _status = 'جارٍ تهيئة خدمة التعرف الصوتي في Android…';
     });
 
     try {
@@ -121,7 +121,7 @@ extension _ChatScreenVoice on _ChatScreenState {
         _voiceInitializing = false;
         _voiceListening = true;
         _status = _offlineRecognition
-            ? 'استمع RHM الآن عبر تعرف محلي على الجهاز (${selectedLocale.localeId}). راجع النص قبل الإرسال.'
+            ? RhmVoiceRecognitionDisclosure.listeningRequested(selectedLocale.localeId)
             : 'استمع RHM الآن عبر خدمة التعرف في Android (${selectedLocale.localeId}). قد تستخدم الخدمة الشبكة؛ راجع النص قبل الإرسال.';
       });
 
