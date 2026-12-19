@@ -59,3 +59,28 @@ PR #21 contains tests for project context aggregation, authorization, unknown pr
 - [ ] Production signed update installs with data preserved.
 - [ ] Backup/restore behavior and data-loss expectations are documented and tested.
 - [ ] Unsupported full-server modules remain unavailable in embedded Android mode.
+
+
+## Remediation reconciliation — verified main 2026-12-19
+
+The original findings and baseline above are a dated audit snapshot. This section supersedes the earlier candidate/CI queue with the verified state in main at `b7e4ee5d42ff693cb45b698824c9cb352d186796`. Current main CI [#50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed.
+
+| Finding | Current implementation evidence | Status / remaining boundary |
+|---|---|---|
+| AUD-001 — mobile token sent to mutable server URL | Embedded client is loopback-only and disables redirects for authenticated requests. | Mitigated for the Android embedded runtime; arbitrary remote server URLs remain outside the approved architecture. |
+| AUD-004 — DNS rebinding for custom providers | Custom-provider discovery/chat validates public DNS answers, pins the selected IP, preserves Host/SNI and disables redirects/proxies. | Mitigated for the current custom OpenAI-compatible path; not a general outbound egress policy for future MCP. |
+| AUD-012 — Projects/Tasks API parity | Project-context routes, audited task updates, rename/archive/restore and task deletion are integrated. | Implemented in main; physical project/task/audit acceptance remains. |
+| AUD-015 — conversation transaction held across provider I/O | PR #47 closes the Agent-specific duplicate-context/transaction issue only. | **Open for ordinary Core ChatService.** Requires a separate Core-level design and concurrency/checkpoint regression tests; do not mark fixed by PR #47 or WAL mode. |
+| AUD-016 — Chat streaming/cancellation | PR #40 propagates client disconnect cancellation and closes the active provider response with bounded cleanup. | Implemented in main; physical interruption latency, races and lifecycle acceptance remain. |
+| AUD-018 — Agent execution boundary | PR #26 provides one freshly confirmed fixed read-only `project.context` action. PR #47 submits only that approved context and asserts no open DB transaction at provider submission. | Narrow Agent v1 only. No general AgentLoop, model-selected tools, multi-step execution, shell, writes or MCP. Phone acceptance remains. |
+| AUD-019 / AUD-020 / AUD-022 — MCP, schema validation and data-flow transparency | No Android MCP transport or remote GitHub pilot is enabled. The Tool Gateway does not imply MCP transport. | MCP remains unimplemented/deferred. A future pilot requires allowlists, scoped credentials, SSRF/egress controls, revocation, untrusted-output handling and audit. |
+| AUD-027 — Python quality gate | PR #51 adds pinned Ruff 0.17.8 checks for Android-owned Python and F821/F823 on the pinned Core Android source slice. | Merged; exact-head CI [#50468359976](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50468359976) passed. Continue the gate for future changes. |
+| AUD-028 — SQLite backup/migration integrity | PR #46 tests seeded Memory, Conversation and ConversationMessage preservation through both migration paths. PR #49 requires exactly one supported Alembic revision row in backup/restore preflight. | Code and automated regression coverage merged. Physical backup/restore, tamper, wrong-passphrase, interrupted restore and clean-install drill remain open. |
+| AUD-029 — updater authenticity and redirects | PR #44 adds signed release manifest verification, package/platform/ABI/channel/version/hash checks, per-hop redirect validation and installed signer-lineage preflight. | Merged; exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed. Original signing identity and update-in-place still require security and device acceptance. |
+| AUD-030 — ambiguous provider key detection | PR #48 adds local hints for `AIza` and `sk-proj-`; ambiguous/unknown formats require explicit user selection and single-destination validation. | Merged; exact-head CI [#50465580412](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465580412) passed. Hints do not prove provider identity. |
+| AUD-031 — local provider inference leakage | PR #50 tests Android discovery/routing uses only cloud providers and never invokes Ollama discovery. | Merged; exact-head CI [#50466730747](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50466730747) passed. |
+| Voice and mobile lifecycle acceptance | PR #40 includes push-to-talk and Chat/SSE cancellation. | Code merged; Arabic/Sudanese recognition, offline language availability, permissions and lifecycle interruption remain physical-device tests. |
+
+## Current acceptance boundary
+
+A passing CI run is not a substitute for target-phone testing, real provider credentials, production signer continuity or update-in-place data preservation. The current outstanding phone/release gates are tracked in [STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md) and [NOTION_SPEC_IMPLEMENTATION_2026-12-17.md](NOTION_SPEC_IMPLEMENTATION_2026-12-17.md).

@@ -125,3 +125,16 @@ The Android model picker displays provider-declared display names, context/outpu
 - Cross-provider fallback is only available when both the individual chat request and the application policy explicitly enable it.
 - A selected provider/model failure is surfaced as an error by default; RHM does not switch to another billable service without opt-in.
 - Explicit provider fallback is now supported only when both the individual chat request and the app setting `rhm_cloud_fallback_enabled` are true; otherwise exactly one provider/model route is returned.
+
+
+## Local API-key format hints — 2026-12-19
+
+The Android onboarding flow keeps local prefix recognition deliberately narrow and testable in `mobile/lib/provider_key_detection.dart`:
+
+- `AIza` is a Gemini-like format hint; it does not authenticate the credential.
+- `sk-proj-` is an OpenAI project-key format hint; it does not authenticate the credential.
+- Generic `sk-`, DeepSeek-like unknown formats and all other unknown strings remain ambiguous and require the user to select the provider.
+- Prefix matching is case-sensitive and trims surrounding whitespace only.
+- The selected/hinted provider is contacted once for its own model-catalog validation. Never probe the same secret against multiple vendor endpoints.
+
+Pure Dart tests cover the recognized hints, generic/unknown formats, case sensitivity and whitespace. PR [#48](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/48) merged the helper and tests; exact-head CI [#50465580412](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465580412) passed. PR [#50](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/50) also merged a regression test proving that Android provider discovery/routing is cloud-only and does not invoke local Ollama discovery; exact-head CI [#50466730747](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50466730747) passed. These are automated checks, not proof of live credentials or phone acceptance.

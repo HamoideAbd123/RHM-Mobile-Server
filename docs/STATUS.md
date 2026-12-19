@@ -1,81 +1,75 @@
 # RHM Mobile Server — verified project status
 
-**Verification date:** 2026-12-18  
-**Main SHA:** `5133a06ae4967de435cd563ad5e3624d824f7f44`  
+**Verification date:** 2026-12-19  
+**Verified main SHA:** `b7e4ee5d42ff693cb45b698824c9cb352d186796`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
-## Current verified baseline
+This is the current status snapshot. Earlier dated audit and CI notes below other project documents are historical evidence and must not override this snapshot.
 
-Main contains:
+## Current architecture
 
-- PR #16: embedded Android runtime foundation (Kotlin/Chaquopy, loopback FastAPI, SQLite).
-- PR #17: dynamic cloud-provider onboarding, secure credential bridge and custom OpenAI-compatible providers.
-- PR #18: signed production release workflow.
-- PR #19: app-update discovery/settings/diagnostics and installer handoff.
-- PR #21: project context and audited Task PATCH/API parity.
-- PR #22: project rename/archive/restore, task deletion, Activity, local Files, encrypted full-app backup/restore and Agent profile/grant/plan/approval control plane.
-- PR #23: documentation synchronization.
-- PR #24: conservative Provider/Model capability registry, provider-declared metadata, no inferred capabilities and explicit fallback policy.
+RHM Mobile is a standalone Android application with Flutter UI, Kotlin lifecycle/platform integration, in-process Chaquopy CPython, embedded FastAPI bound to `127.0.0.1:8765`, app-private SQLite and local file blobs. AI inference uses cloud providers only. The Android target does not require Termux/PRoot/Debian, PostgreSQL, a LAN listener, local Ollama or a guaranteed 24/7 background daemon. The separate RHM Core repository and its source pin are unchanged.
 
-The Android app uses Flutter for UI, Kotlin for lifecycle/platform integration, Chaquopy for CPython in-process, FastAPI on `127.0.0.1:8765`, app-private SQLite and local file blobs. Inference is cloud-based. Termux/PRoot, PostgreSQL, LAN listeners, local Ollama, always-on background server and automatic cross-device synchronization are not part of the Android MVP.
+## Merged implementation and hardening
+
+| Area | Verified state in main |
+|---|---|
+| Embedded runtime and local API | Kotlin/Chaquopy host, loopback FastAPI, process-local authentication and app-private SQLite are integrated. |
+| Core app features | Projects, Tasks, Memory, Conversations, Chat/SSE, Activity, local Files and encrypted full-app Backup/Restore are integrated. |
+| Chat cancellation and voice | PR #40 merged Chat/SSE disconnect cancellation and push-to-talk. PTT is not full-duplex voice. |
+| Agent v1 | PR #26 provides one freshly confirmed, fixed read-only `project.context` action. PR #47 ensures the provider receives only the approved Tool Gateway context and that no SQLAlchemy transaction is open at provider submission. |
+| SQLite migration safety | PR #46 adds seeded data-preservation coverage for both Alembic migration paths through `0009_android_agent_action_authorizations`. |
+| Backup schema validation | PR #49 requires exactly one supported Alembic revision row; empty, unsupported and multi-head snapshots are rejected. |
+| Provider onboarding | PR #48 adds narrow local key-format hints; ambiguous keys require explicit provider selection and one destination validation request. |
+| Cloud-only provider policy | PR #50 protects the Android cloud-only discovery/routing boundary; local Ollama is not registered. |
+| Signed updater | PR #44 adds a signed release manifest, strict package/platform/ABI/channel/version/hash checks, signer-lineage preflight and per-hop redirect validation. |
+| Python quality gate | PR #51 adds pinned Ruff 0.17.8 checks for Android-owned Python and undefined-name checks for the pinned Core Android source slice. |
 
 ## CI evidence
 
-- Main CI [#995](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50259241220), exact main commit `2a2d80f`, passed the baseline Python/FastAPI/SQLite, Flutter, analysis, Kotlin and ARM64 Debug APK gates.
-- Agent v1 PR #26 exact-head CI [#1011](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50358439891) passed Python/FastAPI/SQLite, Android pydantic-core wheel, Flutter tests/analyze, Kotlin tests, ARM64 Debug APK, package ID and artifact upload before PR #26 was merged.
-- The latest main SHA `5133a06` includes PR #26 and the docs traceability merge. The CI artifact remains a Debug package (`com.rhm.rhm_mobile.debug`), not a production update.
+- **Current main:** [RHM Mobile CI #50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed on the exact main SHA above. Both reported jobs passed: Python static analysis and Flutter tests/analysis plus Android ARM64 Debug build.
+- **Updater:** PR #44 exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed.
+- **Migration preservation:** PR #46 exact-head CI [#50465254396](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465254396) passed.
+- **Agent context boundary:** PR #47 exact-head CI [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335) passed.
+- **Key-format hints:** PR #48 exact-head CI [#50465580412](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465580412) passed.
+- **Cloud-only provider routing:** PR #50 exact-head CI [#50466730747](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50466730747) passed.
+- **Python static analysis:** PR #51 exact-head CI [#50468359976](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50468359976) passed.
 
-## Provider Gateway
+CI success proves the reported automated checks only. It does not prove live provider credentials, physical-device behavior, production signer continuity or update-in-place data preservation.
 
-PR #24 is merged into main. The implementation now separates provider and model registries, describes only the Android adapter's actual capabilities, records provider-declared model metadata without inferring capability from identifiers, uses the product priority Gemini → OpenAI → DeepSeek, and prevents cross-provider fallback unless both app policy and the request opt in.
+## Remaining acceptance gates
 
-Still required: live Gemini, OpenAI and DeepSeek acceptance on the phone with user-owned credentials; quota/auth/network/timeout cases; confirmation that secrets never enter logs/backups; and model discovery/selection behavior for real accounts. CI does not validate live credentials.
+The following are not certified by CI and remain required on the target Android phone:
 
-## Agent runtime v1 — merged baseline
-
-- PR #26 is merged into main. Its fixed execution path is one freshly confirmed `project.context` read through the pinned Core Tool Gateway followed by one cloud summary.
-- It includes one-use run authorization, project/profile/grant revalidation, CAS lifecycle, one-active-run admission, restart recovery, project-only provider context and bounded provider timeout.
-- Exact-head CI #1011 passed Python/FastAPI/SQLite, Android wheel build, Flutter tests/analyze, Kotlin tests, ARM64 Debug APK/package identity and artifact upload.
-- It is not a general AgentLoop: no LLM-selected tools, multiple tools/steps, multi-agent scheduling, MCP, shell, file writes or external side effects.
-- Agent cancellation while the provider request is in flight remains cooperative and bounded; the Chat/SSE client cancellation work is separately implemented in PR #31 and not yet merged.
-
-## Android device acceptance — not proven by CI
-
-Still required on the target Android device:
-
-1. Cold start, runtime start/stop, process death, safe restart, low-memory and battery/thermal behavior.
-2. SQLite persistence and migrations across upgrade; chat/history/SSE, Memory CRUD/search and project-scope isolation.
-3. Project/task mutation, Activity filtering/pagination and audit redaction.
-4. Local file upload/download/preview/delete, Arabic filenames and low-storage behavior.
-5. Encrypted backup/restore on the same and clean installation; wrong passphrase, tampering, process interruption, file-blob integrity and recovery copy.
-6. Live provider calls, quota/auth/network failures, model catalog and selected-provider correctness.
-7. Agent run confirmation, project-only context, grant revocation, process recovery and cancellation.
-8. Arabic RTL, English LTR, keyboard/insets, accessibility and permission flows.
-9. Production update-in-place with the existing package ID and verified signer; preserve SQLite, files, secure credentials and preferences.
+1. Runtime cold start, start/stop, process death, restart, low-memory and battery/thermal behavior.
+2. Real Gemini, OpenAI and DeepSeek calls using owner-supplied credentials; model discovery, invalid/revoked keys, quota/rate limits, network loss, timeouts and cancellation.
+3. Chat/SSE disconnect behavior and PTT usability, including Arabic/Sudanese recognition, offline language availability, microphone permissions and lifecycle interruptions.
+4. Memory, project/task, Activity and conversation scope/isolation behavior with real data.
+5. Local file upload/download/preview/delete, Arabic filenames, low storage and recovery behavior.
+6. Encrypted backup/restore on the same and a clean installation, including wrong passphrase, tampering, interrupted operations and file-blob integrity.
+7. Agent confirmation, grant revocation, provider execution, process recovery and persisted UI behavior.
+8. Production update-in-place with the original installed package/signing identity, preserving SQLite, file blobs, secure provider credentials and preferences.
 
 ## Release state
 
-- Main declares `0.1.14+15`.
-- Production package: `com.rhm.rhm_mobile`; CI Debug package: `com.rhm.rhm_mobile.debug`.
-- The latest-release endpoint did not return a stable Release; no production APK/checksum pair is verified as published.
-- A SHA-256 sidecar from the same GitHub Release is not independent publisher authentication. PR #29 is the unmerged candidate adding a detached signed release manifest and installed signer-lineage preflight; exact-head CI and physical-device update-in-place remain open.
-- Production release tagging is blocked until physical-device acceptance, original signer/keystore continuity and update-in-place data preservation are documented. Never generate a replacement signing key merely to make CI pass.
+- Production package: `com.rhm.rhm_mobile`; CI Debug package: `com.rhm.rhm_mobile.debug`. A Debug APK must not be installed as an update to Production.
+- PR #44 signed-manifest and signer-lineage code is merged. This is not proof that a stable production release has been published or that the target phone can update in place.
+- Do not create a production release tag until the original protected signing identity is confirmed and the physical update-in-place test passes. Never generate or rotate the production signing key as a workaround.
+- Android's package installer still requires user approval; silent installation is not supported.
 
-## Active development PRs
+## Open review queue
 
-- [PR #31 — cancellable Chat/SSE](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/31), head `12f1d3dc53a74eb1d471159b1edad911624a8e73`, is based on current main `5133a06`. It closes the active HTTPX provider response on client disconnect and bounds the SSE cleanup wait. CI #1038 is running; host Python/FastAPI/SQLite passed at last observation, wheel/Flutter/Kotlin/APK gates are still pending.
-- [PR #35 — push-to-talk voice](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/35), head `831763b603069a8716455a392a77ecc49e9ddb00`, is stacked on PR #31. CI #1043 is running after a previous cancelled attempt. It is PTT, not full-duplex Realtime.
-- [PR #29 — signed update manifest and signer continuity](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/29), head `5555874c2bfd93793fe2d90d84ed2a65acd4fd3e`. CI #1042 is running. It is not merged; no stable production release is authorized until physical signer continuity/update-in-place passes.
-- PRs #25, #28, #30 and #33 are superseded and closed; use PRs #31, #35 and #29 respectively.
+At the time this snapshot was prepared, the remaining open documentation review was the older [PR #43](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/43), based on an obsolete main commit. This current-main documentation PR supersedes it. No other open code PR is required to represent the merged hardening listed above.
 
 ## Deferred by product decision
 
-Desktop runtime, multi-device synchronization, Tailscale, Postgres continuity, local Ollama, full-server notifications/device administration, inbound MCP, and guaranteed 24/7 Android server operation are separate future product decisions, not hidden blockers for the standalone Android MVP.
+Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity, local inference/Ollama, inbound MCP, general AgentLoop/write-capable tools and guaranteed 24/7 Android server operation remain separate product decisions. They must not be silently added to the Android MVP.
 
 ## Engineering guardrails
 
-- Feature work starts from current main on a focused branch and is delivered as a reviewable PR.
-- Require exact-head CI, code/security review and physical-device acceptance for Android-specific behavior.
-- Never modify the separate Core repository or the user's existing Termux/PostgreSQL environment as part of Android work.
+- Start new work from current `main` and keep each change reviewable.
+- Require exact-head CI and security review; require physical-device acceptance for Android lifecycle, provider, data, signing and installation behavior.
+- Keep the Core source pin unchanged unless a separate reviewed migration decision authorizes a change.
 - Keep API keys, bearer tokens, signing keys, passphrases and production data out of Git, CI logs/artifacts, backups and Notion.
+- Never report a device, live-provider or production-release acceptance step as complete without observed evidence.

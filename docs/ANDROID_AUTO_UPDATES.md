@@ -28,9 +28,11 @@ The workflow at `.github/workflows/mobile-release.yml` runs for version tags suc
 2. Builds the app and runs Flutter and Kotlin checks.
 3. Requires the persistent signing secrets and signs the production package `com.rhm.rhm_mobile`.
 4. Verifies APK package identity and signature.
-5. Publishes `app-release.apk` and `app-release.apk.sha256` as a stable GitHub Release.
+5. Generates a canonical release manifest binding platform, ABI, channel, minimum supported version, dependencies, package ID, tag, version and the exact APK name/size/SHA-256.
+6. Signs the exact manifest bytes with the persistent production APK signing identity.
+7. Creates a draft Release, uploads the APK, SHA-256 sidecar, JSON manifest and detached signature, then publishes only after all four assets upload successfully. Tags must point to a commit already contained in `main`; existing Releases/assets are not overwritten.
 
-The updater ignores drafts and prereleases and requires those exact asset names. A workflow existing in the repository does not mean a stable release has been published. Verify the current release page and assets before claiming an update is available.
+The updater ignores drafts and prereleases and requires the exact four production assets: `app-release.apk`, `app-release.apk.sha256`, `app-release.manifest.json` and `app-release.manifest.json.sig`. A workflow existing in the repository does not mean a stable release has been published. Verify the current release page and all assets before claiming an update is available.
 
 ## Required protected signing secrets
 
@@ -45,7 +47,7 @@ Never commit the keystore, `key.properties`, passwords or base64-encoded key mat
 
 ## Integrity and authenticity
 
-The updater obtains the APK and its SHA-256 sidecar from the same GitHub Release. SHA-256 detects corruption or mismatch but does not independently authenticate the publisher because both files share the same release trust boundary. APK signing and Android's signer-compatibility check provide the application authenticity/update control. Independently signed release-manifest metadata remains a future hardening item.
+The SHA-256 sidecar checks byte integrity but does not independently authenticate the publisher. The signed release manifest adds publisher authentication for release metadata; Android verifies the detached signature using the certificate embedded in the candidate APK, then checks that the candidate package and signer lineage can update the installed production app. These checks are complementary: the APK hash binds the exact bytes, the manifest signature authenticates the release metadata, and PackageManager enforces install compatibility.
 
 ## Device acceptance still required
 
@@ -63,26 +65,26 @@ The updater obtains the APK and its SHA-256 sidecar from the same GitHub Release
 3. Merge the reviewed source and ensure exact-commit CI passes.
 4. Confirm the protected signing workflow has the original production keystore and expected signer fingerprint.
 5. Create and push the matching `vX.Y.Z` tag only after physical-device acceptance.
-6. Verify the stable GitHub Release and both APK/checksum assets.
+6. Verify the stable GitHub Release and all four required assets: `app-release.apk`, `app-release.apk.sha256`, `app-release.manifest.json`, and `app-release.manifest.json.sig`.
 7. Let the app discover the release; the user reviews release notes and confirms installation in Android's installer.
 
 Do not promise silent installation, exact background execution times, or guaranteed installation while the device is in battery-restricted background mode.
 
 
-## Signed-manifest hardening candidate — PR #29
+## Signed-manifest hardening — merged in PR #44
 
-The merged main-branch updater currently performs strict release/asset validation, streamed and resumable APK download, SHA-256 integrity checking and installer handoff. SHA-256 and APK/checksum assets downloaded from the same GitHub Release are not, by themselves, independent publisher authentication.
+The signed-updater implementation was merged through [PR #44](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44), replacing the stale PR #29/#42 candidates.
 
-PR [#29](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/29) adds a candidate release-authenticity layer:
+The manifest binds:
+- Schema version, Android platform, `arm64-v8a` ABI and Stable channel.
+- Minimum supported app version and explicit dependency list.
+- Production package ID, release tag and semantic version.
+- Exact APK filename, byte size and SHA-256 digest.
 
-1. The release workflow generates `app-release.manifest.json` with exact schema/version/tag/package/APK filename/size/SHA-256 fields.
-2. The manifest is signed with a detached RSA/SHA-256 signature using the same protected production signing identity used for the APK.
-3. The Android updater downloads the bounded manifest and signature, checks asset origins/sizes, verifies schema, tag, version, package ID, APK size and digest, and asks the native verifier to validate the detached signature using the candidate APK signing certificate.
-4. Before opening Android's package installer, Kotlin PackageManager checks the candidate package ID and signing lineage against the currently installed package; verification fails closed if it cannot establish compatibility.
-5. The APK is deleted when manifest/signature verification fails; the installer is not opened.
+The release workflow signs the exact canonical JSON manifest bytes with a detached RSA/SHA-256 signature using the same protected production signing identity that signs the APK. The Android updater verifies the signature against the candidate APK's embedded X.509 certificate, validates package/version/platform/ABI/channel/dependencies/hash/size, then separately asks Android PackageManager to verify signer-lineage compatibility with the installed production package before opening the installer.
 
-**Current status:** PR #29 is still an unmerged candidate. Exact-head CI #1042 is running on the current candidate head. Earlier failed CI attempts on stale heads exposed and fixed malformed Dart placement and an explicit `dart:typed_data` import for `BytesBuilder`; only the latest exact-head CI can establish build/test status.
+Download hardening now validates every HTTPS redirect target against the explicit GitHub asset-host allowlist before making the next request; it does not delegate redirect chains to the HTTP client. Checksum, manifest and signature responses are bounded and cancellable. APK streaming has a 45-second idle timeout, explicit cancellation, progress and HTTP Range resume; a transport failure preserves only the partial file so a verified retry can continue. Failed checksum, manifest or signature validation prevents installer handoff and removes the completed staged APK.
 
-This mechanism is not yet a production guarantee. Before publishing a stable tag, verify that the release workflow can access the user's existing protected keystore secrets, that the manifest signature verifies on the target Huawei Android device, that the APK signer lineage matches the existing installed production build, and that update-in-place preserves SQLite, local files, provider keys and preferences. Do not generate or rotate signing keys to work around missing secrets.
+**Merged verification on 2026-12-19:** PR #44 was merged after exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed, including redirect-chain allowlist tests (with nonstandard-port rejection), host tests, manifest/JKS/PKCS12 signing, Flutter, Kotlin, ARM64 Debug APK, package identity and artifact upload. The current main commit also passed [main CI #50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598).
 
-The final Android package installer still requires user approval on normal devices; the updater does not silently install or bypass PackageManager.
+**Production release remains blocked** until independent source/security review, confirmation that the protected Actions secrets contain the original production keystore, and a physical update-in-place test on the target phone. The test must preserve SQLite, local file blobs, secure provider credentials and preferences. Do not generate or rotate signing keys to work around missing secrets. The user must still approve Android's package installer; silent installation is not supported.
