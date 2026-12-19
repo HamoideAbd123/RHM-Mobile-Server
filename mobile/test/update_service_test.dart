@@ -541,6 +541,90 @@ void main() {
       updater.close();
     });
 
+    test('rejects an untrusted intermediate redirect before contacting that host', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final contacted = <Uri>[];
+      final client = MockClient((request) async {
+        contacted.add(request.url);
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(
+            '',
+            302,
+            request: request,
+            headers: {
+              'location': 'https://attacker.example/collect',
+            },
+          );
+        }
+        fail('The updater must reject the redirect before contacting ${request.url}.');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      expect(contacted, [update.checksumDownloadUri]);
+      expect(await directory.list().isEmpty, isTrue);
+      updater.close();
+    });
+
+    test('follows a redirect only when every target host is allowlisted', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final cdnUri = Uri.https(
+        'release-assets.githubusercontent.com',
+        '/rhm-test/checksum',
+      );
+      final contacted = <Uri>[];
+      final client = MockClient((request) async {
+        contacted.add(request.url);
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(
+            '',
+            302,
+            request: request,
+            headers: {'location': cdnUri.toString()},
+          );
+        }
+        if (request.url == cdnUri) {
+          return http.Response(checksumText, 200, request: request);
+        }
+        if (request.url == update.manifestDownloadUri) {
+          return _manifestResponse(request, bytes, update.tagName);
+        }
+        if (request.url == update.signatureDownloadUri) {
+          return _signatureResponse(request);
+        }
+        if (request.url == update.apkDownloadUri) {
+          return http.Response.bytes(bytes, 200, request: request);
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      final apk = await updater.downloadVerifiedApk(update);
+
+      expect(await apk.readAsBytes(), Uint8List.fromList(bytes));
+      expect(contacted.take(2).toList(), [update.checksumDownloadUri, cdnUri]);
+      updater.close();
+    });
+
     test('cancels safely while the signed manifest is being fetched', () async {
       final bytes = _apkBytes();
       final checksumText = '${_checksum(bytes)}  app-release.apk\n';
