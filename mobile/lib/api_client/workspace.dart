@@ -1,8 +1,11 @@
 part of '../api_client.dart';
 
 extension RhmWorkspaceApi on RhmApiClient {
-  Future<List<RhmProject>> listProjects() async {
-    final response = await _send(http.Request('GET', _endpoint('projects')));
+  Future<List<RhmProject>> listProjects({int limit = 50}) async {
+    final uri = _endpoint('projects').replace(
+      queryParameters: {'limit': '$limit'},
+    );
+    final response = await _send(http.Request('GET', uri));
     if (response.statusCode != 200) {
       throw RhmApiException('تعذر تحميل المشاريع (HTTP ${response.statusCode}).');
     }
