@@ -405,6 +405,50 @@ class AndroidServerTests(unittest.TestCase):
         config.set_main_option("sqlalchemy.url", "sqlite:///" + db_path)
         command.upgrade(config, "0002_conversations_preferences")
 
+        # Seed pre-existing user data in both the base Memory table and the
+        # Conversations branch before the Android merge migration is applied.
+        import sqlite3
+        import uuid
+        from datetime import datetime, timezone
+
+        conversation_id = uuid.uuid4().hex
+        message_id = uuid.uuid4().hex
+        memory_id = uuid.uuid4().hex
+        created_at = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(db_path) as connection:
+            connection.execute(
+                "INSERT INTO conversations (id, title, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?)",
+                (conversation_id, "Existing conversation", created_at, created_at),
+            )
+            connection.execute(
+                "INSERT INTO conversation_messages "
+                "(id, conversation_id, role, content, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    message_id,
+                    conversation_id,
+                    "user",
+                    "Message survives migration",
+                    created_at,
+                ),
+            )
+            connection.execute(
+                "INSERT INTO memories "
+                "(id, kind, content, importance, source, metadata, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    memory_id,
+                    "semantic",
+                    "Memory survives migration",
+                    0.7,
+                    "user",
+                    "{}",
+                    created_at,
+                    created_at,
+                ),
+            )
+
         store = AndroidCoreStore(db_path, self.migrations_path)
         try:
             store.initialize()
@@ -440,6 +484,23 @@ class AndroidServerTests(unittest.TestCase):
                 conversation_tables,
                 {"conversations", "conversation_messages", "agent_action_authorizations"},
             )
+            with sqlite3.connect(db_path) as connection:
+                migrated_conversation = connection.execute(
+                    "SELECT title FROM conversations WHERE id = ?",
+                    (conversation_id,),
+                ).fetchone()
+                migrated_message = connection.execute(
+                    "SELECT content FROM conversation_messages WHERE id = ?",
+                    (message_id,),
+                ).fetchone()
+                migrated_memory = connection.execute(
+                    "SELECT content, confidence FROM memories WHERE id = ?",
+                    (memory_id,),
+                ).fetchone()
+            self.assertEqual(migrated_conversation[0], "Existing conversation")
+            self.assertEqual(migrated_message[0], "Message survives migration")
+            self.assertEqual(migrated_memory[0], "Memory survives migration")
+            self.assertAlmostEqual(migrated_memory[1], 0.5)
         finally:
             store.close()
 
