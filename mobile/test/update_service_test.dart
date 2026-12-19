@@ -712,6 +712,59 @@ void main() {
       updater.close();
     });
 
+    test('maps mid-download socket errors and keeps the verified-size partial for resume', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final partialBytes = bytes.sublist(0, 8);
+      final client = MockClient((request) async {
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(checksumText, 200, request: request);
+        }
+        if (request.url == update.apkDownloadUri) {
+          Stream<List<int>> brokenBody() async* {
+            yield partialBytes;
+            throw const SocketException('private download socket detail');
+          }
+
+          return http.StreamedResponse(
+            brokenBody(),
+            200,
+            request: request,
+            headers: {'content-length': bytes.length.toString()},
+            contentLength: bytes.length,
+          );
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(
+          isA<RhmUpdateException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('استكمال'),
+              isNot(contains('private download socket detail')),
+            ),
+          ),
+        ),
+      );
+      final partial = File(
+        '${directory.path}/rhm-update-${update.version}.apk.part',
+      );
+      expect(await partial.readAsBytes(), partialBytes);
+      updater.close();
+    });
+
     test('streams APK to disk, reports progress and verifies SHA-256', () async {
       final bytes = _apkBytes();
       final checksumText = '${_checksum(bytes)}  app-release.apk\n';
