@@ -394,6 +394,55 @@ class AndroidServerTests(unittest.TestCase):
         finally:
             store.close()
 
+    def test_existing_conversation_database_upgrades_across_android_memory_merge(self):
+        from alembic import command
+        from alembic.config import Config
+        from rhm_android_core import AndroidCoreStore
+
+        db_path = str(Path(self.temp_dir.name) / "conversation-upgrade.sqlite")
+        config = Config()
+        config.set_main_option("script_location", self.migrations_path)
+        config.set_main_option("sqlalchemy.url", "sqlite:///" + db_path)
+        command.upgrade(config, "0002_conversations_preferences")
+
+        store = AndroidCoreStore(db_path, self.migrations_path)
+        try:
+            store.initialize()
+            self.assertEqual(
+                store.schema_revision,
+                "0009_android_agent_action_authorizations",
+            )
+            with store.engine.connect() as connection:
+                memory_columns = {
+                    row[1]
+                    for row in connection.exec_driver_sql(
+                        "PRAGMA table_info(memories)"
+                    ).all()
+                }
+                conversation_tables = {
+                    row[0]
+                    for row in connection.exec_driver_sql(
+                        "SELECT name FROM sqlite_master "
+                        "WHERE type='table' AND name IN "
+                        "('conversations', 'conversation_messages', 'agent_action_authorizations')"
+                    ).all()
+                }
+                self.assertEqual(
+                    connection.exec_driver_sql(
+                        "SELECT version_num FROM alembic_version"
+                    ).scalar_one(),
+                    "0009_android_agent_action_authorizations",
+                )
+            self.assertTrue(
+                {"confidence", "expires_at", "dedupe_key"}.issubset(memory_columns)
+            )
+            self.assertEqual(
+                conversation_tables,
+                {"conversations", "conversation_messages", "agent_action_authorizations"},
+            )
+        finally:
+            store.close()
+
     def test_conversation_crud_requires_auth_and_delete_confirmation(self):
         denied = self.client.get("/conversations")
         self.assertEqual(denied.status_code, 401)
