@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -18,6 +19,77 @@ List<int> _apkBytes() => [
 ];
 
 String _checksum(List<int> bytes) => sha256.convert(bytes).toString();
+
+String _fakeManifestSignature() =>
+    base64Encode(List<int>.filled(256, 1));
+
+List<int> _manifestBytes(
+  List<int> bytes,
+  String tag, {
+  String? digestOverride,
+  String platform = 'android',
+  String abi = 'arm64-v8a',
+  String channel = 'stable',
+  String minimumAppVersion = '0.1.4',
+  List<Object?> dependencies = const [],
+}) {
+  final version = tag.replaceFirst(RegExp(r'^[vV]'), '');
+  return utf8.encode(jsonEncode({
+    'abi': abi,
+    'apk': {
+      'name': 'app-release.apk',
+      'sha256': digestOverride ?? _checksum(bytes),
+      'size': bytes.length,
+    },
+    'channel': channel,
+    'dependencies': dependencies,
+    'minimum_app_version': minimumAppVersion,
+    'package_name': 'com.rhm.rhm_mobile',
+    'platform': platform,
+    'schema_version': 1,
+    'tag_name': tag,
+    'version': version,
+  }));
+}
+
+http.Response _manifestResponse(
+  http.Request request,
+  List<int> apkBytes,
+  String tag, {
+  String? digestOverride,
+  String platform = 'android',
+  String abi = 'arm64-v8a',
+  String channel = 'stable',
+  String minimumAppVersion = '0.1.4',
+  List<Object?> dependencies = const [],
+}) {
+  final body = _manifestBytes(
+    apkBytes,
+    tag,
+    digestOverride: digestOverride,
+    platform: platform,
+    abi: abi,
+    channel: channel,
+    minimumAppVersion: minimumAppVersion,
+    dependencies: dependencies,
+  );
+  return http.Response.bytes(
+    body,
+    200,
+    request: request,
+    headers: {'content-length': body.length.toString()},
+  );
+}
+
+http.Response _signatureResponse(http.Request request) {
+  final signature = _fakeManifestSignature();
+  return http.Response(
+    signature,
+    200,
+    request: request,
+    headers: {'content-length': signature.length.toString()},
+  );
+}
 
 Map<String, dynamic> stableRelease({
   String tag = _releaseTag,
@@ -53,6 +125,20 @@ Map<String, dynamic> stableRelease({
             'browser_download_url': checksumUrl ??
                 '$_repository/releases/download/$tag/app-release.apk.sha256',
           },
+          {
+            'id': 503,
+            'name': 'app-release.manifest.json',
+            'size': 512,
+            'browser_download_url':
+                '$_repository/releases/download/$tag/app-release.manifest.json',
+          },
+          {
+            'id': 504,
+            'name': 'app-release.manifest.json.sig',
+            'size': _fakeManifestSignature().length,
+            'browser_download_url':
+                '$_repository/releases/download/$tag/app-release.manifest.json.sig',
+          },
         ],
   };
 }
@@ -61,16 +147,167 @@ Map<String, dynamic> _releaseForApk(
   List<int> bytes,
   String checksumText, {
   String tag = 'v0.1.6',
+  String platform = 'android',
+  String abi = 'arm64-v8a',
+  String channel = 'stable',
+  String minimumAppVersion = '0.1.4',
+  List<Object?> dependencies = const [],
 }) {
   final release = stableRelease(tag: tag);
   final assets = release['assets'] as List<Map<String, dynamic>>;
   assets[0]['size'] = bytes.length;
   assets[1]['size'] = utf8.encode(checksumText).length;
+  assets[2]['size'] = _manifestBytes(
+    bytes,
+    tag,
+    platform: platform,
+    abi: abi,
+    channel: channel,
+    minimumAppVersion: minimumAppVersion,
+    dependencies: dependencies,
+  ).length;
+  assets[3]['size'] = _fakeManifestSignature().length;
   release['body'] = 'Verified RHM mobile update.';
   return release;
 }
 
+class _StreamedResponseClient extends http.BaseClient {
+  _StreamedResponseClient(this.onSend);
+
+  final Future<http.StreamedResponse> Function(http.BaseRequest request) onSend;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => onSend(request);
+
+  @override
+  void close() {}
+}
+
+class _RedirectedResponseClient extends http.BaseClient {
+  _RedirectedResponseClient({
+    required this.finalUri,
+    required this.body,
+  });
+
+  final Uri finalUri;
+  final List<int> body;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    return http.StreamedResponse(
+      Stream<List<int>>.value(body),
+      200,
+      request: http.Request(request.method, finalUri),
+      headers: {'content-length': body.length.toString()},
+      contentLength: body.length,
+    );
+  }
+
+  @override
+  void close() {}
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const signerChannel = MethodChannel('com.rhm.rhm_mobile/embedded_python');
+
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(signerChannel, (call) async {
+      if (call.method == 'verifyReleaseManifest' ||
+          call.method == 'verifyUpdateSigner') {
+        return true;
+      }
+      throw MissingPluginException('Unsupported update-signing method: ${call.method}');
+    });
+  });
+
+  group('RhmUpdateService signed manifest metadata', () {
+    test('parses the manifest and detached signature asset metadata', () {
+      final update = RhmUpdateService.parseRelease(
+        stableRelease(),
+        currentVersion: '0.1.4',
+      )!;
+      expect(update.manifestDownloadUri.pathSegments.last, 'app-release.manifest.json');
+      expect(update.signatureDownloadUri.pathSegments.last, 'app-release.manifest.json.sig');
+      expect(update.manifestSize, greaterThan(0));
+      expect(update.signatureSize, _fakeManifestSignature().length);
+    });
+
+    test('rejects a stable release missing its signed manifest or signature', () {
+      final release = stableRelease();
+      (release['assets'] as List<Map<String, dynamic>>).removeWhere(
+        (asset) => asset['name'] == 'app-release.manifest.json.sig',
+      );
+      expect(
+        () => RhmUpdateService.parseRelease(
+          release,
+          currentVersion: '0.1.4',
+        ),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('RhmUpdateService installed signer preflight', () {
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, null);
+    });
+
+    test('accepts only an APK confirmed compatible by Android', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, (call) async {
+        expect(call.method, 'verifyUpdateSigner');
+        expect(call.arguments, {'apkPath': '/private/rhm-update.apk'});
+        return true;
+      });
+      final updater = RhmUpdateService(
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      );
+
+      await expectLater(
+        updater.verifyInstalledSigningIdentity('/private/rhm-update.apk'),
+        completes,
+      );
+      updater.close();
+    });
+
+    test('rejects a different package or incompatible signing lineage', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, (_) async => false);
+      final updater = RhmUpdateService(
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      );
+
+      await expectLater(
+        updater.verifyInstalledSigningIdentity('/private/wrong.apk'),
+        throwsA(isA<RhmUpdateException>().having(
+          (error) => error.message,
+          'message',
+          contains('لا تتوافق'),
+        )),
+      );
+      updater.close();
+    });
+
+    test('fails closed when Android signer verification is unavailable', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, (_) async {
+        throw PlatformException(code: 'verification_failed');
+      });
+      final updater = RhmUpdateService(
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      );
+
+      await expectLater(
+        updater.verifyInstalledSigningIdentity('/private/update.apk'),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      updater.close();
+    });
+  });
+
   group('RhmUpdateService.isNewerVersion', () {
     test('detects newer stable versions with or without a v prefix', () {
       expect(RhmUpdateService.isNewerVersion('v0.1.2', '0.1.1'), isTrue);
@@ -105,6 +342,8 @@ void main() {
         'app-release.apk.sha256',
       );
       expect(update.apkSize, 2048);
+      expect(update.manifestDownloadUri.pathSegments.last, 'app-release.manifest.json');
+      expect(update.signatureDownloadUri.pathSegments.last, 'app-release.manifest.json.sig');
       expect(update.releaseNotes, contains('Independent verified updates'));
       expect(update.publishedAt, DateTime.utc(2026, 11, 21, 20));
       expect(update.releaseUrl, contains('/releases/tag/v0.1.5'));
@@ -196,6 +435,18 @@ void main() {
                 'browser_download_url':
                     '$_repository/releases/download/v0.1.5/app-release.apk.sha256',
               },
+              {
+                'name': 'app-release.manifest.json',
+                'size': 512,
+                'browser_download_url':
+                    '$_repository/releases/download/v0.1.5/app-release.manifest.json',
+              },
+              {
+                'name': 'app-release.manifest.json.sig',
+                'size': 344,
+                'browser_download_url':
+                    '$_repository/releases/download/v0.1.5/app-release.manifest.json.sig',
+              },
             ],
           ),
           currentVersion: '0.1.4',
@@ -275,6 +526,301 @@ void main() {
       if (await directory.exists()) await directory.delete(recursive: true);
     });
 
+    test('rejects a GitHub asset redirect using a nonstandard HTTPS port', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+      final release = _releaseForApk(bytes, checksumText);
+      final update = RhmUpdateService.parseRelease(
+        release,
+        currentVersion: '0.1.5',
+      )!;
+      final client = _RedirectedResponseClient(
+        finalUri: Uri.parse(
+          'https://release-assets.githubusercontent.com:8443/assets/app-release.apk.sha256',
+        ),
+        body: utf8.encode(checksumText),
+      );
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      expect(await directory.list().isEmpty, isTrue);
+      updater.close();
+    });
+
+    test('rejects an untrusted intermediate redirect before contacting that host', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final contacted = <Uri>[];
+      final client = MockClient((request) async {
+        contacted.add(request.url);
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(
+            '',
+            302,
+            request: request,
+            headers: {
+              'location': 'https://attacker.example/collect',
+            },
+          );
+        }
+        fail('The updater must reject the redirect before contacting ${request.url}.');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      expect(contacted, [update.checksumDownloadUri]);
+      expect(await directory.list().isEmpty, isTrue);
+      updater.close();
+    });
+
+    test('rejects an allowlisted CDN on a nonstandard redirect port before contact', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final blockedUri = Uri.parse(
+        'https://release-assets.githubusercontent.com:8443/rhm-test/checksum',
+      );
+      final contacted = <Uri>[];
+      final client = MockClient((request) async {
+        contacted.add(request.url);
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(
+            '',
+            302,
+            request: request,
+            headers: {'location': blockedUri.toString()},
+          );
+        }
+        fail('A nonstandard-port redirect must be rejected before contact: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      expect(contacted, [update.checksumDownloadUri]);
+      expect(await directory.list().isEmpty, isTrue);
+      updater.close();
+    });
+
+    test('follows a redirect only when every target host is allowlisted', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final cdnUri = Uri.https(
+        'release-assets.githubusercontent.com',
+        '/rhm-test/checksum',
+      );
+      final contacted = <Uri>[];
+      final client = MockClient((request) async {
+        contacted.add(request.url);
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(
+            '',
+            302,
+            request: request,
+            headers: {'location': cdnUri.toString()},
+          );
+        }
+        if (request.url == cdnUri) {
+          return http.Response(checksumText, 200, request: request);
+        }
+        if (request.url == update.manifestDownloadUri) {
+          return _manifestResponse(request, bytes, update.tagName);
+        }
+        if (request.url == update.signatureDownloadUri) {
+          return _signatureResponse(request);
+        }
+        if (request.url == update.apkDownloadUri) {
+          return http.Response.bytes(bytes, 200, request: request);
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      final apk = await updater.downloadVerifiedApk(update);
+
+      expect(await apk.readAsBytes(), Uint8List.fromList(bytes));
+      expect(contacted.take(2).toList(), [update.checksumDownloadUri, cdnUri]);
+      updater.close();
+    });
+
+    test('maps checksum stream socket errors to a safe updater message', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final client = _StreamedResponseClient((request) async {
+        if (request.url == update.checksumDownloadUri) {
+          return http.StreamedResponse(
+            Stream<List<int>>.error(const SocketException('private socket detail')),
+            200,
+            request: request,
+          );
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(
+          isA<RhmUpdateException>().having(
+            (error) => error.message,
+            'message',
+            isNot(contains('private socket detail')),
+          ),
+        ),
+      );
+      updater.close();
+    });
+
+    test('cancels safely while the signed manifest is being fetched', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final manifestRequested = Completer<void>();
+      final releaseManifestResponse = Completer<http.Response>();
+      final client = MockClient((request) async {
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(checksumText, 200, request: request);
+        }
+        if (request.url == update.manifestDownloadUri) {
+          manifestRequested.complete();
+          return releaseManifestResponse.future;
+        }
+        if (request.url == update.signatureDownloadUri) {
+          return _signatureResponse(request);
+        }
+        if (request.url == update.apkDownloadUri) {
+          return http.Response.bytes(bytes, 200, request: request);
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      final pendingDownload = updater.downloadVerifiedApk(update);
+      await manifestRequested.future;
+      await updater.cancelDownload();
+      releaseManifestResponse.complete(
+        _manifestResponse(
+          http.Request('GET', update.manifestDownloadUri),
+          bytes,
+          update.tagName,
+        ),
+      );
+
+      await expectLater(
+        pendingDownload,
+        throwsA(isA<RhmUpdateCancelledException>()),
+      );
+      expect(
+        await File('${directory.path}/rhm-update-0.1.6.apk').exists(),
+        isFalse,
+      );
+      updater.close();
+    });
+
+    test('maps mid-download socket errors and keeps the verified-size partial for resume', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final partialBytes = bytes.sublist(0, 8);
+      final client = _StreamedResponseClient((request) async {
+        if (request.url == update.checksumDownloadUri) {
+          final checksumBytes = utf8.encode(checksumText);
+          return http.StreamedResponse(
+            Stream<List<int>>.value(checksumBytes),
+            200,
+            request: request,
+            headers: {'content-length': checksumBytes.length.toString()},
+            contentLength: checksumBytes.length,
+          );
+        }
+        if (request.url == update.apkDownloadUri) {
+          Stream<List<int>> brokenBody() async* {
+            yield partialBytes;
+            throw const SocketException('private download socket detail');
+          }
+
+          return http.StreamedResponse(
+            brokenBody(),
+            200,
+            request: request,
+            headers: {'content-length': bytes.length.toString()},
+            contentLength: bytes.length,
+          );
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(
+          isA<RhmUpdateException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('استكمال'),
+              isNot(contains('private download socket detail')),
+            ),
+          ),
+        ),
+      );
+      final partial = File(
+        '${directory.path}/rhm-update-${update.version}.apk.part',
+      );
+      expect(await partial.readAsBytes(), partialBytes);
+      updater.close();
+    });
+
     test('streams APK to disk, reports progress and verifies SHA-256', () async {
       final bytes = _apkBytes();
       final checksumText = '${_checksum(bytes)}  app-release.apk\n';
@@ -290,6 +836,12 @@ void main() {
             200,
             request: request,
           );
+        }
+        if (request.url == update.manifestDownloadUri) {
+          return _manifestResponse(request, bytes, update.tagName);
+        }
+        if (request.url == update.signatureDownloadUri) {
+          return _signatureResponse(request);
         }
         if (request.url == update.apkDownloadUri) {
           return http.Response.bytes(
@@ -366,6 +918,12 @@ void main() {
         if (request.url == update.checksumDownloadUri) {
           return http.Response(checksumText, 200, request: request);
         }
+        if (request.url == update.manifestDownloadUri) {
+          return _manifestResponse(request, bytes, update.tagName);
+        }
+        if (request.url == update.signatureDownloadUri) {
+          return _signatureResponse(request);
+        }
         expect(request.headers['range'], 'bytes=5-');
         final remaining = bytes.sublist(5);
         return http.Response.bytes(
@@ -389,6 +947,162 @@ void main() {
       updater.close();
     });
 
+    test('rejects manifests for incompatible platform, ABI, channel and minimum version', () async {
+      Future<void> expectManifestRejected({
+        String platform = 'android',
+        String abi = 'arm64-v8a',
+        String channel = 'stable',
+        String minimumAppVersion = '0.1.4',
+        List<Object?> dependencies = const [],
+      }) async {
+        final bytes = _apkBytes();
+        final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+        final update = RhmUpdateService.parseRelease(
+          _releaseForApk(
+            bytes,
+            checksumText,
+            platform: platform,
+            abi: abi,
+            channel: channel,
+            minimumAppVersion: minimumAppVersion,
+            dependencies: dependencies,
+          ),
+          currentVersion: '0.1.5',
+        )!;
+        final client = MockClient((request) async {
+          if (request.url == update.checksumDownloadUri) {
+            return http.Response(checksumText, 200, request: request);
+          }
+          if (request.url == update.manifestDownloadUri) {
+            return _manifestResponse(
+              request,
+              bytes,
+              update.tagName,
+              platform: platform,
+              abi: abi,
+              channel: channel,
+              minimumAppVersion: minimumAppVersion,
+              dependencies: dependencies,
+            );
+          }
+          if (request.url == update.signatureDownloadUri) {
+            return _signatureResponse(request);
+          }
+          if (request.url == update.apkDownloadUri) {
+            return http.Response.bytes(bytes, 200, request: request);
+          }
+          fail('Unexpected update request: ${request.url}');
+        });
+        final updater = RhmUpdateService(
+          httpClient: client,
+          downloadDirectory: directory,
+        );
+        await expectLater(
+          updater.downloadVerifiedApk(update),
+          throwsA(isA<RhmUpdateException>()),
+        );
+        expect(
+          await File('${directory.path}/rhm-update-0.1.6.apk').exists(),
+          isFalse,
+        );
+        updater.close();
+      }
+
+      await expectManifestRejected(platform: 'ios');
+      await expectManifestRejected(abi: 'arm64-v8b');
+      await expectManifestRejected(channel: 'beta');
+      await expectManifestRejected(minimumAppVersion: '0.1.6');
+      await expectManifestRejected(minimumAppVersion: '01.0.4');
+      await expectManifestRejected(dependencies: ['unknown-runtime-package']);
+    });
+
+    test('rejects a signed manifest when its digest differs from the downloaded APK', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+      final release = _releaseForApk(bytes, checksumText);
+      final update = RhmUpdateService.parseRelease(
+        release,
+        currentVersion: '0.1.5',
+      )!;
+      final client = MockClient((request) async {
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(checksumText, 200, request: request);
+        }
+        if (request.url == update.manifestDownloadUri) {
+          return _manifestResponse(
+            request,
+            bytes,
+            update.tagName,
+            digestOverride: List<String>.filled(64, '0').join(),
+          );
+        }
+        if (request.url == update.signatureDownloadUri) {
+          return _signatureResponse(request);
+        }
+        if (request.url == update.apkDownloadUri) {
+          return http.Response.bytes(bytes, 200, request: request);
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      expect(
+        await File('${directory.path}/rhm-update-0.1.6.apk').exists(),
+        isFalse,
+      );
+      updater.close();
+    });
+
+    test('rejects a manifest whose detached signature is invalid', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, (call) async {
+        expect(call.method, 'verifyReleaseManifest');
+        return false;
+      });
+      final client = MockClient((request) async {
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(checksumText, 200, request: request);
+        }
+        if (request.url == update.manifestDownloadUri) {
+          return _manifestResponse(request, bytes, update.tagName);
+        }
+        if (request.url == update.signatureDownloadUri) {
+          return _signatureResponse(request);
+        }
+        if (request.url == update.apkDownloadUri) {
+          return http.Response.bytes(bytes, 200, request: request);
+        }
+        fail('Unexpected update request: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      expect(
+        await File('${directory.path}/rhm-update-0.1.6.apk').exists(),
+        isFalse,
+      );
+      updater.close();
+    });
+
     test('restarts from zero when the server ignores a Range request', () async {
       final bytes = _apkBytes();
       final checksumText = '${_checksum(bytes)}  app-release.apk\n';
@@ -401,6 +1115,12 @@ void main() {
       final client = MockClient((request) async {
         if (request.url == update.checksumDownloadUri) {
           return http.Response(checksumText, 200, request: request);
+        }
+        if (request.url == update.manifestDownloadUri) {
+          return _manifestResponse(request, bytes, update.tagName);
+        }
+        if (request.url == update.signatureDownloadUri) {
+          return _signatureResponse(request);
         }
         expect(request.headers['range'], 'bytes=3-');
         return http.Response.bytes(bytes, 200, request: request);

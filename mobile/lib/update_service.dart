@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -13,22 +15,32 @@ import 'package:path_provider/path_provider.dart';
 class RhmUpdate {
   const RhmUpdate({
     required this.version,
+    required this.installedVersion,
     required this.tagName,
     required this.apkDownloadUri,
     required this.checksumDownloadUri,
+    required this.manifestDownloadUri,
+    required this.signatureDownloadUri,
     required this.apkSize,
     required this.checksumSize,
+    required this.manifestSize,
+    required this.signatureSize,
     required this.releaseNotes,
     required this.releaseUrl,
     required this.publishedAt,
   });
 
   final String version;
+  final String installedVersion;
   final String tagName;
   final Uri apkDownloadUri;
   final Uri checksumDownloadUri;
+  final Uri manifestDownloadUri;
+  final Uri signatureDownloadUri;
   final int apkSize;
   final int checksumSize;
+  final int manifestSize;
+  final int signatureSize;
   final String releaseNotes;
   final String releaseUrl;
   final DateTime? publishedAt;
@@ -58,6 +70,11 @@ typedef RhmUpdateProgressCallback = void Function(
 class RhmUpdateService {
   static const int maxApkBytes = 100 * 1024 * 1024;
   static const int maxChecksumBytes = 1024;
+  static const int maxManifestBytes = 16 * 1024;
+  static const int maxManifestSignatureBytes = 8 * 1024;
+  static const Duration apkChunkIdleTimeout = Duration(seconds: 45);
+  static const MethodChannel _signerChannel =
+      MethodChannel('com.rhm.rhm_mobile/embedded_python');
   static const String repositoryOwner = 'HamoideAbd123';
   static const String repositoryName = 'RHM-Mobile-Server';
   static final Uri latestReleaseApiUri = Uri.https(
@@ -74,6 +91,7 @@ class RhmUpdateService {
   final Directory? _downloadDirectory;
   StreamSubscription<List<int>>? _activeDownloadSubscription;
   Completer<void>? _activeDownloadCompleter;
+  Completer<void>? _activeDownloadCancellation;
   bool _cancelRequested = false;
   bool _closed = false;
 
@@ -93,6 +111,19 @@ class RhmUpdateService {
       if (left[i] != right[i]) return left[i] > right[i];
     }
     return false;
+  }
+
+  static bool _isCanonicalAppVersion(Object? value) {
+    if (value is! String) return false;
+    final parts = value.split('.');
+    if (parts.length != 3) return false;
+    for (final part in parts) {
+      final parsed = int.tryParse(part);
+      if (parsed == null || parsed < 0 || parsed.toString() != part) {
+        return false;
+      }
+    }
+    return true;
   }
 
   static bool _isTrustedReleasePage(Uri uri, String tag) {
@@ -134,6 +165,7 @@ class RhmUpdateService {
       'github-releases.githubusercontent.com',
     };
     return uri.scheme == 'https' &&
+        uri.port == 443 &&
         allowedHosts.contains(uri.host) &&
         uri.userInfo.isEmpty;
   }
@@ -176,27 +208,51 @@ class RhmUpdateService {
 
     final apk = findAsset('app-release.apk');
     final checksum = findAsset('app-release.apk.sha256');
+    final manifest = findAsset('app-release.manifest.json');
+    final signature = findAsset('app-release.manifest.json.sig');
     final apkSize = apk?['size'];
     final checksumSize = checksum?['size'];
+    final manifestSize = manifest?['size'];
+    final signatureSize = signature?['size'];
     final apkUriValue = apk?['browser_download_url'];
     final checksumUriValue = checksum?['browser_download_url'];
+    final manifestUriValue = manifest?['browser_download_url'];
+    final signatureUriValue = signature?['browser_download_url'];
     final apkUri = apkUriValue is String ? Uri.tryParse(apkUriValue) : null;
     final checksumUri = checksumUriValue is String
         ? Uri.tryParse(checksumUriValue)
         : null;
+    final manifestUri = manifestUriValue is String
+        ? Uri.tryParse(manifestUriValue)
+        : null;
+    final signatureUri = signatureUriValue is String
+        ? Uri.tryParse(signatureUriValue)
+        : null;
 
     if (apk == null ||
         checksum == null ||
+        manifest == null ||
+        signature == null ||
         apkSize is! int ||
         apkSize <= 0 ||
         apkSize > maxApkBytes ||
         checksumSize is! int ||
         checksumSize <= 0 ||
         checksumSize > maxChecksumBytes ||
+        manifestSize is! int ||
+        manifestSize <= 0 ||
+        manifestSize > maxManifestBytes ||
+        signatureSize is! int ||
+        signatureSize <= 0 ||
+        signatureSize > maxManifestSignatureBytes ||
         apkUri == null ||
         checksumUri == null ||
+        manifestUri == null ||
+        signatureUri == null ||
         !_isTrustedAssetUri(apkUri, tag, 'app-release.apk') ||
-        !_isTrustedAssetUri(checksumUri, tag, 'app-release.apk.sha256')) {
+        !_isTrustedAssetUri(checksumUri, tag, 'app-release.apk.sha256') ||
+        !_isTrustedAssetUri(manifestUri, tag, 'app-release.manifest.json') ||
+        !_isTrustedAssetUri(signatureUri, tag, 'app-release.manifest.json.sig')) {
       throw const FormatException('الإصدار لا يحتوي على ملفات تحديث صالحة وآمنة.');
     }
 
@@ -208,11 +264,16 @@ class RhmUpdateService {
 
     return RhmUpdate(
       version: version,
+      installedVersion: currentVersion,
       tagName: tag,
       apkDownloadUri: apkUri,
       checksumDownloadUri: checksumUri,
+      manifestDownloadUri: manifestUri,
+      signatureDownloadUri: signatureUri,
       apkSize: apkSize,
       checksumSize: checksumSize,
+      manifestSize: manifestSize,
+      signatureSize: signatureSize,
       releaseNotes: releaseNotes,
       releaseUrl: releaseUri.toString(),
       publishedAt: rawPublishedAt is String
@@ -231,7 +292,11 @@ class RhmUpdateService {
       ..headers['accept'] = 'application/vnd.github+json'
       ..headers['x-github-api-version'] = '2022-11-28'
       ..headers['user-agent'] = 'RHM-Android-Updater';
-    final response = await _send(request, timeout: const Duration(seconds: 20));
+    final response = await _send(
+      request,
+      timeout: const Duration(seconds: 20),
+      maxBodyBytes: 256 * 1024,
+    );
     if (response.statusCode != 200) {
       if (response.statusCode == 404) {
         throw const RhmUpdateException('لا يوجد إصدار مستقر منشور لتطبيق RHM حتى الآن.');
@@ -260,13 +325,92 @@ class RhmUpdateService {
     }
   }
 
-  Future<http.Response> _send(
+  Future<T> _awaitWithCancellation<T>(
+    Future<T> operation,
+    Future<void>? cancellation,
+  ) {
+    if (cancellation == null) return operation;
+    return Future.any<T>([
+      operation,
+      cancellation.then<T>((_) {
+        throw const RhmUpdateCancelledException();
+      }),
+    ]);
+  }
+
+  Future<http.StreamedResponse> _sendStreamed(
     http.Request request, {
     required Duration timeout,
+    Future<void>? cancellation,
   }) async {
     try {
-      final streamed = await _http.send(request).timeout(timeout);
-      return await http.Response.fromStream(streamed).timeout(timeout);
+      var currentUri = request.url;
+      var redirectsFollowed = 0;
+      final redirectLimit = request.followRedirects ? request.maxRedirects : 0;
+
+      while (true) {
+        if (request.followRedirects && !_isTrustedAssetResponse(currentUri)) {
+          throw const RhmUpdateException(
+            'تم رفض وجهة وسيطة غير موثوقة أثناء تنزيل تحديث RHM.',
+          );
+        }
+
+        http.BaseRequest outgoingRequest;
+        if (cancellation == null) {
+          outgoingRequest = http.Request(request.method, currentUri);
+        } else {
+          outgoingRequest = http.AbortableRequest(
+            request.method,
+            currentUri,
+            abortTrigger: cancellation,
+          );
+        }
+        outgoingRequest
+          ..followRedirects = false
+          ..maxRedirects = 0
+          ..persistentConnection = request.persistentConnection
+          ..headers.addAll(request.headers);
+
+        final streamed = await _awaitWithCancellation(
+          _http.send(outgoingRequest).timeout(timeout),
+          cancellation,
+        );
+        final responseUri = streamed.request?.url ?? currentUri;
+        if (responseUri != currentUri) {
+          await streamed.stream.listen((_) {}).cancel();
+          throw const RhmUpdateException(
+            'رفض عميل HTTP تحويل عنوان التنزيل خارج مسار التحقق.',
+          );
+        }
+
+        const redirectStatuses = {301, 302, 303, 307, 308};
+        if (!request.followRedirects ||
+            !redirectStatuses.contains(streamed.statusCode)) {
+          return streamed;
+        }
+
+        final location = streamed.headers['location'];
+        final locationUri = location == null ? null : Uri.tryParse(location);
+        final targetUri = locationUri == null
+            ? null
+            : currentUri.resolveUri(locationUri);
+        if (redirectsFollowed >= redirectLimit ||
+            targetUri == null ||
+            !_isTrustedAssetResponse(targetUri)) {
+          await streamed.stream.listen((_) {}).cancel();
+          throw const RhmUpdateException(
+            'تم رفض تحويل تنزيل التحديث إلى وجهة غير موثوقة أو تجاوز حد التحويلات.',
+          );
+        }
+
+        await streamed.stream.listen((_) {}).cancel();
+        currentUri = targetUri;
+        redirectsFollowed += 1;
+      }
+    } on RhmUpdateCancelledException {
+      rethrow;
+    } on http.RequestAbortedException {
+      throw const RhmUpdateCancelledException();
     } on TimeoutException {
       throw const RhmUpdateException('انتهت مهلة الاتصال بخدمة تحديث RHM.');
     } on RhmUpdateException {
@@ -278,13 +422,68 @@ class RhmUpdateService {
     }
   }
 
-  Future<String> _fetchExpectedChecksum(RhmUpdate update) async {
+  Future<http.Response> _send(
+    http.Request request, {
+    required Duration timeout,
+    int? maxBodyBytes,
+    Future<void>? cancellation,
+  }) async {
+    try {
+      final streamed = await _sendStreamed(
+        request,
+        timeout: timeout,
+        cancellation: cancellation,
+      );
+      final builder = BytesBuilder(copy: false);
+      var received = 0;
+      await _awaitWithCancellation(() async {
+        await for (final chunk in streamed.stream.timeout(timeout)) {
+          received += chunk.length;
+          if (maxBodyBytes != null && received > maxBodyBytes) {
+            throw const RhmUpdateException('تجاوز ملف بيانات التحديث الحجم المسموح.');
+          }
+          builder.add(chunk);
+        }
+      }(), cancellation);
+      return http.Response.bytes(
+        builder.takeBytes(),
+        streamed.statusCode,
+        request: streamed.request,
+        headers: streamed.headers,
+        isRedirect: streamed.isRedirect,
+        persistentConnection: streamed.persistentConnection,
+        reasonPhrase: streamed.reasonPhrase,
+      );
+    } on RhmUpdateCancelledException {
+      rethrow;
+    } on http.RequestAbortedException {
+      throw const RhmUpdateCancelledException();
+    } on TimeoutException {
+      throw const RhmUpdateException('انتهت مهلة الاتصال بخدمة تحديث RHM.');
+    } on RhmUpdateException {
+      rethrow;
+    } on http.ClientException {
+      throw const RhmUpdateException('تعذر الاتصال بـ GitHub. تحقق من الإنترنت ثم أعد المحاولة.');
+    } on SocketException {
+      throw const RhmUpdateException('لا يوجد اتصال إنترنت متاح لفحص تحديث RHM.');
+    }
+  }
+
+  Future<String> _fetchExpectedChecksum(
+    RhmUpdate update, {
+    Future<void>? cancellation,
+  }) async {
     final request = http.Request('GET', update.checksumDownloadUri)
       ..followRedirects = true
       ..maxRedirects = 5
       ..headers['accept'] = 'text/plain'
       ..headers['user-agent'] = 'RHM-Android-Updater';
-    final response = await _send(request, timeout: const Duration(seconds: 30));
+    final response = await _send(
+      request,
+      timeout: const Duration(seconds: 30),
+      maxBodyBytes: maxChecksumBytes,
+      cancellation: cancellation,
+    );
     final finalUri = response.request?.url ?? update.checksumDownloadUri;
     if (!_isTrustedAssetResponse(finalUri) ||
         response.statusCode != 200 ||
@@ -317,8 +516,14 @@ class RhmUpdateService {
   }) async {
     if (_closed) throw const RhmUpdateException('خدمة التحديث مغلقة.');
     _cancelRequested = false;
-    final expectedDigest = await _fetchExpectedChecksum(update);
-    if (_cancelRequested) throw const RhmUpdateCancelledException();
+    final cancellation = Completer<void>();
+    _activeDownloadCancellation = cancellation;
+    try {
+      final expectedDigest = await _fetchExpectedChecksum(
+        update,
+        cancellation: cancellation.future,
+      );
+      if (_cancelRequested) throw const RhmUpdateCancelledException();
     final directory = _downloadDirectory ?? await getTemporaryDirectory();
     if (!await directory.exists()) {
       await directory.create(recursive: true);
@@ -342,16 +547,11 @@ class RhmUpdateService {
         request.headers['range'] = 'bytes=$offset-';
       }
 
-      http.StreamedResponse response;
-      try {
-        response = await _http.send(request).timeout(const Duration(minutes: 5));
-      } on TimeoutException {
-        throw const RhmUpdateException('انتهت مهلة تنزيل تحديث RHM. يمكنك إعادة المحاولة واستكمال التنزيل.');
-      } on http.ClientException {
-        throw const RhmUpdateException('انقطع الاتصال أثناء تنزيل تحديث RHM. يمكنك إعادة المحاولة.');
-      } on SocketException {
-        throw const RhmUpdateException('انقطع اتصال الإنترنت أثناء تنزيل تحديث RHM.');
-      }
+      final response = await _sendStreamed(
+        request,
+        timeout: const Duration(minutes: 5),
+        cancellation: cancellation.future,
+      );
 
       final finalUri = response.request?.url ?? update.apkDownloadUri;
       if (!_isTrustedAssetResponse(finalUri)) {
@@ -423,7 +623,27 @@ class RhmUpdateService {
     }
 
     if (await apk.exists()) await apk.delete();
-    return partial.rename(apk.path);
+    final verifiedApk = await partial.rename(apk.path);
+    try {
+      await _verifySignedReleaseManifest(
+        update,
+        apk: verifiedApk,
+        expectedDigest: expectedDigest,
+        cancellation: cancellation.future,
+      );
+      if (_cancelRequested) {
+        throw const RhmUpdateCancelledException();
+      }
+      return verifiedApk;
+    } catch (_) {
+      if (await verifiedApk.exists()) await verifiedApk.delete();
+      rethrow;
+    }
+    } finally {
+      if (identical(_activeDownloadCancellation, cancellation)) {
+        _activeDownloadCancellation = null;
+      }
+    }
   }
 
   Future<void> _streamApkToFile(
@@ -441,7 +661,7 @@ class RhmUpdateService {
     var received = initialBytes;
     _activeDownloadCompleter = completer;
 
-    subscription = response.stream.listen(
+    subscription = response.stream.timeout(apkChunkIdleTimeout).listen(
       (chunk) {
         if (_cancelRequested) {
           unawaited(subscription?.cancel());
@@ -476,6 +696,22 @@ class RhmUpdateService {
     try {
       await completer.future;
       await sink.flush();
+    } on RhmUpdateCancelledException {
+      rethrow;
+    } on http.RequestAbortedException {
+      throw const RhmUpdateCancelledException();
+    } on TimeoutException {
+      throw const RhmUpdateException(
+        'توقف تدفق تنزيل APK لمدة طويلة. بقي الجزء الآمن ويمكن استكمال التنزيل عند إعادة المحاولة.',
+      );
+    } on http.ClientException {
+      throw const RhmUpdateException(
+        'انقطع اتصال تنزيل APK. بقي الجزء الذي تم تنزيله ويمكن استكماله عند إعادة المحاولة.',
+      );
+    } on SocketException {
+      throw const RhmUpdateException(
+        'انقطع اتصال الإنترنت أثناء تنزيل APK. بقي الجزء الذي تم تنزيله ويمكن استكماله.',
+      );
     } finally {
       await subscription.cancel();
       await sink.close();
@@ -486,6 +722,10 @@ class RhmUpdateService {
 
   Future<void> cancelDownload() async {
     _cancelRequested = true;
+    final cancellation = _activeDownloadCancellation;
+    if (cancellation != null && !cancellation.isCompleted) {
+      cancellation.complete();
+    }
     final subscription = _activeDownloadSubscription;
     final completer = _activeDownloadCompleter;
     if (completer != null && !completer.isCompleted) {
@@ -496,6 +736,182 @@ class RhmUpdateService {
     if (subscription != null) await subscription.cancel();
   }
 
+  Future<void> _verifySignedReleaseManifest(
+    RhmUpdate update, {
+    required File apk,
+    required String expectedDigest,
+    Future<void>? cancellation,
+  }) async {
+    final manifestRequest = http.Request('GET', update.manifestDownloadUri)
+      ..followRedirects = true
+      ..maxRedirects = 5
+      ..headers['accept'] = 'application/json'
+      ..headers['user-agent'] = 'RHM-Android-Updater';
+    final signatureRequest = http.Request('GET', update.signatureDownloadUri)
+      ..followRedirects = true
+      ..maxRedirects = 5
+      ..headers['accept'] = 'text/plain'
+      ..headers['user-agent'] = 'RHM-Android-Updater';
+
+    final manifestResponse = await _send(
+      manifestRequest,
+      timeout: const Duration(seconds: 30),
+      maxBodyBytes: maxManifestBytes,
+      cancellation: cancellation,
+    );
+    final signatureResponse = await _send(
+      signatureRequest,
+      timeout: const Duration(seconds: 30),
+      maxBodyBytes: maxManifestSignatureBytes,
+      cancellation: cancellation,
+    );
+    final manifestFinalUri =
+        manifestResponse.request?.url ?? update.manifestDownloadUri;
+    final signatureFinalUri =
+        signatureResponse.request?.url ?? update.signatureDownloadUri;
+    if (!_isTrustedAssetResponse(manifestFinalUri) ||
+        !_isTrustedAssetResponse(signatureFinalUri) ||
+        manifestResponse.statusCode != 200 ||
+        signatureResponse.statusCode != 200 ||
+        manifestResponse.bodyBytes.length != update.manifestSize ||
+        signatureResponse.bodyBytes.length != update.signatureSize) {
+      throw const RhmUpdateException('تعذر تحميل بيان الإصدار الموقع أو أن حجمه غير صحيح.');
+    }
+
+    Map<String, dynamic> root;
+    try {
+      final decoded = jsonDecode(
+        utf8.decode(manifestResponse.bodyBytes, allowMalformed: false),
+      );
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Manifest root must be an object');
+      }
+      root = decoded;
+    } on FormatException {
+      throw const RhmUpdateException('بيان الإصدار الموقع غير صالح.');
+    }
+
+    const requiredRootKeys = {
+      'abi',
+      'apk',
+      'channel',
+      'dependencies',
+      'minimum_app_version',
+      'package_name',
+      'platform',
+      'schema_version',
+      'tag_name',
+      'version',
+    };
+    if (root.keys.toSet().difference(requiredRootKeys).isNotEmpty ||
+        requiredRootKeys.difference(root.keys.toSet()).isNotEmpty) {
+      throw const RhmUpdateException('بنية بيان الإصدار غير مدعومة.');
+    }
+    final apkRecord = root['apk'];
+    if (apkRecord is! Map<String, dynamic>) {
+      throw const RhmUpdateException('بيانات APK داخل البيان غير صالحة.');
+    }
+    const requiredApkKeys = {'name', 'sha256', 'size'};
+    if (apkRecord.keys.toSet().difference(requiredApkKeys).isNotEmpty ||
+        requiredApkKeys.difference(apkRecord.keys.toSet()).isNotEmpty) {
+      throw const RhmUpdateException('حقول APK داخل البيان غير مدعومة.');
+    }
+
+    final manifestSize = apkRecord['size'];
+    final manifestDigest = apkRecord['sha256'];
+    final minimumAppVersion = root['minimum_app_version'];
+    final dependencies = root['dependencies'];
+    if (root['schema_version'] != 1 ||
+        root['platform'] != 'android' ||
+        root['abi'] != 'arm64-v8a' ||
+        root['channel'] != 'stable' ||
+        dependencies is! List ||
+        dependencies.isNotEmpty ||
+        minimumAppVersion is! String ||
+        !RhmUpdateService._isCanonicalAppVersion(minimumAppVersion) ||
+        RhmUpdateService.isNewerVersion(
+          minimumAppVersion,
+          update.installedVersion,
+        ) ||
+        RhmUpdateService.isNewerVersion(
+          minimumAppVersion,
+          update.version,
+        ) ||
+        root['tag_name'] != update.tagName ||
+        root['version'] != update.version ||
+        root['package_name'] != 'com.rhm.rhm_mobile' ||
+        apkRecord['name'] != 'app-release.apk' ||
+        manifestSize is! int ||
+        manifestSize != update.apkSize ||
+        await apk.length() != update.apkSize ||
+        manifestDigest is! String ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(manifestDigest) ||
+        manifestDigest != expectedDigest) {
+      throw const RhmUpdateException(
+        'بيان الإصدار لا يطابق المنصة أو ABI أو القناة أو الحد الأدنى للإصدار أو بصمة APK.',
+      );
+    }
+
+    final signatureText = utf8.decode(
+      signatureResponse.bodyBytes,
+      allowMalformed: false,
+    ).trim();
+    List<int> signatureBytes;
+    try {
+      signatureBytes = base64Decode(signatureText);
+    } on FormatException {
+      throw const RhmUpdateException('توقيع بيان الإصدار ليس Base64 صالحًا.');
+    }
+    if (signatureBytes.isEmpty || signatureBytes.length > 4096) {
+      throw const RhmUpdateException('حجم توقيع بيان الإصدار غير صالح.');
+    }
+
+    bool verified;
+    try {
+      verified = await _signerChannel.invokeMethod<bool>(
+            'verifyReleaseManifest',
+            {
+              'apkPath': apk.path,
+              'manifestBase64': base64Encode(manifestResponse.bodyBytes),
+              'signatureBase64': signatureText,
+            },
+          ) ??
+          false;
+    } on PlatformException {
+      throw const RhmUpdateException(
+        'تعذر التحقق من توقيع بيان الإصدار باستخدام شهادة APK.',
+      );
+    }
+    if (!verified) {
+      throw const RhmUpdateException(
+        'تم رفض التحديث: توقيع بيان الإصدار لا يطابق شهادة APK.',
+      );
+    }
+  }
+
+  Future<void> verifyInstalledSigningIdentity(String apkPath) async {
+    if (apkPath.isEmpty || apkPath.length > 4096) {
+      throw const RhmUpdateException('مسار APK غير صالح للتحقق من هوية التوقيع.');
+    }
+    bool matches;
+    try {
+      matches = await _signerChannel.invokeMethod<bool>(
+            'verifyUpdateSigner',
+            {'apkPath': apkPath},
+          ) ??
+          false;
+    } on PlatformException {
+      throw const RhmUpdateException(
+        'تعذر التحقق من شهادة APK المثبت. لم يتم فتح مثبت Android.',
+      );
+    }
+    if (!matches) {
+      throw const RhmUpdateException(
+        'تم رفض التحديث: معرّف التطبيق أو شهادة توقيعه لا تتوافق مع النسخة المثبتة.',
+      );
+    }
+  }
+
   Future<void> downloadAndInstall(
     RhmUpdate update, {
     RhmUpdateProgressCallback? onProgress,
@@ -504,6 +920,15 @@ class RhmUpdateService {
       throw UnsupportedError('تحديث APK متاح على Android فقط.');
     }
     final apk = await downloadVerifiedApk(update, onProgress: onProgress);
+    try {
+      await verifyInstalledSigningIdentity(apk.path);
+      if (_cancelRequested) {
+        throw const RhmUpdateCancelledException();
+      }
+    } catch (_) {
+      if (await apk.exists()) await apk.delete();
+      rethrow;
+    }
     final result = await OpenFilex.open(apk.path);
     if (result.type != ResultType.done) {
       throw RhmUpdateException(

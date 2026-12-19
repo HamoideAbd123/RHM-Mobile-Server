@@ -13,7 +13,15 @@ from pathlib import Path
 
 
 PACKAGE_NAME = "com.rhm.rhm_mobile"
+DEFAULT_MINIMUM_APP_VERSION = "0.1.14"
 TAG_PATTERN = re.compile(r"^v(?P<version>0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+APP_VERSION_PATTERN = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+
+
+def _version_tuple(value: str) -> tuple[int, int, int]:
+    if not isinstance(value, str) or not APP_VERSION_PATTERN.fullmatch(value):
+        raise ValueError("application version must use canonical MAJOR.MINOR.PATCH")
+    return tuple(int(part) for part in value.split("."))
 
 
 def sha256_file(path: Path) -> str:
@@ -24,23 +32,36 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build_manifest(apk_path: Path, tag: str, version: str) -> dict[str, object]:
+def build_manifest(
+    apk_path: Path,
+    tag: str,
+    version: str,
+    *,
+    minimum_app_version: str = DEFAULT_MINIMUM_APP_VERSION,
+) -> dict[str, object]:
     if not TAG_PATTERN.fullmatch(tag):
         raise ValueError("tag must use vMAJOR.MINOR.PATCH")
     if tag != f"v{version}":
         raise ValueError("tag and application version do not match")
+    if _version_tuple(minimum_app_version) > _version_tuple(version):
+        raise ValueError("minimum supported app version cannot exceed the release version")
     if not apk_path.is_file():
         raise ValueError("APK file does not exist")
     size = apk_path.stat().st_size
     if size <= 0 or size > 100 * 1024 * 1024:
         raise ValueError("APK size is outside the supported release limit")
     return {
+        "abi": "arm64-v8a",
         "apk": {
             "name": "app-release.apk",
             "sha256": sha256_file(apk_path),
             "size": size,
         },
+        "channel": "stable",
+        "dependencies": [],
+        "minimum_app_version": minimum_app_version,
         "package_name": PACKAGE_NAME,
+        "platform": "android",
         "schema_version": 1,
         "tag_name": tag,
         "version": version,
@@ -77,9 +98,18 @@ def main() -> int:
     parser.add_argument("--apk", required=True, type=Path)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--version", required=True)
+    parser.add_argument(
+        "--minimum-app-version",
+        default=DEFAULT_MINIMUM_APP_VERSION,
+    )
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    manifest = build_manifest(args.apk, args.tag, args.version)
+    manifest = build_manifest(
+        args.apk,
+        args.tag,
+        args.version,
+        minimum_app_version=args.minimum_app_version,
+    )
     write_canonical_manifest(manifest, args.output)
     return 0
 

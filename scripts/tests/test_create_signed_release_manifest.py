@@ -23,12 +23,17 @@ class SignedReleaseManifestTests(unittest.TestCase):
             self.assertEqual(
                 manifest,
                 {
+                    "abi": "arm64-v8a",
                     "apk": {
                         "name": "app-release.apk",
                         "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
                         "size": apk.stat().st_size,
                     },
+                    "channel": "stable",
+                    "dependencies": [],
+                    "minimum_app_version": "0.1.14",
                     "package_name": "com.rhm.rhm_mobile",
+                    "platform": "android",
                     "schema_version": 1,
                     "tag_name": "v0.1.15",
                     "version": "0.1.15",
@@ -51,6 +56,37 @@ class SignedReleaseManifestTests(unittest.TestCase):
                 build_manifest(apk, "v0.1.15", "0.1.14")
             with self.assertRaises(ValueError):
                 build_manifest(apk, "latest", "latest")
+
+    def test_manifest_can_raise_minimum_supported_app_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "app-release.apk"
+            apk.write_bytes(b"RHM test APK bytes")
+            manifest = build_manifest(
+                apk,
+                "v0.1.15",
+                "0.1.15",
+                minimum_app_version="0.1.15",
+            )
+            self.assertEqual(manifest["minimum_app_version"], "0.1.15")
+            self.assertEqual(manifest["platform"], "android")
+            self.assertEqual(manifest["abi"], "arm64-v8a")
+            self.assertEqual(manifest["channel"], "stable")
+            self.assertEqual(manifest["dependencies"], [])
+
+            with self.assertRaises(ValueError):
+                build_manifest(
+                    apk,
+                    "v0.1.15",
+                    "0.1.15",
+                    minimum_app_version="0.1.16",
+                )
+            with self.assertRaises(ValueError):
+                build_manifest(
+                    apk,
+                    "v0.1.15",
+                    "0.1.15",
+                    minimum_app_version="01.1.14",
+                )
 
     def test_rejects_missing_and_oversized_apk(self):
         with tempfile.TemporaryDirectory() as directory:
