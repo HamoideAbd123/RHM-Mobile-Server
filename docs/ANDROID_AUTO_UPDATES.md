@@ -49,6 +49,14 @@ Never commit the keystore, `key.properties`, passwords or base64-encoded key mat
 
 The SHA-256 sidecar checks byte integrity but does not independently authenticate the publisher. The signed release manifest adds publisher authentication for release metadata; Android verifies the detached signature using the certificate embedded in the candidate APK, then checks that the candidate package and signer lineage can update the installed production app. These checks are complementary: the APK hash binds the exact bytes, the manifest signature authenticates the release metadata, and PackageManager enforces install compatibility.
 
+## Optional Wi-Fi-only APK download guard
+
+The Update Center provides a persisted **Download APK over Wi-Fi only** preference. When enabled, RHM asks the Android host to confirm that the active network advertises the Wi-Fi transport before requesting the APK checksum/download sequence. It checks again before accepting the first APK data chunk and at least once per approximately 1 MiB of received APK data, and again before fetching the signed manifest. If Android cannot confirm active Wi-Fi, the updater stops accepting APK chunks, retains only the resumable partial file and does not pass an APK to the installer.
+
+This is a fail-closed application guard, not an OS-level network binding. Network transitions can occur while bytes are already in flight; the user-facing text explicitly discloses that data already in transit at the moment of a network change may still arrive before the next check. The guard applies to the APK download, not the small background release-metadata poll. WorkManager continues to use its connected-network constraint for that metadata notification task; it never starts an APK install in the background.
+
+The Android manifest declares `ACCESS_NETWORK_STATE`; Android does not prompt the user for this normal permission. Missing plugin/native capability or an unknown network state is treated as “Wi-Fi not confirmed”. A VPN or unusual transport configuration may therefore fail closed instead of being assumed to be Wi-Fi.
+
 ## Device acceptance still required
 
 - Wi-Fi loss and HTTP Range resume on the target phone.
