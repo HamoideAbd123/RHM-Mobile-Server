@@ -78,8 +78,8 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 
 - Base main SHA: `549f37e408d78640bef6f58be6f55b5cf446077b`.
 - Candidate: [PR #53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53), branch `fix/sqlite-schema-revision-cardinality-2026-12-19`, head at this documentation update is recorded in the PR.
-- `AndroidCoreStore.schema_revision` now requires exactly one `alembic_version` row, matching backup/restore preflight. Empty or multi-head state fails closed rather than silently reporting an arbitrary row.
-- Regression test covers empty and multiple-revision states and verifies that the supported single revision is reported after recovery.
+- `AndroidCoreStore.schema_revision` now requires exactly one supported `alembic_version` row: `0009_android_agent_action_authorizations`, matching backup/restore preflight. Empty, unsupported or multi-head state fails closed rather than reporting an arbitrary revision.
+- Regression test covers empty, unsupported single-revision and multiple-revision states, then verifies the supported Android head after recovery.
 - README's outdated main SHA and obsolete active-PR queue have been reconciled.
 - Exact-head CI [#50475296697](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475296697) was queued/in progress at the last verification. Do not mark this change fully verified until every job passes and the PR is reviewed/merged.
 
