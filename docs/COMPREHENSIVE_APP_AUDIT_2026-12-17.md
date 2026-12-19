@@ -69,6 +69,7 @@ The original findings and baseline above are a dated audit snapshot. This sectio
 |---|---|---|
 | AUD-001 — mobile token sent to mutable server URL | Embedded client is loopback-only and disables redirects for authenticated requests. | Mitigated for the Android embedded runtime; arbitrary remote server URLs remain outside the approved architecture. |
 | AUD-004 — DNS rebinding for custom providers | Custom-provider discovery/chat validates public DNS answers, pins the selected IP, preserves Host/SNI and disables redirects/proxies. | Mitigated for the current custom OpenAI-compatible path; not a general outbound egress policy for future MCP. |
+| AUD-011 — Project/task pagination | PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) adds authenticated cursor page routes and Flutter load-more controls; stable keyset ordering is `(created_at DESC, id DESC)`. | Candidate only; exact-head PR CI [#50479298137](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479298137) is pending. Python static analysis passed; Flutter/Android ARM64 remains in progress. |
 | AUD-011 — Project/task pagination | Current main list APIs return at most their requested first slice and the Flutter list screens have no continuation control. | Open on main; cursor pagination is being implemented on a review branch with backwards-compatible page endpoints and tied-timestamp regression tests. |
 | AUD-012 — Projects/Tasks API parity | Project-context routes, audited task updates, rename/archive/restore and task deletion are integrated. | Implemented in main; physical project/task/audit acceptance remains. |
 | AUD-015 — conversation transaction held across provider I/O | PR #47 closes the Agent-specific duplicate-context/transaction issue only. | **Open for ordinary Core ChatService.** Requires a separate Core-level design and concurrency/checkpoint regression tests; do not mark fixed by PR #47 or WAL mode. |
@@ -95,4 +96,12 @@ A passing CI run is not a substitute for target-phone testing, real provider cre
 - **Verification:** PR #53 merged as `ab9d08ed6a590eea252c38457e35dcba2017e0e9`; exact-head CI [#50475737608](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475737608) passed both jobs. Regression coverage rejects empty, unsupported-single and multi-revision states and verifies reporting after recovery.
 - **Scope:** no migration, pinned Core source, production database, provider key or signing material was changed.
 
-AUD-015 remains independently open for ordinary Core ChatService transaction lifetime. It requires a separate Core-level design and tests; the Android repository must not silently edit the pinned Core slice.
+AUD-032 is resolved by merged PR #53: runtime schema reporting, migration target and backup validation now share one supported Android revision constant; exact-head CI #50475737608 passed. AUD-015 remains independently open for ordinary Core ChatService transaction lifetime. It requires a separate Core-level design and tests; the Android repository must not silently edit the pinned Core slice.
+
+
+## AUD-011 remediation candidate — PR #54 (2026-12-19)
+
+- PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) adds cursor pagination for Projects and Tasks without changing the existing array endpoints.
+- Pagination order is stable `created_at DESC, id DESC`, with 1–100 item page bounds, strict opaque cursor parsing, optional project filter for tasks and a continuation control in each Flutter screen.
+- Python regression tests create multiple pages with tied timestamps to validate the UUID tie-breaker and prove no duplicate/omitted records; API and widget tests validate response contracts and load-more behavior.
+- Exact-head PR CI [#50479298137](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479298137) is pending. Do not close AUD-011 until the exact-head CI passes and PR #54 is reviewed/merged.
