@@ -63,7 +63,7 @@ PR #21 contains tests for project context aggregation, authorization, unknown pr
 
 ## Remediation reconciliation — verified main 2026-12-19
 
-The original findings and baseline above are a dated audit snapshot. This section supersedes the earlier candidate/CI queue with main at `1f3a08d5c4bef4be5a049401b21f24ee750ddfac` (PRs #53–#57 merged). PR #54 merged AUD-011 on top of PR #53; PR #57 merged the AUD-023 privacy wording correction after exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed. Post-merge main CI [#50527750489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527750489) is running: Python static analysis passed and the Flutter/Android job is executing Kotlin tests.
+The original findings and baseline above are a dated audit snapshot. This section supersedes the earlier candidate/CI queue with main at `0e7c81de31e0c27b3053473fd0630258a638f76a` (PRs #53–#57 and #59 merged). PR #57's speech-privacy correction passed exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459); PR #59's Wi-Fi-only updater guard passed exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911). Main CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is running: Python static analysis passed and the Flutter/Android job is building the ARM64 Python wheel.
 
 | Finding | Current implementation evidence | Status / remaining boundary |
 |---|---|---|
@@ -127,3 +127,11 @@ This closes the application-level DNS-rebinding gap for the current custom OpenA
 - PR [#57](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/57) is merged as `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed both jobs.
 - The correction is a truthful UX/privacy disclosure: Android `onDevice` is described as a request rather than proof that microphone audio stayed on-device. Chat and Voice Diagnostics do not infer offline processing from locale availability or recognizer initialization.
 - No offline speech model/language pack is bundled by this change. AUD-023 remains open for physical acceptance on Huawei/Android 10 with Wi-Fi and mobile data disabled, selected-locale recognition, and missing-local-language fail-closed behavior.
+
+
+## AUD-029 follow-up — Wi-Fi-only updater guard merged (2026-12-19)
+
+- PR [#59](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/59) is merged as `0e7c81de31e0c27b3053473fd0630258a638f76a`; exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) passed both jobs, including Flutter unit/widget tests, Kotlin, Android ARM64 Debug APK and requested-permission checks.
+- The Update Center now exposes an opt-in persisted Wi-Fi-only APK payload preference. Native Android checks whether the active network advertises the Wi-Fi transport; unknown/error states fail closed. Stream checks occur before the first APK chunk and approximately once per MiB, followed by the signed-manifest check.
+- This is a bounded application-level guard, not OS-level network binding; data already in flight can still arrive at the moment of a network transition. Metadata polling remains connected-network work and does not download/install APKs in the background.
+- Physical acceptance remains open for Wi-Fi-to-cellular transition, resume after Wi-Fi returns, VPN behavior and settings persistence on Huawei/Android 10.
