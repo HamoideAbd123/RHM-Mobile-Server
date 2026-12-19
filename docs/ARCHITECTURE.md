@@ -189,3 +189,15 @@ See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md). PR
 ## Signed updater verification — 2026-12-19
 
 PR #44 remains an unmerged candidate at `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`. Exact-head CI [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) passed all automated checks, including signed-manifest generation, JKS/PKCS12 signer verification, Flutter, Kotlin and ARM64 APK packaging. These checks do not prove update-in-place or data preservation on the user's existing production installation; keep the release gate closed until that device test and independent review are complete.
+
+
+## Engineering hardening continuation — 2026-12-19
+
+The current feature-review queue adds four independent corrections without changing the pinned Core repository:
+
+- PR #44 validates every updater redirect hop and rejects a GitHub asset CDN redirect on a nonstandard port; current head `89f6be3f833555099e562099e81013d9f89d9efd`, exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) queued.
+- PR #45 adds Ruff 0.17.8 checks for Android-owned Python and F821/F823 checks against the vendored Core Android source; static jobs passed, full CI [#50464565134](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464565134) is running.
+- PR #46 verifies pre-existing SQLite conversation, message and memory rows survive migration across the Memory/Conversations merge to `0009`; host integration passed, full CI [#50464309777](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464309777) is running.
+- PR #47 limits the Agent provider prompt to the approved Tool Gateway project-context result, disables extra memory lookup and verifies the provider invocation begins without an open SQLAlchemy transaction; host integration passed, full CI [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335) is running.
+
+The ordinary Core ChatService transaction-lifetime finding remains open; PR #47 only addresses the narrow Android Agent path. All candidate PRs remain unmerged pending exact-head CI and review.
