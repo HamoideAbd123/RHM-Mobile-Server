@@ -76,7 +76,8 @@ Current main is `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`, including PR #60's b
 
 - [x] Root cause isolated: the ordinary Core ChatService previously kept read transactions and, for conversation turns, a row lock across provider I/O.
 - [x] Draft Core PR [#66](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/66) introduces expiring per-conversation turn leases and compare-and-set persistence; no SQLAlchemy transaction or conversation row lock is intended to span provider calls.
-- [x] Exact-head Core CI [#50483144060](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50483144060) passed Ruff, migration 0008 on disposable PostgreSQL 16, and 392 tests.
+- [x] Code/test head `2cd78229b4b6d430c3c9a36d1bca1f5e7c284462`; later Core branch tip `45df1f5ed8dfe8713b025d9f1ab3086eff3bad1e` contains documentation-only reconciliation.
+- [x] Exact-head Core CI [#50536663010](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50536663010) passed Ruff, migration 0008 on disposable PostgreSQL 16, and **393 tests in 14.02 seconds**, including stale-worker lease fencing.
 - [ ] Complete independent review and approve/merge the Core PR; it remains Draft and is not deployed.
 - [ ] Reconcile migration 0008 with Mobile's independent Android migration graph (currently `0009_android_agent_action_authorizations`) and backup validator before preparing a vendor-sync PR.
 - [ ] Run Android-specific contract tests and target-phone acceptance after any separately approved vendor-sync. Do not mark Mobile AUD-015 resolved merely because Core CI passed.
