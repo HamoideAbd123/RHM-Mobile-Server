@@ -128,3 +128,13 @@ Main CI [#50373350839](https://github.com/HamoideAbd123/RHM-Mobile-Server/action
 ## Verification refresh — 2026-12-19
 
 The signed updater candidate [PR #44](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44) is at `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`. Its exact-head CI [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) passed all automated gates: FastAPI/SQLite, canonical manifest and JKS/PKCS12 signing tests, ARM64 Python wheel, Flutter tests and analysis, Kotlin tests, ARM64 Debug APK, package identity and artifact upload. The PR remains open for independent source/security review. Do not publish a production tag until the original signing identity and update-in-place preservation of SQLite, local files, secure credentials and preferences are verified on the target phone.
+
+
+## Engineering hardening queue — 2026-12-19
+
+- **PR #44 — updater redirect security:** [current head](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44) `89f6be3f833555099e562099e81013d9f89d9efd`. Adds a nonstandard-port redirect rejection test in addition to per-hop HTTPS host validation. Exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) is queued. No merge or release until exact-head CI, review and phone acceptance.
+- **PR #45 — Python quality:** [current PR](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/45) `80ead3725f627f28456e433fda0457b918528437`. Ruff 0.17.8 checks Android-owned Python and F821/F823 checks the pinned Core Android slice without modifying it. Static job and host tests passed; exact-head CI [#50464565134](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464565134) is still running.
+- **PR #46 — SQLite migration data preservation:** [current PR](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/46) `11f9561275b95fd05b48f3a048b5ca5e3dd44939`. Covers existing conversation/message/memory records through the sibling migration merge; host tests passed, full CI [#50464309777](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464309777) still running.
+- **PR #47 — Agent context boundary:** [current PR](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/47) `b80311c4450e71c4b5398dd6aaa0da8c6160d783`. Removes duplicate project-context fetch, keeps global memory retrieval disabled and tests that no DB transaction is open at provider invocation; host tests passed, full CI [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335) still running.
+
+Keep the Core source pin unchanged. These candidates do not authorize a stable release or replace physical-phone acceptance.
