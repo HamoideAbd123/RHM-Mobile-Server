@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rhm_mobile/settings_screen.dart';
+import 'package:rhm_mobile/voice_recognition_disclosure.dart';
 
 void main() {
   testWidgets('settings remain accessible when the backend is offline', (tester) async {
@@ -56,11 +57,12 @@ void main() {
 
     final settingsScrollable = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(
-      find.text('التعرّف دون اتصال'),
+      find.text(RhmVoiceRecognitionDisclosure.settingTitle),
       240,
       scrollable: settingsScrollable,
     );
-    expect(find.text('التعرّف دون اتصال'), findsOneWidget);
+    expect(find.text(RhmVoiceRecognitionDisclosure.settingTitle), findsOneWidget);
+    expect(find.text(RhmVoiceRecognitionDisclosure.settingSubtitle), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('تشخيص الصوت'),
