@@ -28,13 +28,13 @@ The pinned Core source is recorded in `mobile/android/python/RHM_CORE_SOURCE_SHA
 
 ## Verified implementation
 
-The latest main commit is `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`, which adds documentation reconciliation after PR #54 (AUD-011 project/task cursor pagination) and PR #56 provider-stream cancellation tests. Previous merge-head CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) and PR #56 exact-head CI [#50487133817](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50487133817) passed the full Flutter/Android ARM64 pipeline. Current-main CI [#50522231489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522231489) is running on this exact commit; Python static analysis has passed and Flutter/widget tests are in progress. Application version remains `0.1.14+15`; no production tag or version bump was created.
+The latest main commit is `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`, which includes PRs #53–#57: SQLite revision hardening, project/task cursor pagination, provider-stream cancellation tests and the merged AUD-023 speech-privacy disclosure. PR #57 exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed both jobs. Post-merge main CI [#50527750489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527750489) is running on this exact SHA; Python static analysis passed, and the Flutter/Android job is at Kotlin runtime tests. Application version remains `0.1.14+15`; no production tag or version bump was created.
 
 Merged implementation includes:
 
 - Embedded Kotlin/Chaquopy runtime, authenticated loopback FastAPI and app-private SQLite.
 - Projects, Tasks, Memory, Conversations, Chat/SSE, Activity, local Files and encrypted full-app Backup/Restore.
-- Dynamic Gemini, OpenAI and DeepSeek onboarding, Android secure credential storage and custom OpenAI-compatible profiles.
+- Dynamic Gemini, OpenAI and DeepSeek onboarding, Android secure credential storage and custom OpenAI-compatible profiles with validated DNS/IP pinning (PR #22).
 - Chat/SSE cancellation and push-to-talk voice (PR #40). Push-to-talk is not full-duplex Realtime/VAD/WebRTC.
 - Agent v1 (PR #26): one freshly confirmed, fixed read-only `project.context` action followed by one cloud summary. It is not a general AgentLoop or MCP runtime.
 - Signed Android update manifest, redirect-hop validation, package/version/hash checks and signer-lineage preflight (PR #44).
@@ -52,10 +52,9 @@ See [docs/STATUS.md](docs/STATUS.md), [the Notion specification implementation m
 
 PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) is merged into `main` as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. It adds authenticated cursor-paginated project/task endpoints and Flutter “load more” controls without changing legacy array endpoints. Stable `(created_at, id)` ordering, strict opaque-cursor validation, bounded page sizes, refresh/filter race handling, and UTF-8 Arabic test fixtures are covered. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed both Python static analysis and the full Flutter/Android ARM64 pipeline, including Kotlin tests, Debug APK package/permission verification and artifact upload. Main merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed all jobs.
 
+## Voice privacy disclosure — AUD-023 (merged; device acceptance open)
 
-## Voice privacy disclosure — AUD-023 (candidate)
-
-The Android speech-recognition setting now explicitly requests local processing instead of claiming guaranteed offline recognition. Chat status and Voice Diagnostics explain that selecting a locale or initializing the Android recognition service does not prove that microphone audio stayed on-device. This is a UX/privacy correction only; the Android 10 target-phone test with network disabled remains required, and no offline language-pack support is claimed.
+The Android speech-recognition setting now explicitly requests local processing instead of claiming guaranteed offline recognition. Chat status and Voice Diagnostics explain that selecting a locale or initializing the Android recognition service does not prove that microphone audio stayed on-device. PR #57 is merged as `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`. This is a UX/privacy correction only; the Android 10 target-phone test with network disabled remains required, and no offline language-pack support is claimed.
 
 ## Remaining acceptance and release gates
 
