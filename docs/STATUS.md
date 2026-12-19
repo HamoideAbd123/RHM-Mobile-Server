@@ -73,3 +73,14 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 - Keep the Core source pin unchanged unless a separate reviewed migration decision authorizes a change.
 - Keep API keys, bearer tokens, signing keys, passphrases and production data out of Git, CI logs/artifacts, backups and Notion.
 - Never report a device, live-provider or production-release acceptance step as complete without observed evidence.
+
+## SQLite runtime revision reporting — PR #53 (2026-12-19)
+
+- Base main SHA: `549f37e408d78640bef6f58be6f55b5cf446077b`.
+- Candidate: [PR #53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53), branch `fix/sqlite-schema-revision-cardinality-2026-12-19`, head at this documentation update is recorded in the PR.
+- `AndroidCoreStore.schema_revision` now requires exactly one `alembic_version` row, matching backup/restore preflight. Empty or multi-head state fails closed rather than silently reporting an arbitrary row.
+- Regression test covers empty and multiple-revision states and verifies that the supported single revision is reported after recovery.
+- README's outdated main SHA and obsolete active-PR queue have been reconciled.
+- Exact-head CI [#50475296697](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475296697) was queued/in progress at the last verification. Do not mark this change fully verified until every job passes and the PR is reviewed/merged.
+
+AUD-015 for ordinary Core ChatService remains open. The Agent-specific transaction boundary change does not resolve the ordinary chat session held across provider I/O. The pinned Core source remains unchanged; this requires a separate Core-level design and concurrency/WAL-checkpoint acceptance.
