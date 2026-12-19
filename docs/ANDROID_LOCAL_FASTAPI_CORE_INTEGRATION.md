@@ -77,7 +77,7 @@ There is no AgentLoop, background scheduler, Core Tool Gateway invocation, MCP t
 
 Built-in and custom provider keys are stored with Android secure storage. Kotlin passes selected credentials over a private MethodChannel when the embedded Python process starts. Python holds them in memory, not SQLite or API responses. The custom provider protocol currently supports the OpenAI-compatible model catalog and chat-completions endpoints.
 
-The registry rejects unsafe URL forms and requires every DNS answer to be globally routable. In the PR #22 candidate, provider discovery and chat connect to the selected resolved IP, preserve the configured hostname for the HTTP `Host` header and TLS SNI, disable redirects, and set HTTPX `trust_env=False` so environment proxies cannot bypass the pinned destination. This protection remains branch-only until PR #22 is reviewed, passes CI and is merged.
+The registry rejects unsafe URL forms and requires every DNS answer to be globally routable. Merged PR [#22](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/22) pins discovery, non-streaming chat and streaming chat to a selected validated IP, preserves the configured hostname for the HTTP `Host` header and TLS SNI, disables redirects and sets HTTPX `trust_env=False` so environment proxies cannot bypass the pinned destination. Its merge-head CI [#50240995098](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50240995098) passed. Regression coverage is retained in `test_provider_dns_pinning.py`; this is not a general outbound policy for future MCP transports.
 
 ## Full encrypted application backup/restore — proposed branch
 
