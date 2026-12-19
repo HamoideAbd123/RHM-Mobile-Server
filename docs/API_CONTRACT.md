@@ -115,5 +115,5 @@ Remote access needs a separately designed HTTPS and device-authentication archit
 
 - Project and task cursor pages are in main as part of merge commit `10bbcea2d4edd819c0bdedf789bb126281ec619c`.
 - Feature candidate CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed all Python/FastAPI/SQLite/Flutter/Kotlin/Android ARM64 gates.
-- Post-merge main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) is running; Python static analysis passed and Android Flutter/ARM64 packaging is in progress.
+- Post-merge main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs. Physical-device pagination, refresh and filter acceptance remain outstanding.
 - Physical-device pagination, refresh, filter and offline-recovery acceptance remain required before production release.
