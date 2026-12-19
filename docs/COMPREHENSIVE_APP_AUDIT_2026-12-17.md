@@ -59,3 +59,30 @@ PR #21 contains tests for project context aggregation, authorization, unknown pr
 - [ ] Production signed update installs with data preserved.
 - [ ] Backup/restore behavior and data-loss expectations are documented and tested.
 - [ ] Unsupported full-server modules remain unavailable in embedded Android mode.
+
+
+## Remediation reconciliation — 2026-12-19
+
+This section maps the dated static findings to verified current implementation. It does not retroactively certify the entire application or close findings that still require a separate gate.
+
+| Finding | Current evidence | Status / boundary |
+|---|---|---|
+| AUD-001 — shared mobile token sent to mutable server URL | The Flutter client validates the server as loopback-only and disables redirects for authenticated requests. Device-pairing and per-device identity are separate work. | Mitigated for embedded Android. Remote mobile-server use remains blocked; do not re-enable arbitrary server URLs with a shared token. |
+| AUD-004 — DNS rebinding for custom providers | The pinned Android provider slice resolves all DNS answers, rejects any non-global address, pins the chosen IP while preserving Host/SNI, disables redirects and bypasses environment proxies. | Mitigated for current custom OpenAI-compatible discovery/chat path. This is not network egress control for future MCP servers. |
+| AUD-012 — Projects/Tasks CRUD and API parity | PR #21/#22 added project-context API parity, audited task updates, rename/archive/restore and task deletion. | Implemented in main; physical project/task/audit acceptance remains. |
+| AUD-015 — conversation transaction held across provider I/O | Core conversation_chat still performs reads and provider completion inside one session scope. The Agent v1 path in PR #47 avoids a second context read and asserts no transaction is open at the Agent provider boundary, but does not refactor ordinary ChatService. | Open for ordinary ChatService. Do not close based on WAL mode or PR #47. Requires a Core-level contract/design change and concurrency/checkpoint tests; pinned Core source has not been changed. |
+| AUD-016 — Chat streaming/cancellation | PR #40 merged cancellation propagation from mobile disconnect through FastAPI/Core adapter to close the active provider HTTPX response, with bounded cleanup. | Implemented in main; interruption latency, races and process lifecycle still require device acceptance. |
+| AUD-018 — Agent execution / AgentLoop | PR #26 merged one fixed freshly confirmed read-only project.context action through Tool Gateway and one cloud summary. PR #47 proposes a single authorized context payload and transaction-boundary assertions. | Narrow Agent v1 only; not a general AgentLoop, LLM-selected tools, multi-step execution or MCP. PR #47 remains a candidate until exact-head CI/review. |
+| AUD-019 / AUD-020 / AUD-022 — MCP integration, schema validation and data-flow transparency | Android MCP client/server and external GitHub pilot are not present in main. Core Tool Gateway does not by itself mean MCP transport is enabled. | Open / not implemented in Android. Keep hidden until allowlists, OAuth/client scopes, SSRF/egress, revocation, untrusted-output handling and audit gates are designed and tested. |
+| AUD-027 — CI and static analysis | PR #45 adds pinned Ruff 0.17.8 correctness checks to Android-owned Python and F821/F823 undefined-name checks to the pinned Core Android slice. Exact head 80ead3725f627f28456e433fda0457b918528437 passed full CI in run [#50464565134](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464565134). | Automated lint gate passed on that exact candidate head; PR remains open. Coverage threshold, web E2E, native-device and production-build acceptance are separate work. |
+| AUD-028 — backup/restore acceptance | PR #22 merged encrypted full-app backup/restore code, with SQLite and local file manifests, integrity checks and interrupted-restore journaling. PR #46 adds both-branch SQLite migration data-preservation tests. | Host/code coverage improved; wrong passphrase, tamper, interrupted restore, clean install and file-blob integrity still require a physical-device acceptance drill. |
+
+### Current candidate review queue
+
+- PR #44 — signed updater manifest, signer lineage and per-hop redirect validation; current exact-head CI still in progress.
+- PR #45 — pinned Python static-analysis gate; exact head passed full CI, PR open.
+- PR #46 — seeded data-preservation tests from both SQLite migration branch heads; newest exact-head CI is running.
+- PR #47 — single Agent context payload and no open transaction at provider submission; exact-head CI is running.
+- PR #48 — unit-tested local provider-key format hints without ambiguous multi-vendor probing; exact-head CI is running.
+
+A finding is closed only when its stated acceptance criteria pass. PR review/CI status does not replace physical Android, live-provider, backup/restore or update-in-place acceptance.
