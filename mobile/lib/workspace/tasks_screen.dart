@@ -14,18 +14,67 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
   List<RhmTask> _items = [];
   List<RhmProject> _projects = [];
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = false;
+  String? _nextBefore;
   String? _error;
   String? _filterProjectName;
   @override
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _loadingMore = false;
+      _hasMore = false;
+      _nextBefore = null;
+      _error = null;
+    });
     try {
-      final results = await Future.wait([widget.api.listTasks(projectName: _filterProjectName), widget.api.listProjects()]);
-      if (mounted) setState(() { _items = results[0] as List<RhmTask>; _projects = results[1] as List<RhmProject>; });
-    } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
-    finally { if (mounted) setState(() => _loading = false); }
+      final results = await Future.wait<Object>([
+        widget.api.listTasksPage(projectName: _filterProjectName),
+        widget.api.listProjects(limit: 100),
+      ]);
+      if (mounted) {
+        final page = results[0] as RhmTaskPage;
+        setState(() {
+          _items = page.items;
+          _hasMore = page.hasMore;
+          _nextBefore = page.nextBefore;
+          _projects = results[1] as List<RhmProject>;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = workspaceErrorText(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final cursor = _nextBefore;
+    if (_loading || _loadingMore || !_hasMore || cursor == null) return;
+    setState(() {
+      _loadingMore = true;
+      _error = null;
+    });
+    try {
+      final page = await widget.api.listTasksPage(
+        projectName: _filterProjectName,
+        before: cursor,
+      );
+      if (!mounted) return;
+      final existingIds = _items.map((item) => item.id).toSet();
+      setState(() {
+        _items.addAll(page.items.where((item) => existingIds.add(item.id)));
+        _hasMore = page.hasMore;
+        _nextBefore = page.nextBefore;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = workspaceErrorText(e));
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
   }
 
   Future<void> _create() async {
@@ -254,9 +303,23 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
               ? ListView(children: [workspaceEmpty(context, 'لا توجد مهام', 'أنشئ مهمة واربطها بمشروع أو اتركها مهمة عامة.', Icons.task_alt)])
         : ListView.separated(
           padding: const EdgeInsets.all(12),
-          itemCount: _items.length,
+          itemCount: _items.length + (_hasMore ? 1 : 0),
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (ctx, i) {
+            if (i == _items.length) {
+              return Center(
+                child: TextButton.icon(
+                  onPressed: _loadingMore ? null : _loadMore,
+                  icon: _loadingMore
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.expand_more),
+                  label: Text(_loadingMore ? 'جارٍ تحميل المزيد…' : 'تحميل المزيد من المهام'),
+                ),
+              );
+            }
             final task = _items[i];
             return Card(elevation: 0, child: ListTile(
               title: Text(task.title, style: const TextStyle(fontWeight: FontWeight.bold)),
