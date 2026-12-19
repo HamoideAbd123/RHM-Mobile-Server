@@ -52,7 +52,7 @@ The updater accepts a stable semantic-version release with exactly the expected 
 
 SHA-256 detects accidental or malicious file mismatch only when the expected digest is trusted. Because the checksum is delivered from the same release source, it does not independently authenticate the publisher. APK signing-certificate continuity remains the Android authenticity and update-compatibility control. A future signed release manifest is a separate hardening item.
 
-Android displays its package installer and requires user approval on ordinary personal devices. RHM does not silently install or replace itself.
+Android displays its package installer and requires user approval on ordinary personal devices. RHM does not silently install or replace itself. The Update Center also offers an optional Wi-Fi-only APK download guard; it checks the active Android network before and during APK transfer and fails closed when Wi-Fi cannot be confirmed. This is an application-level guard, not OS-level network binding, and a small amount of data already in flight may arrive before a network change is detected.
 
 ## Release checklist
 
