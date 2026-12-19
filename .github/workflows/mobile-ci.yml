@@ -59,6 +59,9 @@ jobs:
           scripts/*.py
           scripts/tests/*.py
 
+      - name: Check undefined names in the pinned Core Android source slice
+        run: ruff check --select F821,F823 mobile/android/python/rhm
+
   flutter:
     name: Flutter tests, analysis and Android ARM64 debug build
     runs-on: ubuntu-latest
