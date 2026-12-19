@@ -81,6 +81,6 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 - `AndroidCoreStore.schema_revision` now requires exactly one supported `alembic_version` row: `0009_android_agent_action_authorizations`, matching backup/restore preflight. Empty, unsupported or multi-head state fails closed rather than reporting an arbitrary revision.
 - Regression test covers empty, unsupported single-revision and multiple-revision states, then verifies the supported Android head after recovery.
 - README's outdated main SHA and obsolete active-PR queue have been reconciled.
-- Exact-head CI [#50475296697](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475296697) was queued/in progress at the last verification. Do not mark this change fully verified until every job passes and the PR is reviewed/merged.
+- Verification gate: use the live Checks on [PR #53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) for its current head only. Runs attached to predecessor commits were cancelled as the branch advanced; do not count them as a pass or failure. Keep this candidate open until all current-head jobs pass and review is complete.
 
 AUD-015 for ordinary Core ChatService remains open. The Agent-specific transaction boundary change does not resolve the ordinary chat session held across provider I/O. The pinned Core source remains unchanged; this requires a separate Core-level design and concurrency/WAL-checkpoint acceptance.
