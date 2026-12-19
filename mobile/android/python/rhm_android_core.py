@@ -36,7 +36,6 @@ from rhm.core.projects import create_project, list_projects
 from rhm.core.tasks import create_task, list_tasks
 from rhm.models.audit import Event
 from rhm.models.conversation import Conversation, ConversationMessage
-from rhm.models.audit import Event
 from rhm.models.project import Project
 from rhm.models.task import Task
 from rhm.core.memory import (
@@ -725,18 +724,18 @@ class AndroidCoreStore:
                     cancellation=cancellation,
                 )
                 try:
-                    for event in stream:
-                        if isinstance(event, ConversationStreamDelta):
+                    for stream_event in stream:
+                        if isinstance(stream_event, ConversationStreamDelta):
                             yield {
                                 "event": "delta",
                                 "data": {
-                                    "delta": event.content,
-                                    "provider": event.provider,
-                                    "model": event.model,
+                                    "delta": stream_event.content,
+                                    "provider": stream_event.provider,
+                                    "model": stream_event.model,
                                 },
                             }
-                        elif isinstance(event, ConversationTurn):
-                            yield {"event": "done", "data": self._turn_dict(event)}
+                        elif isinstance(stream_event, ConversationTurn):
+                            yield {"event": "done", "data": self._turn_dict(stream_event)}
                 finally:
                     stream.close()
 
