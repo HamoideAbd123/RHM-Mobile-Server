@@ -127,7 +127,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('استعادة نسخة RHM'),
         content: const Text(
-          'سيتم استبدال قاعدة بيانات RHM المحلية بمحتوى النسخة. سيحتفظ التطبيق بنسخة استرداد خاصة من قاعدة البيانات الحالية قبل الاستبدال. لا تُغلق التطبيق أثناء العملية.',
+          'سيتم استبدال قاعدة بيانات RHM وجميع الملفات المحلية بمحتويات النسخة المختارة. أي تغييرات أو ملفات أُضيفت بعد إنشاء النسخة لن تبقى بعد الاستعادة. سيحتفظ التطبيق بنسخة استرداد محلية من الحالة السابقة قبل الاستبدال. لا تُغلق التطبيق أثناء العملية.',
         ),
         actions: [
           TextButton(
@@ -136,7 +136,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('استعادة قاعدة البيانات'),
+            child: const Text('استعادة النسخة كاملة'),
           ),
         ],
       ),
@@ -156,7 +156,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
       if (!mounted) return;
       setState(() {
         _status = result['recoveryCopyCreated'] == true
-            ? 'تمت استعادة قاعدة البيانات و${result['fileCount']} ملفاً محلياً والتحقق من سلامتها. احتفظ التطبيق بنسخة استرداد من البيانات السابقة.'
+            ? 'تمت استعادة النسخة كاملة و${result['fileCount']} ملفاً محلياً والتحقق من سلامتها. احتفظ التطبيق بنسخة استرداد من البيانات السابقة.'
             : 'تمت استعادة قاعدة البيانات و${result['fileCount']} ملفاً محلياً والتحقق من سلامتها.';
       });
     } catch (error) {
@@ -237,6 +237,11 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
                       onPressed: _busy ? null : _restoreBackup,
                       icon: const Icon(Icons.restore),
                       label: const Text('استعادة ملف .rhmbak'),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'قبل الاستعادة: سيستبدل RHM قاعدة SQLite وجميع الملفات المحلية الموجودة في النسخة المختارة. أي تغييرات أو ملفات أُضيفت بعد إنشاء النسخة لن تبقى بعد الاستعادة.',
+                      style: TextStyle(height: 1.4),
                     ),
                     if (_busy) ...[
                       const SizedBox(height: 18),
