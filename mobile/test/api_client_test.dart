@@ -614,4 +614,101 @@ void main() {
   });
 
 
+  test('fetches cursor-paginated project and task pages', () async {
+    final seen = <String>[];
+    final client = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: token,
+      httpClient: MockClient((request) async {
+        seen.add(request.url.toString());
+        expect(request.headers['authorization'], 'Bearer $token');
+        if (request.url.path == '/projects/page') {
+          expect(request.url.queryParameters, {
+            'limit': '2',
+            'before': 'project-cursor',
+          });
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'project-1',
+                  'name': 'Project one',
+                  'description': null,
+                  'status': 'active',
+                },
+              ],
+              'has_more': true,
+              'next_before': 'project-cursor-next',
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/tasks/page') {
+          expect(request.url.queryParameters, {
+            'limit': '2',
+            'before': 'task-cursor',
+            'project_name': 'Project one',
+          });
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'task-1',
+                  'project_id': 'project-1',
+                  'title': 'Task one',
+                  'description': null,
+                  'status': 'open',
+                  'priority': 'normal',
+                },
+              ],
+              'has_more': false,
+              'next_before': null,
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+
+    final projects = await client.listProjectsPage(
+      limit: 2,
+      before: 'project-cursor',
+    );
+    expect(projects.items.single.name, 'Project one');
+    expect(projects.hasMore, isTrue);
+    expect(projects.nextBefore, 'project-cursor-next');
+
+    final tasks = await client.listTasksPage(
+      limit: 2,
+      projectName: 'Project one',
+      before: 'task-cursor',
+    );
+    expect(tasks.items.single.title, 'Task one');
+    expect(tasks.hasMore, isFalse);
+    expect(tasks.nextBefore, isNull);
+    expect(seen, hasLength(2));
+    client.close();
+  });
+
+  test('rejects malformed cursor page responses', () {
+    expect(
+      () => RhmProjectPage.fromJson({
+        'items': [],
+        'has_more': 'yes',
+        'next_before': null,
+      }),
+      throwsA(isA<RhmApiException>()),
+    );
+    expect(
+      () => RhmTaskPage.fromJson({
+        'items': [],
+        'has_more': false,
+        'next_before': 42,
+      }),
+      throwsA(isA<RhmApiException>()),
+    );
+  });
+
+
 }

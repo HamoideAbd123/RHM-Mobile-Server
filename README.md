@@ -28,7 +28,7 @@ The pinned Core source is recorded in `mobile/android/python/RHM_CORE_SOURCE_SHA
 
 ## Verified implementation
 
-The latest main-branch code baseline is `b7e4ee5d42ff693cb45b698824c9cb352d186796`; the subsequent main commit `549f37e408d78640bef6f58be6f55b5cf446077b` is a documentation reconciliation. The application version is `0.1.14+15`. The baseline main CI run [#50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed Python static analysis, Flutter tests/analysis and the Android ARM64 Debug build. The latest documentation-only main run [#50474937039](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50474937039) was still running at the time of this README refresh; check the run for its final result.
+The latest main commit is `ab9d08ed6a590eea252c38457e35dcba2017e0e9`, which merged PR #53 and validates the runtime Alembic state against the single supported Android schema revision. The application version is `0.1.14+15`. Main CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed both Python static analysis and Flutter/Android ARM64 Debug packaging on this exact commit.
 
 Merged implementation includes:
 
@@ -46,6 +46,11 @@ Merged implementation includes:
 - Pinned Python static analysis for Android-owned code and undefined-name checks for the pinned Core slice (PR #51).
 
 See [docs/STATUS.md](docs/STATUS.md), [the Notion specification implementation matrix](docs/NOTION_SPEC_IMPLEMENTATION_2026-12-17.md), [the roadmap](docs/ROADMAP.md) and [the comprehensive audit](docs/COMPREHENSIVE_APP_AUDIT_2026-12-17.md) for the evidence-based state and remaining acceptance gates.
+
+
+## Cursor pagination candidate — AUD-011
+
+PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) implements authenticated cursor-paginated project/task page endpoints and Flutter “load more” controls without changing legacy array endpoints. Stable `(created_at, id)` ordering, strict opaque-cursor validation, bounded page sizes, refresh/filter race handling, and UTF-8 Arabic test fixtures are covered. Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed both Python static analysis and the full Flutter/Android ARM64 pipeline, including Kotlin tests, Debug APK package/permission verification and artifact upload. PR #54 remains open pending review and merge; AUD-011 is not yet part of `main`.
 
 ## Remaining acceptance and release gates
 

@@ -63,12 +63,14 @@ PR #21 contains tests for project context aggregation, authorization, unknown pr
 
 ## Remediation reconciliation — verified main 2026-12-19
 
-The original findings and baseline above are a dated audit snapshot. This section supersedes the earlier candidate/CI queue with the verified state in main at `b7e4ee5d42ff693cb45b698824c9cb352d186796`. Current main CI [#50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed.
+The original findings and baseline above are a dated audit snapshot. This section supersedes the earlier candidate/CI queue with the verified state in main at `ab9d08ed6a590eea252c38457e35dcba2017e0e9`. The post-PR #53 main CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed both Python static analysis and Flutter/Android ARM64 Debug packaging.
 
 | Finding | Current implementation evidence | Status / remaining boundary |
 |---|---|---|
 | AUD-001 — mobile token sent to mutable server URL | Embedded client is loopback-only and disables redirects for authenticated requests. | Mitigated for the Android embedded runtime; arbitrary remote server URLs remain outside the approved architecture. |
 | AUD-004 — DNS rebinding for custom providers | Custom-provider discovery/chat validates public DNS answers, pins the selected IP, preserves Host/SNI and disables redirects/proxies. | Mitigated for the current custom OpenAI-compatible path; not a general outbound egress policy for future MCP. |
+| AUD-011 — Project/task pagination | PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) adds authenticated cursor page routes and Flutter load-more controls; stable keyset ordering is `(created_at DESC, id DESC)`. | Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed Python, FastAPI/SQLite, Flutter tests/analysis, Kotlin, Android ARM64 Debug build, package identity/permission checks and artifact upload. PR remains open pending review/merge; still open on main. |
+| AUD-011 — Project/task pagination | Current main list APIs return at most their requested first slice and the Flutter list screens have no continuation control. | Open on main; cursor pagination is being implemented on a review branch with backwards-compatible page endpoints and tied-timestamp regression tests. |
 | AUD-012 — Projects/Tasks API parity | Project-context routes, audited task updates, rename/archive/restore and task deletion are integrated. | Implemented in main; physical project/task/audit acceptance remains. |
 | AUD-015 — conversation transaction held across provider I/O | PR #47 closes the Agent-specific duplicate-context/transaction issue only. | **Open for ordinary Core ChatService.** Requires a separate Core-level design and concurrency/checkpoint regression tests; do not mark fixed by PR #47 or WAL mode. |
 | AUD-016 — Chat streaming/cancellation | PR #40 propagates client disconnect cancellation and closes the active provider response with bounded cleanup. | Implemented in main; physical interruption latency, races and lifecycle acceptance remain. |
@@ -88,10 +90,18 @@ A passing CI run is not a substitute for target-phone testing, real provider cre
 ## AUD-032 — Runtime schema revision reporting could mask invalid Alembic state
 
 - **Priority:** P2 (data-integrity diagnostics).
-- **Finding:** `AndroidCoreStore.schema_revision` queried `SELECT version_num FROM alembic_version LIMIT 1` and therefore ignored additional revision rows. An empty state was also converted to the generic string `unknown`, and an unsupported single revision was reported without validation. This did not match backup/restore preflight, which requires exactly one supported Android revision and rejects empty, unsupported and multi-head snapshots.
-- **Impact:** the authenticated runtime diagnostics endpoint could report one arbitrary revision for a database whose migration state is invalid or ambiguous.
-- **Remediation candidate:** PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) reads every revision row, requires exactly one supported Android revision (`0009_android_agent_action_authorizations`), and fails closed otherwise. A regression test covers zero, unsupported single, multiple and restored supported-revision states.
-- **Verification:** use the live Checks on [PR #53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) for the current head. Runs for predecessor commits were cancelled as the branch advanced; keep this finding candidate/open until every current-head job passes and the PR is reviewed/merged.
-- **Scope:** no migration, Core source pin, database schema, production record, provider key or signing material is changed.
+- **Finding:** the old `AndroidCoreStore.schema_revision` queried `SELECT version_num FROM alembic_version LIMIT 1`, which ignored additional revision rows and reported empty/unsupported states ambiguously.
+- **Impact:** authenticated runtime diagnostics could report an arbitrary or unsupported revision for a database whose migration state is invalid.
+- **Remediation:** PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) reads every revision row and requires exactly one supported Android revision (`0009_android_agent_action_authorizations`). Runtime upgrade, status reporting and backup validation now use the shared `ANDROID_SCHEMA_REVISION` constant.
+- **Verification:** PR #53 merged as `ab9d08ed6a590eea252c38457e35dcba2017e0e9`; exact-head CI [#50475737608](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475737608) passed both jobs. Regression coverage rejects empty, unsupported-single and multi-revision states and verifies reporting after recovery.
+- **Scope:** no migration, pinned Core source, production database, provider key or signing material was changed.
 
-AUD-015 remains independently open for ordinary Core ChatService transaction lifetime. It requires a separate Core-level design and tests; the Android repository must not silently edit the pinned Core slice.
+AUD-032 is resolved by merged PR #53: runtime schema reporting, migration target and backup validation now share one supported Android revision constant; exact-head CI #50475737608 passed. AUD-015 remains independently open for ordinary Core ChatService transaction lifetime. It requires a separate Core-level design and tests; the Android repository must not silently edit the pinned Core slice.
+
+
+## AUD-011 remediation candidate — PR #54 (2026-12-19)
+
+- PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) adds cursor pagination for Projects and Tasks without changing the existing array endpoints.
+- Pagination order is stable `created_at DESC, id DESC`, with 1–100 item page bounds, strict opaque cursor parsing, optional project filter for tasks and a continuation control in each Flutter screen.
+- Python regression tests create multiple pages with tied timestamps to validate the UUID tie-breaker and prove no duplicate/omitted records; API and widget tests validate response contracts and load-more behavior.
+- Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed on `388da2afe2204d55799e95cb86d294f213d231c6`, including the Android ARM64 Debug APK and package/permission checks. AUD-011 remains pending review/merge; do not mark it resolved on `main` until PR #54 is merged.

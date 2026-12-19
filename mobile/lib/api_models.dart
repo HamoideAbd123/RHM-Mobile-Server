@@ -456,6 +456,64 @@ class RhmTask {
   }
 }
 
+class RhmProjectPage {
+  const RhmProjectPage({
+    required this.items,
+    required this.hasMore,
+    this.nextBefore,
+  });
+
+  final List<RhmProject> items;
+  final bool hasMore;
+  final String? nextBefore;
+
+  factory RhmProjectPage.fromJson(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value['items'] is! List ||
+        value['has_more'] is! bool ||
+        (value['next_before'] != null && value['next_before'] is! String) ||
+        (value['has_more'] == true &&
+            (value['next_before'] is! String ||
+                (value['next_before'] as String).isEmpty))) {
+      throw const RhmApiException('Invalid project page returned by RHM.');
+    }
+    return RhmProjectPage(
+      items: (value['items'] as List).map(RhmProject.fromJson).toList(),
+      hasMore: value['has_more'] as bool,
+      nextBefore: value['next_before'] as String?,
+    );
+  }
+}
+
+class RhmTaskPage {
+  const RhmTaskPage({
+    required this.items,
+    required this.hasMore,
+    this.nextBefore,
+  });
+
+  final List<RhmTask> items;
+  final bool hasMore;
+  final String? nextBefore;
+
+  factory RhmTaskPage.fromJson(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value['items'] is! List ||
+        value['has_more'] is! bool ||
+        (value['next_before'] != null && value['next_before'] is! String) ||
+        (value['has_more'] == true &&
+            (value['next_before'] is! String ||
+                (value['next_before'] as String).isEmpty))) {
+      throw const RhmApiException('Invalid task page returned by RHM.');
+    }
+    return RhmTaskPage(
+      items: (value['items'] as List).map(RhmTask.fromJson).toList(),
+      hasMore: value['has_more'] as bool,
+      nextBefore: value['next_before'] as String?,
+    );
+  }
+}
+
 class RhmMemory {
   const RhmMemory({
     required this.id,

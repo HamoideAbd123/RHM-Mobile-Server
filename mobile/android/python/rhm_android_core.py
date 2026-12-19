@@ -174,6 +174,99 @@ class AndroidCoreStore:
                 for item in list_projects(db, limit=limit)
             ]
 
+    @staticmethod
+    def _encode_page_cursor(created_at: datetime, item_id: uuid.UUID) -> str:
+        raw = f"{created_at.isoformat()}|{item_id}"
+        return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
+
+    @staticmethod
+    def _decode_page_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        if (
+            not isinstance(cursor, str)
+            or not cursor
+            or len(cursor) > 512
+            or any(character not in alphabet for character in cursor)
+        ):
+            raise ValueError("Invalid page cursor")
+        try:
+            padded = cursor + ("=" * (-len(cursor) % 4))
+            encoded = base64.b64decode(
+                padded.encode("ascii"),
+                altchars=b"-_",
+                validate=True,
+            )
+            raw = encoded.decode("utf-8")
+            timestamp, item_id = raw.rsplit("|", 1)
+            return datetime.fromisoformat(timestamp), uuid.UUID(item_id)
+        except (ValueError, UnicodeError, binascii.Error):
+            raise ValueError("Invalid page cursor") from None
+
+    @staticmethod
+    def _project_page_item(item: Project) -> dict:
+        return {
+            "id": str(item.id),
+            "name": item.name,
+            "description": item.description,
+            "status": item.status,
+            "created_at": item.created_at.isoformat(),
+            "updated_at": item.updated_at.isoformat(),
+        }
+
+    @staticmethod
+    def _task_page_item(item: Task) -> dict:
+        return {
+            "id": str(item.id),
+            "project_id": str(item.project_id) if item.project_id else None,
+            "title": item.title,
+            "description": item.description,
+            "status": item.status,
+            "priority": item.priority,
+            "created_at": item.created_at.isoformat(),
+            "updated_at": item.updated_at.isoformat(),
+        }
+
+    def list_projects_page(
+        self,
+        *,
+        limit: int = 50,
+        before: str | None = None,
+    ) -> dict:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("Project page limit must be between 1 and 100")
+        cursor = self._decode_page_cursor(before) if before is not None else None
+        statement = select(Project)
+        if cursor is not None:
+            cursor_time, cursor_id = cursor
+            statement = statement.where(
+                or_(
+                    Project.created_at < cursor_time,
+                    and_(
+                        Project.created_at == cursor_time,
+                        Project.id < cursor_id,
+                    ),
+                )
+            )
+        with self.session() as db:
+            rows = list(
+                db.scalars(
+                    statement.order_by(desc(Project.created_at), desc(Project.id))
+                    .limit(limit + 1)
+                )
+            )
+            has_more = len(rows) > limit
+            page = rows[:limit]
+            next_before = (
+                self._encode_page_cursor(page[-1].created_at, page[-1].id)
+                if has_more and page
+                else None
+            )
+            return {
+                "items": [self._project_page_item(item) for item in page],
+                "has_more": has_more,
+                "next_before": next_before,
+            }
+
     def create_task(
         self,
         title: str,
@@ -219,6 +312,50 @@ class AndroidCoreStore:
                 }
                 for item in list_tasks(db, project_name=project_name, limit=limit)
             ]
+
+    def list_tasks_page(
+        self,
+        *,
+        project_name: str | None = None,
+        limit: int = 50,
+        before: str | None = None,
+    ) -> dict:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("Task page limit must be between 1 and 100")
+        cursor = self._decode_page_cursor(before) if before is not None else None
+        statement = select(Task)
+        if project_name:
+            statement = statement.join(Project).where(Project.name == project_name)
+        if cursor is not None:
+            cursor_time, cursor_id = cursor
+            statement = statement.where(
+                or_(
+                    Task.created_at < cursor_time,
+                    and_(
+                        Task.created_at == cursor_time,
+                        Task.id < cursor_id,
+                    ),
+                )
+            )
+        with self.session() as db:
+            rows = list(
+                db.scalars(
+                    statement.order_by(desc(Task.created_at), desc(Task.id))
+                    .limit(limit + 1)
+                )
+            )
+            has_more = len(rows) > limit
+            page = rows[:limit]
+            next_before = (
+                self._encode_page_cursor(page[-1].created_at, page[-1].id)
+                if has_more and page
+                else None
+            )
+            return {
+                "items": [self._task_page_item(item) for item in page],
+                "has_more": has_more,
+                "next_before": next_before,
+            }
 
     def list_activity_events(
         self,
@@ -601,7 +738,11 @@ class AndroidCoreStore:
     def _decode_message_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
         try:
             padded = cursor + ("=" * (-len(cursor) % 4))
-            raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+            raw = base64.b64decode(
+                padded.encode("ascii"),
+                altchars=b"-_",
+                validate=True,
+            ).decode("utf-8")
             timestamp, message_id = raw.rsplit("|", 1)
             return datetime.fromisoformat(timestamp), uuid.UUID(message_id)
         except (ValueError, UnicodeError, binascii.Error):

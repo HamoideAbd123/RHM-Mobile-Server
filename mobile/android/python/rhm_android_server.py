@@ -1421,6 +1421,17 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     def projects(limit: int = Query(default=50, ge=1, le=100)):
         return store.list_projects(limit=limit)
 
+    @app.get("/projects/page", dependencies=[Depends(require_local_token)])
+    @app.get("/api/v1/projects/page", dependencies=[Depends(require_local_token)])
+    def project_page(
+        limit: int = Query(default=50, ge=1, le=100),
+        before: str | None = Query(default=None, max_length=512),
+    ):
+        try:
+            return store.list_projects_page(limit=limit, before=before)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid project page cursor or limit") from None
+
     @app.post("/projects", dependencies=[Depends(require_local_token)])
     @app.post(
         "/api/v1/projects",
@@ -1481,6 +1492,22 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
         limit: int = Query(default=50, ge=1, le=100),
     ):
         return store.list_tasks(project_name=project_name, limit=limit)
+
+    @app.get("/tasks/page", dependencies=[Depends(require_local_token)])
+    @app.get("/api/v1/tasks/page", dependencies=[Depends(require_local_token)])
+    def task_page(
+        project_name: str | None = Query(default=None, max_length=200),
+        limit: int = Query(default=50, ge=1, le=100),
+        before: str | None = Query(default=None, max_length=512),
+    ):
+        try:
+            return store.list_tasks_page(
+                project_name=project_name,
+                limit=limit,
+                before=before,
+            )
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid task page cursor or limit") from None
 
     @app.post("/tasks", dependencies=[Depends(require_local_token)])
     @app.post(

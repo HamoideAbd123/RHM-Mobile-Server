@@ -13,18 +13,70 @@ class RhmProjectsScreen extends StatefulWidget {
 class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
   List<RhmProject> _items = [];
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = false;
+  String? _nextBefore;
   String? _error;
+  int _loadEpoch = 0;
 
   @override
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    final requestEpoch = ++_loadEpoch;
+    setState(() {
+      _loading = true;
+      _loadingMore = false;
+      // Keep the current cursor while refreshing. If the refresh fails,
+      // the visible previous page must remain pageable.
+      _error = null;
+    });
     try {
-      final items = await widget.api.listProjects();
-      if (mounted) setState(() => _items = items);
-    } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
-    finally { if (mounted) setState(() => _loading = false); }
+      final page = await widget.api.listProjectsPage();
+      if (mounted && _loadEpoch == requestEpoch) {
+        setState(() {
+          _items = page.items;
+          _hasMore = page.hasMore;
+          _nextBefore = page.nextBefore;
+        });
+      }
+    } catch (e) {
+      if (mounted && _loadEpoch == requestEpoch) {
+        setState(() => _error = workspaceErrorText(e));
+      }
+    } finally {
+      if (mounted && _loadEpoch == requestEpoch) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final cursor = _nextBefore;
+    if (_loading || _loadingMore || !_hasMore || cursor == null) return;
+    final requestEpoch = _loadEpoch;
+    setState(() {
+      _loadingMore = true;
+      _error = null;
+    });
+    try {
+      final page = await widget.api.listProjectsPage(before: cursor);
+      if (!mounted || _loadEpoch != requestEpoch) return;
+      final existingIds = _items.map((item) => item.id).toSet();
+      setState(() {
+        _items.addAll(page.items.where((item) => existingIds.add(item.id)));
+        _hasMore = page.hasMore;
+        _nextBefore = page.nextBefore;
+      });
+    } catch (e) {
+      if (mounted && _loadEpoch == requestEpoch) {
+        setState(() => _error = workspaceErrorText(e));
+      }
+    } finally {
+      if (mounted && _loadEpoch == requestEpoch) {
+        setState(() => _loadingMore = false);
+      }
+    }
   }
 
   Future<void> _create() async {
@@ -65,9 +117,23 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
         ? ListView(children: [workspaceEmpty(context, 'لا توجد مشاريع بعد', 'أنشئ مشروعًا لتنظيم العمل والمهام والذاكرة.', Icons.folder_open_outlined)])
         : ListView.separated(
             padding: const EdgeInsets.all(12),
-            itemCount: _items.length,
+            itemCount: _items.length + (_hasMore ? 1 : 0),
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (ctx, i) {
+              if (i == _items.length) {
+                return Center(
+                  child: TextButton.icon(
+                    onPressed: _loadingMore ? null : _loadMore,
+                    icon: _loadingMore
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.expand_more),
+                    label: Text(_loadingMore ? 'جارٍ تحميل المزيد…' : 'تحميل المزيد من المشاريع'),
+                  ),
+                );
+              }
               final p = _items[i];
               return Card(elevation: 0, child: ListTile(
                 leading: CircleAvatar(backgroundColor: Theme.of(ctx).extension<RhmUiTokens>()!.accentSoft, child: Icon(Icons.folder_outlined, color: Theme.of(ctx).colorScheme.primary)),
