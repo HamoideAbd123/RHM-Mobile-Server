@@ -589,6 +589,43 @@ void main() {
       updater.close();
     });
 
+    test('rejects an allowlisted CDN on a nonstandard redirect port before contact', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final blockedUri = Uri.parse(
+        'https://release-assets.githubusercontent.com:8443/rhm-test/checksum',
+      );
+      final contacted = <Uri>[];
+      final client = MockClient((request) async {
+        contacted.add(request.url);
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(
+            '',
+            302,
+            request: request,
+            headers: {'location': blockedUri.toString()},
+          );
+        }
+        fail('A nonstandard-port redirect must be rejected before contact: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update),
+        throwsA(isA<RhmUpdateException>()),
+      );
+      expect(contacted, [update.checksumDownloadUri]);
+      expect(await directory.list().isEmpty, isTrue);
+      updater.close();
+    });
+
     test('follows a redirect only when every target host is allowlisted', () async {
       final bytes = _apkBytes();
       final checksumText = '${_checksum(bytes)}  app-release.apk\n';
