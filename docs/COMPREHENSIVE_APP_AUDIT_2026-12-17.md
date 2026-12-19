@@ -31,7 +31,7 @@ PR #21 contains tests for project context aggregation, authorization, unknown pr
 | Area | Verified state | Required follow-up |
 |---|---|---|
 | Agent, Audit, Devices, Notifications, MCP and server updates | Not ported into the embedded FastAPI slice; navigation guard hides them in embedded mode. | Port only with Core services, SQLite-compatible persistence/migrations, authorization, client contracts and tests. |
-| Dynamic provider URL safety | DNS answers are validated, and redirects are restricted, but resolved IPs are not pinned into the HTTP transport. | Address DNS-rebinding time-of-check/time-of-use or complete a documented security review before production use of untrusted endpoints. |
+| Dynamic provider URL safety (original 2026-12-17 baseline) | At baseline SHA `60220bf99bf23b5b03d888ee6f057dac57c16e84`, DNS answers were validated but the HTTP transport did not pin the resolved IP. | Historical finding; superseded by the PR #22 mitigation and independent review recorded below. |
 | Stable Android release | The repository release list contains a draft prerelease without APK/checksum assets. | Configure signing Actions secrets and publish a stable release with the exact expected assets. |
 | Physical device | CI does not prove device startup, storage durability, notifications or installer behavior. | Test on the target Huawei/Android 10 phone and other supported Android versions. |
 | SQLite backup/restore | No user-facing encrypted backup/restore acceptance path was verified. | Design and test export/import or another reliable recovery path. |
@@ -54,7 +54,7 @@ PR #21 contains tests for project context aggregation, authorization, unknown pr
 - [ ] Memory CRUD/search, conversation CRUD/history and streamed chat pass on the phone.
 - [ ] Cold start, runtime restart and process death preserve expected SQLite data.
 - [ ] Real cloud provider credential, quota, network, cancellation and reconnect tests pass without exposing secrets.
-- [ ] Dynamic provider endpoint DNS-rebinding risk is closed or formally reviewed.
+- [x] AUD-004 custom-provider DNS rebinding is mitigated and independently reviewed in main through PR [#22](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/22); regression tests remain in CI.
 - [ ] A stable signed release is published and the updater verifies assets and SHA-256.
 - [ ] Production signed update installs with data preserved.
 - [ ] Backup/restore behavior and data-loss expectations are documented and tested.
@@ -63,12 +63,12 @@ PR #21 contains tests for project context aggregation, authorization, unknown pr
 
 ## Remediation reconciliation — verified main 2026-12-19
 
-The original findings and baseline above are a dated audit snapshot. This section supersedes the earlier candidate/CI queue with main at `10bbcea2d4edd819c0bdedf789bb126281ec619c`. PR #54 merged AUD-011 on top of PR #53. Both candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) and post-merge main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed all jobs.
+The original findings and baseline above are a dated audit snapshot. This section supersedes the earlier candidate/CI queue with main at `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9` (PRs #53–#56 merged). PR #54 merged AUD-011 on top of PR #53. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) and post-merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed all jobs.
 
 | Finding | Current implementation evidence | Status / remaining boundary |
 |---|---|---|
 | AUD-001 — mobile token sent to mutable server URL | Embedded client is loopback-only and disables redirects for authenticated requests. | Mitigated for the Android embedded runtime; arbitrary remote server URLs remain outside the approved architecture. |
-| AUD-004 — DNS rebinding for custom providers | Custom-provider discovery/chat validates public DNS answers, pins the selected IP, preserves Host/SNI and disables redirects/proxies. | Mitigated for the current custom OpenAI-compatible path; not a general outbound egress policy for future MCP. |
+| AUD-004 — DNS rebinding for custom providers | PR [#22](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/22) merged the validated-IP transport and regression tests; merge-head workflow [#50240995098](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50240995098) passed. | **Mitigated for the current custom OpenAI-compatible path.** Future MCP or other outbound integrations still require their own egress/SSRF policy. |
 | AUD-011 — Project/task pagination | PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`; authenticated cursor pages and Flutter load-more controls use stable `(created_at DESC, id DESC)` ordering. | Merged on main. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) and merge-head CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed full Python/FastAPI/SQLite/Flutter/Kotlin/Android ARM64 verification. Physical-device pagination and filter/refresh acceptance remain open. |
 | AUD-011 — Project/task pagination | Authenticated page endpoints and Flutter continuation controls are now in main; legacy list endpoints remain backwards-compatible. | Code merged. Candidate-head and merge-head CI are green. Physical-device acceptance remains open. |
 | AUD-012 — Projects/Tasks API parity | Project-context routes, audited task updates, rename/archive/restore and task deletion are integrated. | Implemented in main; physical project/task/audit acceptance remains. |
@@ -105,3 +105,18 @@ AUD-032 is resolved by merged PR #53: runtime schema reporting, migration target
 - Pagination order is stable `created_at DESC, id DESC`, with 1–100 item page bounds, strict opaque cursor parsing, optional project filter for tasks and a continuation control in each Flutter screen.
 - Python regression tests create multiple pages with tied timestamps to validate the UUID tie-breaker and prove no duplicate/omitted records; API and widget tests validate response contracts and load-more behavior.
 - Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed on code/test head `388da2afe2204d55799e95cb86d294f213d231c6`, including the Android ARM64 Debug APK and package/permission checks. PR #54 was squash-merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`; merge-head CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed. AUD-011 is implemented in main, but target-phone acceptance is still required before release.
+
+
+### AUD-004 — independent verification of custom-provider DNS pinning
+
+PR #22 was merged on 2026-12-18 as part of the Android implementation; merge commit `e2f1779a1af562e5e8f5dd7f4888f2d04e002095` passed main CI [#50240995098](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50240995098).
+
+The current implementation was reviewed in `mobile/android/python/rhm/core/provider_registry.py` and `mobile/android/python/rhm/core/providers.py`:
+
+- URL validation requires HTTPS, rejects embedded credentials, query/fragment, literal IP destinations and local/internal suffixes, and validates the port.
+- `pin_custom_base_url` resolves the hostname once using `getaddrinfo`, rejects the host if any returned address is not globally routable, then constructs the transport URL with a selected validated IP literal.
+- Discovery, non-streaming chat and streamed chat use that pinned IP while retaining the configured hostname in HTTP `Host` and the TLS `sni_hostname` extension.
+- The custom-provider HTTPX clients disable redirects and environment proxies (`follow_redirects=False`, `trust_env=False`).
+- `mobile/android/python-tests/test_provider_dns_pinning.py` covers IPv4 and IPv6 pin formatting, mixed public/private DNS rejection, pinned discovery, pinned chat and SSE streaming, Host/SNI preservation and proxy/redirect settings.
+
+This closes the application-level DNS-rebinding gap for the current custom OpenAI-compatible provider path. The tests use deterministic DNS/client doubles; they do not claim live third-party provider availability or establish a universal network egress policy. Future MCP/remote transports remain separately gated.
