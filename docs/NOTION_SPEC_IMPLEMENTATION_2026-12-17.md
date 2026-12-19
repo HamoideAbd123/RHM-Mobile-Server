@@ -22,7 +22,7 @@ This matrix records implementation evidence, not assumptions. “Merged” means
 
 | Notion requirement | Implementation evidence in main | Code/CI status | Remaining acceptance |
 |---|---|---|---|
-| Embedded Python / Android runtime | Kotlin host, Chaquopy, embedded FastAPI and ARM64 build pipeline. | Merged; current main CI #50470054598 passed. | Cold start, process death, restart, memory and thermal behavior on target phone. |
+| Embedded Python / Android runtime | Kotlin host, Chaquopy, embedded FastAPI and ARM64 build pipeline. | Merged; main CI #50478690740 passed. | Cold start, process death, restart, memory and thermal behavior on target phone. |
 | FastAPI local service | Embedded FastAPI/Uvicorn bound to 127.0.0.1:8765 with process-local bearer authentication. | Merged; current main CI passed. | Verify loopback-only behavior, authentication and lifecycle on phone. |
 | SQLite persistence | App-private SQLite, scoped Core adapter, Alembic migration graph through 0009_android_agent_action_authorizations. | Merged; PR #46 added seeded preservation tests for both migration branches (CI #50465254396). | Real upgrade, interruption recovery and backup/restore drill on phone. |
 | Backup/Restore | Encrypted full-app SQLite + file-blob archive; validator requires one supported Alembic revision and rejects empty/unsupported/multi-head snapshots (PR #49). | Merged; current main CI passed. | Wrong passphrase, tamper, interrupted restore, clean install and blob-integrity acceptance. |
@@ -57,7 +57,7 @@ This matrix records implementation evidence, not assumptions. “Merged” means
 
 ## CI evidence
 
-- Current main `b7e4ee5d42ff693cb45b698824c9cb352d186796`: [RHM Mobile CI #50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed Python static analysis, Flutter tests/analysis and Android ARM64 Debug build.
+- Current main `ab9d08ed6a590eea252c38457e35dcba2017e0e9`: [RHM Mobile CI #50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed Python static analysis, Flutter tests/analysis and Android ARM64 Debug build.
 - PR #44 updater: [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed on the exact merged head.
 - PR #46 migration preservation: [#50465254396](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465254396) passed on the exact merged head.
 - PR #47 Agent boundary: [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335) passed on the exact merged head.
@@ -83,10 +83,10 @@ No requirement is complete merely because it appears in Notion or this matrix. I
 
 This is consistent with the backup/restore policy requiring exactly one supported Alembic revision. It does not alter migrations or the pinned Core source. Ordinary ChatService transaction-lifetime finding AUD-015 remains open.
 
-## AUD-011 — Cursor pagination for projects and tasks (candidate, 2026-12-19)
+## AUD-011 — Cursor pagination for projects and tasks (CI verified candidate; review/merge pending, 2026-12-19)
 
 | Requirement | Candidate implementation | Verification gate |
 |---|---|---|
-| Projects and Tasks lists must not silently stop at the first page | New authenticated `/projects/page` and `/tasks/page` routes use keyset cursors over `(created_at DESC, id DESC)`, page sizes 1–100, and an opaque bounded cursor. Flutter adds typed page DTOs and explicit “load more” controls. Existing `/projects` and `/tasks` array endpoints remain backward-compatible. | Python regression forces equal timestamps and verifies full traversal without duplicates or omissions for projects and project-filtered tasks; Flutter tests validate request/response contracts and both load-more screens. PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) is open. Exact-head CI [#50479298137](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479298137) is pending; Python static analysis passed on the current head and Flutter/Android ARM64 is still running. Do not treat the candidate as verified until all jobs pass and it is reviewed/merged. |
+| Projects and Tasks lists must not silently stop at the first page | New authenticated `/projects/page` and `/tasks/page` routes use keyset cursors over `(created_at DESC, id DESC)`, page sizes 1–100, and an opaque bounded cursor. Flutter adds typed page DTOs and explicit “load more” controls. Existing `/projects` and `/tasks` array endpoints remain backward-compatible. | Python regression forces equal timestamps and verifies complete traversal without duplicates/omissions for projects and project-filtered tasks; Flutter tests cover API decoding, load-more behavior, refresh failure, project-filter failure and stale-response races. Arabic JSON fixtures use explicit UTF-8 encoding. PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) exact head `388da2afe2204d55799e95cb86d294f213d231c6` passed full CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256), including Python, FastAPI/SQLite, ARM64 wheel, Flutter tests/analysis, Kotlin, Android ARM64 Debug APK and package/permission checks. Review/merge is still pending; do not mark the candidate as a main-branch capability before merge. |
 
 No schema migration or pinned Core source change is required. Cursor parsing fails closed for malformed values; project/task filtering is applied before the cursor limit.
