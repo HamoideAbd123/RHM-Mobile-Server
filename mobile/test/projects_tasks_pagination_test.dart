@@ -76,7 +76,7 @@ void main() {
     api.close();
   });
 
-  testWidgets('tasks screen loads more items while preserving project filter', (
+  testWidgets('tasks screen loads the next cursor page', (
     tester,
   ) async {
     var taskPageCalls = 0;
@@ -100,7 +100,7 @@ void main() {
           );
         }
         expect(request.url.path, '/tasks/page');
-        expect(request.url.queryParameters['project_name'], 'مشروع الاختبار');
+        expect(request.url.queryParameters.containsKey('project_name'), isFalse);
         taskPageCalls++;
         if (taskPageCalls == 1) {
           expect(request.url.queryParameters.containsKey('before'), isFalse);
