@@ -119,13 +119,16 @@ object RhmEmbeddedPythonRuntime {
     private const val BACKUP_SALT_BYTES = 16
     private const val BACKUP_NONCE_BYTES = 12
 
+    internal fun isValidBackupPassphrase(passphrase: String): Boolean =
+        passphrase.length in 12..1024
+
     @Synchronized
     fun exportDatabaseBackup(
         context: Context,
         passphrase: String
     ): Map<String, Any> {
-        require(passphrase.length in 12..1024) {
-            "Backup passphrase must contain at least 12 characters"
+        require(isValidBackupPassphrase(passphrase)) {
+            "Backup passphrase must contain between 12 and 1024 characters"
         }
         val wasRunning = getServerStatus(context)["status"] == "running"
         if (wasRunning) stopServer(context)
@@ -174,7 +177,9 @@ object RhmEmbeddedPythonRuntime {
         sourcePath: String,
         passphrase: String
     ): Map<String, Any> {
-        require(passphrase.length in 12..1024) { "Invalid backup passphrase" }
+        require(isValidBackupPassphrase(passphrase)) {
+            "Backup passphrase must contain between 12 and 1024 characters"
+        }
         val source = File(sourcePath).canonicalFile
         val allowedRoots = listOfNotNull(
             context.cacheDir.canonicalPath,
