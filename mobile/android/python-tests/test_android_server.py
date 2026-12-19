@@ -408,6 +408,35 @@ class AndroidServerTests(unittest.TestCase):
         config.set_main_option("sqlalchemy.url", "sqlite:///" + db_path)
         command.upgrade(config, "0002_memory_quality")
 
+        import sqlite3
+        import uuid
+        from datetime import datetime, timezone
+
+        memory_id = uuid.uuid4().hex
+        created_at = datetime.now(timezone.utc).isoformat()
+        expires_at = datetime(2030, 1, 1, tzinfo=timezone.utc).isoformat()
+        with sqlite3.connect(db_path) as connection:
+            connection.execute(
+                "INSERT INTO memories "
+                "(id, kind, content, importance, confidence, expires_at, dedupe_key, "
+                "project_id, source, metadata, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    memory_id,
+                    "semantic",
+                    "Existing high-confidence memory",
+                    0.8,
+                    0.91,
+                    expires_at,
+                    "existing-memory-dedupe",
+                    None,
+                    "user",
+                    "{}",
+                    created_at,
+                    created_at,
+                ),
+            )
+
         store = AndroidCoreStore(db_path, self.migrations_path)
         try:
             store.initialize()
@@ -430,8 +459,129 @@ class AndroidServerTests(unittest.TestCase):
                 }
             self.assertIn("conversations", tables)
             self.assertIn("conversation_messages", tables)
+            with sqlite3.connect(db_path) as connection:
+                migrated_memory = connection.execute(
+                    "SELECT content, confidence, expires_at, dedupe_key "
+                    "FROM memories WHERE id = ?",
+                    (memory_id,),
+                ).fetchone()
+                self.assertIsNotNone(migrated_memory)
+                self.assertEqual(migrated_memory[0], "Existing high-confidence memory")
+                self.assertAlmostEqual(migrated_memory[1], 0.91)
+                self.assertEqual(migrated_memory[2], expires_at)
+                self.assertEqual(migrated_memory[3], "existing-memory-dedupe")
             self.assertNotIn("devices", tables)
             self.assertNotIn("device_nonces", tables)
+        finally:
+            store.close()
+
+    def test_existing_conversation_database_upgrades_across_android_memory_merge(self):
+        from alembic import command
+        from alembic.config import Config
+        from rhm_android_core import AndroidCoreStore
+
+        db_path = str(Path(self.temp_dir.name) / "conversation-upgrade.sqlite")
+        config = Config()
+        config.set_main_option("script_location", self.migrations_path)
+        config.set_main_option("sqlalchemy.url", "sqlite:///" + db_path)
+        command.upgrade(config, "0002_conversations_preferences")
+
+        # Seed pre-existing user data in both the base Memory table and the
+        # Conversations branch before the Android merge migration is applied.
+        import sqlite3
+        import uuid
+        from datetime import datetime, timezone
+
+        conversation_id = uuid.uuid4().hex
+        message_id = uuid.uuid4().hex
+        memory_id = uuid.uuid4().hex
+        created_at = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(db_path) as connection:
+            connection.execute(
+                "INSERT INTO conversations (id, title, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?)",
+                (conversation_id, "Existing conversation", created_at, created_at),
+            )
+            connection.execute(
+                "INSERT INTO conversation_messages "
+                "(id, conversation_id, role, content, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    message_id,
+                    conversation_id,
+                    "user",
+                    "Message survives migration",
+                    created_at,
+                ),
+            )
+            connection.execute(
+                "INSERT INTO memories "
+                "(id, kind, content, importance, source, metadata, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    memory_id,
+                    "semantic",
+                    "Memory survives migration",
+                    0.7,
+                    "user",
+                    "{}",
+                    created_at,
+                    created_at,
+                ),
+            )
+
+        store = AndroidCoreStore(db_path, self.migrations_path)
+        try:
+            store.initialize()
+            self.assertEqual(
+                store.schema_revision,
+                "0009_android_agent_action_authorizations",
+            )
+            with store.engine.connect() as connection:
+                memory_columns = {
+                    row[1]
+                    for row in connection.exec_driver_sql(
+                        "PRAGMA table_info(memories)"
+                    ).all()
+                }
+                conversation_tables = {
+                    row[0]
+                    for row in connection.exec_driver_sql(
+                        "SELECT name FROM sqlite_master "
+                        "WHERE type='table' AND name IN "
+                        "('conversations', 'conversation_messages', 'agent_action_authorizations')"
+                    ).all()
+                }
+                self.assertEqual(
+                    connection.exec_driver_sql(
+                        "SELECT version_num FROM alembic_version"
+                    ).scalar_one(),
+                    "0009_android_agent_action_authorizations",
+                )
+            self.assertTrue(
+                {"confidence", "expires_at", "dedupe_key"}.issubset(memory_columns)
+            )
+            self.assertEqual(
+                conversation_tables,
+                {"conversations", "conversation_messages", "agent_action_authorizations"},
+            )
+            with sqlite3.connect(db_path) as connection:
+                migrated_conversation = connection.execute(
+                    "SELECT title FROM conversations WHERE id = ?",
+                    (conversation_id,),
+                ).fetchone()
+                migrated_message = connection.execute(
+                    "SELECT content FROM conversation_messages WHERE id = ?",
+                    (message_id,),
+                ).fetchone()
+                migrated_memory = connection.execute(
+                    "SELECT content, confidence FROM memories WHERE id = ?",
+                    (memory_id,),
+                ).fetchone()
+            self.assertEqual(migrated_conversation[0], "Existing conversation")
+            self.assertEqual(migrated_message[0], "Message survives migration")
+            self.assertEqual(migrated_memory[0], "Memory survives migration")
+            self.assertAlmostEqual(migrated_memory[1], 0.5)
         finally:
             store.close()
 
