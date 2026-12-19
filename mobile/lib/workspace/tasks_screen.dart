@@ -28,8 +28,8 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
     setState(() {
       _loading = true;
       _loadingMore = false;
-      _hasMore = false;
-      _nextBefore = null;
+      // Preserve the previous cursor during a refresh so it can be retried
+      // when the refresh request fails.
       _error = null;
     });
     try {
@@ -302,7 +302,15 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
               )),
             ],
             onChanged: (value) {
-              setState(() => _filterProjectName = value);
+              setState(() {
+                _filterProjectName = value;
+                // Never display records from the previous project under a
+                // newly selected filter, including when the new request fails.
+                _items = [];
+                _hasMore = false;
+                _nextBefore = null;
+                _error = null;
+              });
               _load();
             },
           ),
