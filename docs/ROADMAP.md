@@ -1,7 +1,7 @@
 # RHM Mobile Server roadmap
 
 **Review date:** 2026-12-19  
-**Main SHA:** `ab9d08ed6a590eea252c38457e35dcba2017e0e9`  
+**Main SHA:** `10bbcea2d4edd819c0bdedf789bb126281ec619c`  
 **App version:** `0.1.14+15`  
 **Product scope:** standalone Android runtime, app-private SQLite and cloud AI inference.
 
@@ -30,7 +30,7 @@
 
 ## CI baseline
 
-Current main `ab9d08ed6a590eea252c38457e35dcba2017e0e9` passed [RHM Mobile CI #50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740). Both current-main jobs passed: Python static analysis and Flutter tests/analysis with Android ARM64 Debug packaging. PR #54 adds the separate AUD-011 cursor-pagination candidate; its exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed all jobs, but review/merge remains open. Exact-head CI for merged code hardening is listed in [STATUS.md](STATUS.md).
+Current main `10bbcea2d4edd819c0bdedf789bb126281ec619c` includes merged PR #54 (AUD-011). Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed all jobs. Post-merge main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) is validating the merge commit; Python static analysis passed while Flutter/Android ARM64 packaging is in progress. Exact-head evidence for merged code hardening is listed in [STATUS.md](STATUS.md).
 
 ## P0 — target-phone acceptance
 
@@ -89,10 +89,10 @@ Current main `ab9d08ed6a590eea252c38457e35dcba2017e0e9` passed [RHM Mobile CI #5
 Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity, local inference/Ollama, inbound MCP, general AgentLoop and Android 24/7 server behavior are not part of this Android MVP. They require separate product approval, threat model and acceptance plan.
 
 
-## AUD-011 — Projects and Tasks cursor pagination candidate (2026-12-19)
+## AUD-011 — Projects and Tasks cursor pagination (merged 2026-12-19)
 
 - PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) adds backwards-compatible authenticated cursor pages and Flutter load-more controls. Existing array routes remain unchanged.
 - Exact candidate head: `388da2afe2204d55799e95cb86d294f213d231c6`.
 - Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed Python static analysis, FastAPI/Core SQLite, ARM64 Python wheel, Flutter tests, Flutter analysis, Kotlin tests, Android ARM64 Debug APK build, package identity/permission verification and artifact upload.
 - The Arabic fixture issue was a test harness encoding defect: package:http's string `Response` encoded JSON fixtures as Latin-1; the fixtures now use UTF-8 bytes. No production API behavior was changed to mask the failed tests.
-- PR #54 remains open pending code review and merge. AUD-011 is CI-verified on the candidate branch but remains open on main until merge.
+- PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) was squash-merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. The capability is now in main; merge-head CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) is the current post-merge validation gate.
