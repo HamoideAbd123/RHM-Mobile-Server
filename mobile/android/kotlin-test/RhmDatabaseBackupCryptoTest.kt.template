@@ -11,7 +11,7 @@ import org.junit.Test
 class RhmDatabaseBackupCryptoTest {
     @Test
     fun validatesNativePassphraseMinimumAndMaximumBoundaries() {
-        assertFalse(RhmEmbeddedPythonRuntime.isValidBackupPassphrase("short"))
+        assertFalse(RhmEmbeddedPythonRuntime.isValidBackupPassphrase("x".repeat(11)))
         assertTrue(RhmEmbeddedPythonRuntime.isValidBackupPassphrase("x".repeat(12)))
         assertTrue(RhmEmbeddedPythonRuntime.isValidBackupPassphrase("x".repeat(1024)))
         assertFalse(RhmEmbeddedPythonRuntime.isValidBackupPassphrase("x".repeat(1025)))
