@@ -164,7 +164,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
       setState(() {
         _status = result['recoveryCopyCreated'] == true
             ? 'تمت استعادة النسخة كاملة و${result['fileCount']} ملفاً محلياً والتحقق من سلامتها. احتفظ التطبيق بنسخة استرداد من البيانات السابقة.'
-            : 'تمت استعادة قاعدة البيانات و${result['fileCount']} ملفاً محلياً والتحقق من سلامتها.';
+            : 'تمت استعادة النسخة كاملة و${result['fileCount']} ملفاً محلياً والتحقق من سلامتها.';
       });
     } catch (error) {
       if (mounted) setState(() => _error = _safeError(error));
