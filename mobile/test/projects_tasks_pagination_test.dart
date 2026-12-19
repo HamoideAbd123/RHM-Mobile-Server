@@ -13,6 +13,70 @@ import 'package:rhm_mobile/workspace/tasks_screen.dart';
 const _token = 'rhm_workspace_pagination_test_token_long_enough_123';
 
 void main() {
+
+  test('direct cursor page API client decodes project and task responses', () async {
+    final requests = <http.Request>[];
+    final api = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: _token,
+      httpClient: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/projects/page') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'direct-project-1',
+                  'name': 'مشروع API المباشر',
+                  'description': null,
+                  'status': 'active',
+                },
+              ],
+              'has_more': false,
+              'next_before': null,
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/tasks/page') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'direct-task-1',
+                  'project_id': 'direct-project-1',
+                  'title': 'مهمة API المباشرة',
+                  'description': null,
+                  'status': 'open',
+                  'priority': 'normal',
+                },
+              ],
+              'has_more': false,
+              'next_before': null,
+            }),
+            200,
+          );
+        }
+        return http.Response('unexpected endpoint', 404);
+      }),
+    );
+
+    final projects = await api.listProjectsPage();
+    expect(projects.items.single.name, 'مشروع API المباشر');
+    expect(projects.hasMore, isFalse);
+    expect(projects.nextBefore, isNull);
+
+    final tasks = await api.listTasksPage();
+    expect(tasks.items.single.title, 'مهمة API المباشرة');
+    expect(tasks.hasMore, isFalse);
+    expect(tasks.nextBefore, isNull);
+    expect(requests.map((request) => request.url.path).toList(), [
+      '/projects/page',
+      '/tasks/page',
+    ]);
+    api.close();
+  });
+
   testWidgets('projects screen loads the next cursor page without duplicates', (
     tester,
   ) async {
