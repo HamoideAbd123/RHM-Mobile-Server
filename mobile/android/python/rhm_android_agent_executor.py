@@ -346,7 +346,11 @@ class AndroidReadOnlyAgentExecutor:
                 self._ensure_still_running(run_id, owner_id)
                 response = ChatService(db)._generate(
                     final_prompt,
-                    project_name=completion_context["project_name"],
+                    # The fixed project.context Tool Gateway read is the sole
+                    # authorized project payload for this run. Passing a project
+                    # name here would make ChatService compile and attach a
+                    # second project context outside that exact tool result.
+                    project_name=None,
                     preferred_provider=completion_context["provider"],
                     preferred_model=completion_context["model"],
                     allow_cloud_fallback=False,
