@@ -184,3 +184,8 @@ See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md). PR
 - PR #40 integrates Chat/SSE cancellation and push-to-talk. Its exact-head CI passed in run [#50371635955](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50371635955). On-device cancellation latency and voice acceptance remain open.
 - Custom OpenAI-compatible provider URLs are pinned to validated public DNS addresses for discovery and chat; the configured host is preserved for HTTP Host/TLS SNI, redirects are disabled, and environment proxies are not trusted.
 - PR #44 is the open signed-updater hardening candidate. It is not yet merged or a published production release. The update-in-place test must preserve SQLite, local files, secure provider credentials and preferences.
+
+
+## Signed updater verification — 2026-12-19
+
+PR #44 remains an unmerged candidate at `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`. Exact-head CI [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) passed all automated checks, including signed-manifest generation, JKS/PKCS12 signer verification, Flutter, Kotlin and ARM64 APK packaging. These checks do not prove update-in-place or data preservation on the user's existing production installation; keep the release gate closed until that device test and independent review are complete.
