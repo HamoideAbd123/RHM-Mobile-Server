@@ -1,11 +1,11 @@
 # RHM Mobile Server — verified project status
 
 **Verification date:** 2026-12-19  
-**Verified main SHA:** `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`  
+**Verified main SHA:** `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
-This is the current status snapshot. Main is `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`; PR #53 (runtime schema hardening), PR #54 (project/task cursor pagination) and PR #56 (provider-stream cancellation tests) are merged. Main CI [#50522231489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522231489) is running on this exact SHA: Python static analysis has passed and Flutter/widget tests are in progress. Preceding pagination and provider stream cancellation merge-head pipelines passed. Historical snapshots below must not override this current state.
+This is the current status snapshot. Main is `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; PRs #53–#57 are merged. PR #57 exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed both jobs. Post-merge main CI [#50527750489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527750489) is still running on this exact SHA: Python static analysis passed and the Flutter/Android ARM64 job is in Kotlin runtime tests. Historical snapshots below must not override this current state.
 
 ## Current architecture
 
@@ -22,12 +22,15 @@ RHM Mobile is a standalone Android application with Flutter UI, Kotlin lifecycle
 | SQLite migration safety | PR #46 adds seeded data-preservation coverage for both Alembic migration paths through `0009_android_agent_action_authorizations`; PR #53 makes runtime diagnostics require exactly that supported revision. |
 | Backup schema validation | PR #49 requires exactly one supported Alembic revision row; empty, unsupported and multi-head snapshots are rejected. |
 | Provider onboarding | PR #48 adds narrow local key-format hints; ambiguous keys require explicit provider selection and one destination validation request. |
+| Custom provider transport | PR #22 validates all DNS answers and pins discovery/chat/streaming to a selected public IP while preserving Host/SNI and disabling redirects/proxies. Regression tests are in `test_provider_dns_pinning.py`. |
 | Cloud-only provider policy | PR #50 protects the Android cloud-only discovery/routing boundary; local Ollama is not registered. |
 | Signed updater | PR #44 adds a signed release manifest, strict package/platform/ABI/channel/version/hash checks, signer-lineage preflight and per-hop redirect validation. |
 | Python quality gate | PR #51 adds pinned Ruff 0.17.8 checks for Android-owned Python and undefined-name checks for the pinned Core Android source slice. |
 
 ## CI evidence
 
+- **Current main after PRs #53–#57:** CI [#50527750489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527750489) is in progress on exact SHA `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; Python passed and the Flutter/Android job is executing Kotlin tests.
+- **Speech privacy disclosure:** PR #57 merged as `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed. AUD-023 device acceptance remains open.
 - **PR #53 / runtime revision gate:** exact-head CI [#50475737608](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475737608) passed both jobs and PR #53 was merged as main commit `ab9d08ed6a590eea252c38457e35dcba2017e0e9`.
 - **Current main:** CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed Python static analysis and Flutter/Android ARM64 Debug packaging on exact main SHA `ab9d08ed6a590eea252c38457e35dcba2017e0e9`.
 - **Updater:** PR #44 exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed.
@@ -52,12 +55,11 @@ The following are not certified by CI and remain required on the target Android 
 7. Agent confirmation, grant revocation, provider execution, process recovery and persisted UI behavior.
 8. Production update-in-place with the original installed package/signing identity, preserving SQLite, file blobs, secure provider credentials and preferences.
 
-## Voice privacy disclosure — AUD-023 candidate
+## Voice privacy disclosure — AUD-023 (merged; device acceptance open)
 
-- The app's local speech-recognition setting is now labelled as a **request** for on-device processing. It explicitly states that the switch does not guarantee that the installed Android recognition service avoids network traffic.
-- Chat status no longer asserts local processing solely because `onDevice: true` was requested. Voice Diagnostics explains that locale availability and service initialization are not proof of offline processing.
-- This is a truthful UX/privacy disclosure, not a capability claim. No model or language pack is bundled in the APK, and offline speech-input support on the target Android 10/Huawei device is unverified.
-- PR candidate: `fix/voice-offline-recognition-disclosure-2026-12-19`; keep AUD-023 open until exact-head CI and the network-disabled device acceptance test pass.
+- PR #57 is merged as `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed both jobs.
+- The Android speech-recognition setting now describes local processing as a request, not a guarantee. Chat and Voice Diagnostics do not infer offline execution from the `onDevice` flag, locale availability or successful service initialization.
+- No offline model or language pack is bundled. AUD-023 remains open until the Huawei/Android 10 test runs with Wi-Fi and mobile data disabled and missing-local-language behavior is verified.
 
 ## Release state
 
@@ -68,7 +70,7 @@ The following are not certified by CI and remain required on the target Android 
 
 ## Open review queue
 
-The active follow-ups at this snapshot are PR #56 (provider stream cancellation test-only) and PR #55 (documentation reconciliation). PR #54 was merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`; candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed full verification. Merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) also passed both jobs on the merge commit.
+Active review queue: PR [#59](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/59) adds the opt-in Wi-Fi-only APK download guard; exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) has passed Python, FastAPI/SQLite, signed-manifest/JKS/PKCS12, ARM64 wheel, Flutter widget tests and analysis; Kotlin runtime tests are currently running. Backup/restore disclosure and native passphrase boundary work is being reconciled onto current main in a replacement PR; the original PR #58 branch is stale after PR #57 merge and is not being force-merged.
 
 ## Deferred by product decision
 
