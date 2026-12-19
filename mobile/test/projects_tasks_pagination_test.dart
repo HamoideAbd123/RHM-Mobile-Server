@@ -17,10 +17,14 @@ void main() {
     tester,
   ) async {
     var pageCalls = 0;
+    final seenRequests = <String>[];
     final api = RhmApiClient(
       serverUrl: 'http://127.0.0.1:8000',
       token: _token,
       httpClient: MockClient((request) async {
+        seenRequests.add(
+          '${request.method} ${request.url} auth=${request.headers['authorization']}',
+        );
         expect(request.headers['authorization'], 'Bearer $_token');
         expect(request.url.path, '/projects/page');
         expect(request.url.queryParameters['limit'], '50');
@@ -64,6 +68,16 @@ void main() {
 
     await tester.pumpWidget(MaterialApp(theme: RhmTheme.light, home: RhmProjectsScreen(api: api)));
     await tester.pumpAndSettle();
+    expect(
+      seenRequests,
+      hasLength(1),
+      reason: 'project page request diagnostics: ${seenRequests.join(' | ')}',
+    );
+    expect(
+      find.textContaining('تعذر إكمال العملية.'),
+      findsNothing,
+      reason: 'project pagination screen reported an unexpected request error',
+    );
     expect(find.text('المشروع الأول'), findsOneWidget);
     expect(find.text('المشروع الثاني'), findsNothing);
     expect(find.text('تحميل المزيد من المشاريع'), findsOneWidget);
