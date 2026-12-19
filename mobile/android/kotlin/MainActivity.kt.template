@@ -64,10 +64,11 @@ class MainActivity : FlutterActivity() {
                     val raw = call.arguments as? Map<*, *>
                     val passphrase = raw?.get("passphrase") as? String
                     if (raw == null || raw.keys != setOf("passphrase") ||
-                        passphrase == null || passphrase.length !in 12..1024) {
+                        passphrase == null ||
+                        !RhmEmbeddedPythonRuntime.isValidBackupPassphrase(passphrase)) {
                         result.error(
                             "invalid_backup_request",
-                            "Backup passphrase must contain at least 12 characters.",
+                            "Backup passphrase must contain between 12 and 1024 characters.",
                             null
                         )
                     } else {
@@ -95,10 +96,11 @@ class MainActivity : FlutterActivity() {
                     val passphrase = raw?.get("passphrase") as? String
                     if (raw == null || raw.keys != setOf("sourcePath", "passphrase") ||
                         sourcePath.isNullOrBlank() || sourcePath.length > 4096 ||
-                        passphrase == null || passphrase.length !in 12..1024) {
+                        passphrase == null ||
+                        !RhmEmbeddedPythonRuntime.isValidBackupPassphrase(passphrase)) {
                         result.error(
                             "invalid_backup_request",
-                            "Database backup selection or passphrase is invalid.",
+                            "Database backup selection is invalid or passphrase length is outside 12 to 1024 characters.",
                             null
                         )
                     } else {
