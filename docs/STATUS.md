@@ -1,11 +1,11 @@
 # RHM Mobile Server — verified project status
 
 **Verification date:** 2026-12-19  
-**Verified main SHA:** `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`  
+**Verified main SHA:** `0e7c81de31e0c27b3053473fd0630258a638f76a`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
-This is the current status snapshot. Main is `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; PRs #53–#57 are merged. PR #57 exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed both jobs. Post-merge main CI [#50527750489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527750489) is still running on this exact SHA: Python static analysis passed and the Flutter/Android ARM64 job is in Kotlin runtime tests. Historical snapshots below must not override this current state.
+This is the current status snapshot. Main is `0e7c81de31e0c27b3053473fd0630258a638f76a`; PRs #53–#57 and Wi-Fi-only updater PR #59 are merged. PR #57 exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) and PR #59 exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) passed both jobs. Main post-merge CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is running on this exact SHA: Python static analysis passed and the Flutter/Android ARM64 job is building the Android Python wheel. Historical snapshots below must not override this current state.
 
 ## Current architecture
 
@@ -29,7 +29,7 @@ RHM Mobile is a standalone Android application with Flutter UI, Kotlin lifecycle
 
 ## CI evidence
 
-- **Current main after PRs #53–#57:** CI [#50527750489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527750489) is in progress on exact SHA `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; Python passed and the Flutter/Android job is executing Kotlin tests.
+- **Current main after PRs #53–#57 and PR #59:** CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is in progress on exact SHA `0e7c81de31e0c27b3053473fd0630258a638f76a`; Python static analysis passed, and the Flutter/Android job is building the ARM64 Python wheel.
 - **Speech privacy disclosure:** PR #57 merged as `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed. AUD-023 device acceptance remains open.
 - **PR #53 / runtime revision gate:** exact-head CI [#50475737608](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475737608) passed both jobs and PR #53 was merged as main commit `ab9d08ed6a590eea252c38457e35dcba2017e0e9`.
 - **Current main:** CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed Python static analysis and Flutter/Android ARM64 Debug packaging on exact main SHA `ab9d08ed6a590eea252c38457e35dcba2017e0e9`.
@@ -70,7 +70,7 @@ The following are not certified by CI and remain required on the target Android 
 
 ## Open review queue
 
-Active review queue: PR [#59](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/59) adds the opt-in Wi-Fi-only APK download guard; exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) has passed Python, FastAPI/SQLite, signed-manifest/JKS/PKCS12, ARM64 wheel, Flutter widget tests and analysis; Kotlin runtime tests are currently running. Backup/restore disclosure and native passphrase boundary work is being reconciled onto current main in a replacement PR; the original PR #58 branch is stale after PR #57 merge and is not being force-merged.
+Active review queue: backup/restore disclosure and native passphrase-boundary changes are being carried onto current main in a replacement pull request; the original PR #58 branch is superseded because it conflicted after PR #57/PR #59 merges and will not be force-merged. PR [#59](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/59) is merged as `0e7c81de31e0c27b3053473fd0630258a638f76a`; it adds the opt-in Wi-Fi-only APK guard and has passing exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911). Real-device Wi-Fi-to-cellular/VPN testing remains open.
 
 ## Deferred by product decision
 
