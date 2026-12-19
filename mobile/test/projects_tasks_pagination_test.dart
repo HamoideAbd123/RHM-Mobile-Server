@@ -22,8 +22,8 @@ void main() {
       httpClient: MockClient((request) async {
         requests.add(request);
         if (request.url.path == '/projects/page') {
-          return http.Response(
-            jsonEncode({
+          return http.Response.bytes(
+      utf8.encode(jsonEncode({
               'items': [
                 {
                   'id': 'direct-project-1',
@@ -34,13 +34,15 @@ void main() {
               ],
               'has_more': false,
               'next_before': null,
-            }),
-            200,
-          );
+            })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
         }
         if (request.url.path == '/tasks/page') {
-          return http.Response(
-            jsonEncode({
+          return http.Response.bytes(
+      utf8.encode(jsonEncode({
               'items': [
                 {
                   'id': 'direct-task-1',
@@ -53,9 +55,11 @@ void main() {
               ],
               'has_more': false,
               'next_before': null,
-            }),
-            200,
-          );
+            })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
         }
         return http.Response('unexpected endpoint', 404);
       }),
@@ -89,8 +93,8 @@ void main() {
         seenRequests.add(request);
         pageCalls++;
         if (pageCalls == 1) {
-          return http.Response(
-            jsonEncode({
+          return http.Response.bytes(
+      utf8.encode(jsonEncode({
               'items': [
                 {
                   'id': 'project-1',
@@ -101,12 +105,14 @@ void main() {
               ],
               'has_more': true,
               'next_before': 'project-cursor-2',
-            }),
-            200,
-          );
+            })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
         }
-        return http.Response(
-          jsonEncode({
+        return http.Response.bytes(
+      utf8.encode(jsonEncode({
             'items': [
               {
                 'id': 'project-2',
@@ -117,9 +123,11 @@ void main() {
             ],
             'has_more': false,
             'next_before': null,
-          }),
-          200,
-        );
+          })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
       }),
     );
 
@@ -167,22 +175,24 @@ void main() {
       httpClient: MockClient((request) async {
         seenRequests.add(request);
         if (request.url.path == '/projects') {
-          return http.Response(
-            jsonEncode([
+          return http.Response.bytes(
+      utf8.encode(jsonEncode([
               {
                 'id': 'project-1',
                 'name': 'مشروع الاختبار',
                 'description': null,
                 'status': 'active',
               },
-            ]),
-            200,
-          );
+            ])),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
         }
         taskPageCalls++;
         if (taskPageCalls == 1) {
-          return http.Response(
-            jsonEncode({
+          return http.Response.bytes(
+      utf8.encode(jsonEncode({
               'items': [
                 {
                   'id': 'task-1',
@@ -195,12 +205,14 @@ void main() {
               ],
               'has_more': true,
               'next_before': 'task-cursor-2',
-            }),
-            200,
-          );
+            })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
         }
-        return http.Response(
-          jsonEncode({
+        return http.Response.bytes(
+      utf8.encode(jsonEncode({
             'items': [
               {
                 'id': 'task-2',
@@ -213,9 +225,11 @@ void main() {
             ],
             'has_more': false,
             'next_before': null,
-          }),
-          200,
-        );
+          })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
       }),
     );
 
@@ -254,8 +268,8 @@ void main() {
       token: _token,
       httpClient: MockClient((request) async {
         if (request.url.path == '/projects') {
-          return http.Response(
-            jsonEncode([
+          return http.Response.bytes(
+      utf8.encode(jsonEncode([
               {
                 'id': 'project-1',
                 'name': 'مشروع أول',
@@ -268,17 +282,19 @@ void main() {
                 'description': null,
                 'status': 'active',
               },
-            ]),
-            200,
-          );
+            ])),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
         }
         if (request.url.path == '/tasks/page') {
           final projectName = request.url.queryParameters['project_name'];
           final cursor = request.url.queryParameters['before'];
           if (projectName == null && cursor == null) {
             initialPageCalls++;
-            return http.Response(
-              jsonEncode({
+            return http.Response.bytes(
+      utf8.encode(jsonEncode({
                 'items': [
                   {
                     'id': 'task-initial',
@@ -291,16 +307,18 @@ void main() {
                 ],
                 'has_more': true,
                 'next_before': 'cursor-old-project-scope',
-              }),
-              200,
-            );
+              })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
           }
           if (projectName == null && cursor != null) {
             return stalePage.future;
           }
           if (projectName == 'مشروع ثان') {
-            return http.Response(
-              jsonEncode({
+            return http.Response.bytes(
+      utf8.encode(jsonEncode({
                 'items': [
                   {
                     'id': 'task-new-scope',
@@ -313,9 +331,11 @@ void main() {
                 ],
                 'has_more': false,
                 'next_before': null,
-              }),
-              200,
-            );
+              })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
           }
         }
         return http.Response('{}', 404);
@@ -337,8 +357,8 @@ void main() {
 
     expect(find.text('مهمة النطاق الجديد'), findsOneWidget);
     stalePage.complete(
-      http.Response(
-        jsonEncode({
+      http.Response.bytes(
+      utf8.encode(jsonEncode({
           'items': [
             {
               'id': 'task-stale',
@@ -351,9 +371,11 @@ void main() {
           ],
           'has_more': false,
           'next_before': null,
-        }),
-        200,
-      ),
+        })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    ),
     );
     await tester.pumpAndSettle();
 
@@ -372,8 +394,8 @@ void main() {
         pageCalls++;
         final cursor = request.url.queryParameters['before'];
         if (cursor == 'project-cursor-after-refresh') {
-          return http.Response(
-            jsonEncode({
+          return http.Response.bytes(
+      utf8.encode(jsonEncode({
               'items': [
                 {
                   'id': 'project-next',
@@ -384,15 +406,17 @@ void main() {
               ],
               'has_more': false,
               'next_before': null,
-            }),
-            200,
-          );
+            })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
         }
         if (pageCalls == 2) {
           return http.Response('{"detail":"temporarily unavailable"}', 503);
         }
-        return http.Response(
-          jsonEncode({
+        return http.Response.bytes(
+      utf8.encode(jsonEncode({
             'items': [
               {
                 'id': 'project-kept',
@@ -403,9 +427,11 @@ void main() {
             ],
             'has_more': true,
             'next_before': 'project-cursor-after-refresh',
-          }),
-          200,
-        );
+          })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
       }),
     );
 
@@ -437,8 +463,8 @@ void main() {
       token: _token,
       httpClient: MockClient((request) async {
         if (request.url.path == '/projects') {
-          return http.Response(
-            jsonEncode([
+          return http.Response.bytes(
+      utf8.encode(jsonEncode([
               {
                 'id': 'project-1',
                 'name': 'مشروع أول',
@@ -451,17 +477,19 @@ void main() {
                 'description': null,
                 'status': 'active',
               },
-            ]),
-            200,
-          );
+            ])),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
         }
         if (request.url.path == '/tasks/page') {
           final selectedProject = request.url.queryParameters['project_name'];
           if (selectedProject == 'مشروع ثان') {
             return http.Response('{"detail":"temporarily unavailable"}', 503);
           }
-          return http.Response(
-            jsonEncode({
+          return http.Response.bytes(
+      utf8.encode(jsonEncode({
               'items': [
                 {
                   'id': 'task-project-1',
@@ -474,9 +502,11 @@ void main() {
               ],
               'has_more': false,
               'next_before': null,
-            }),
-            200,
-          );
+            })),
+      200,
+      ,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
         }
         return http.Response('{}', 404);
       }),
