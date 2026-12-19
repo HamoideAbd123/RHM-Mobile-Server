@@ -134,6 +134,7 @@ required = (
     'android:usesCleartextTraffic="false"',
     'android:networkSecurityConfig="@xml/network_security_config"',
     'android.permission.REQUEST_INSTALL_PACKAGES',
+    'android.permission.ACCESS_NETWORK_STATE',
 )
 missing = [item for item in required if item not in text]
 if missing:
