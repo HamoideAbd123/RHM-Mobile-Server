@@ -1,3 +1,8 @@
+> **HISTORICAL ARCHITECTURE PLAN — IMPLEMENTATION HAS ADVANCED.**  
+> This plan was written on 2026-12-15, before the in-app Chaquopy runtime, FastAPI/SQLite integration and ARM64 CI were implemented. Its statements that the Android app is still a Termux client or that Chaquopy is only a future proof of concept are superseded. The active target is Flutter + Kotlin + embedded Chaquopy CPython + FastAPI on 127.0.0.1 + app-private SQLite/files + cloud inference; no Termux/PRoot/PostgreSQL dependency or always-on daemon. Keep the remaining physical-device acceptance items tracked in [STATUS.md](STATUS.md) and [ROADMAP.md](ROADMAP.md). This document remains as the original design history, not an implementation checklist.
+
+---
+
 # Standalone Android Runtime — Architecture Decision and Proof of Concept
 
 **Status:** Approved direction; implementation not yet validated  
