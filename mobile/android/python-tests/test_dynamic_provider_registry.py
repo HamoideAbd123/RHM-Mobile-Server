@@ -94,6 +94,66 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             [("gemini", "gemini-chat-primary")],
         )
 
+    def test_android_provider_discovery_and_routing_are_cloud_only(self):
+        cloud_statuses = {
+            "gemini": ProviderStatus(
+                "gemini", "cloud", "available", True, ["gemini-chat"]
+            ),
+            "deepseek": ProviderStatus(
+                "deepseek", "cloud", "available", True, ["deepseek-chat"]
+            ),
+            "openai": ProviderStatus(
+                "openai", "cloud", "available", True, ["gpt-chat"]
+            ),
+        }
+
+        with patch.object(
+            provider_registry_module,
+            "discover_gemini",
+            return_value=cloud_statuses["gemini"],
+        ), patch.object(
+            provider_registry_module,
+            "_cached_openai_compatible_discovery",
+            side_effect=lambda provider: cloud_statuses[provider],
+        ), patch.object(
+            provider_registry_module,
+            "discover_ollama",
+        ) as discover_local:
+            discovered = provider_registry_module.discover_providers()
+
+        self.assertEqual(
+            [status.provider for status in discovered],
+            ["gemini", "deepseek", "openai"],
+        )
+        self.assertTrue(all(status.kind == "cloud" for status in discovered))
+        discover_local.assert_not_called()
+
+        with patch(
+            "rhm.core.router.discover_providers",
+            return_value=discovered,
+        ), patch(
+            "rhm.core.router.settings.rhm_provider_priority",
+            "gemini,openai,deepseek",
+        ):
+            with self.assertRaisesRegex(ValueError, "Ollama provider is not registered"):
+                ModelRouter().route(
+                    ModelRequest(
+                        task_type="chat",
+                        prompt="Do not use local inference",
+                        preferred_provider="ollama",
+                    )
+                )
+
+            default_route = ModelRouter().route(
+                ModelRequest(
+                    task_type="chat",
+                    prompt="Use the default cloud route",
+                )
+            )
+
+        self.assertEqual(default_route.provider, "gemini")
+        self.assertNotEqual(default_route.provider, "ollama")
+
     def test_explicit_provider_fallback_requires_request_and_app_opt_in(self):
         statuses = [
             ProviderStatus("gemini", "cloud", "available", True, ["gemini-primary", "gemini-alt"]),
