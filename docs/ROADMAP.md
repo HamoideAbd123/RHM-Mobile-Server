@@ -1,6 +1,6 @@
 # RHM Mobile Server roadmap
 
-**Review date:** 2026-12-18  
+**Review date:** 2026-12-19  
 **Main SHA:** `ca7f6049c927dabf63a4e0292d60f1c84a76d289`  
 **App version:** `0.1.14+15`  
 **Product scope:** standalone Android runtime, app-private SQLite, cloud AI inference.
@@ -47,7 +47,7 @@ PR #40 includes a microphone control using pinned `speech_to_text 7.3.0`, locale
 
 ### Update Manager signer hardening — PR #44 candidate
 
-[PR #44](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44) is the clean replacement based directly on current main after PR #40. It binds the APK name, size, SHA-256, package ID, tag, version, platform, ABI, channel, minimum supported app version and declared dependencies; verifies the detached signature and installed signer lineage; tests JKS/PKCS12; validates HTTPS asset hosts on port 443; and makes checksum/manifest/APK downloads abortable. Current head `488300d5af133fe4d0797b8f3c78d46af7f7943f`; exact-head CI [#50387018096](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50387018096) is running. Production update-in-place remains a separate hard gate.
+[PR #44](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44) is the clean replacement based directly on current main after PR #40. It binds the APK name, size, SHA-256, package ID, tag, version, platform, ABI, channel, minimum supported app version and declared dependencies; verifies the detached signature and installed signer lineage; tests JKS/PKCS12; validates HTTPS asset hosts on port 443; and makes checksum/manifest/APK downloads abortable. Current head `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`; exact-head CI [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) passed all automated CI jobs. Production update-in-place remains a separate hard gate.
 
 PRs #25, #28, #30 and #33 are superseded/closed; do not merge those older branches.
 
@@ -120,6 +120,11 @@ PR [#40](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/40) is merged a
 
 The previous Chat cancellation candidate PR #31 is superseded by PR #40. The PTT integration was reconciled into PR #40; do not merge the older stacked candidates.
 
-The signed Android updater is now under [PR #44](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44), current head `488300d5af133fe4d0797b8f3c78d46af7f7943f`, based directly on main. Exact-head CI [#50387018096](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50387018096) is in progress. The current candidate requires exact-head CI, code review, production signer continuity and physical update-in-place/data-preservation acceptance. Older PR #42 was closed as superseded after its branch was found to be behind/diverged from main. No production release is authorized yet.
+The signed Android updater is now under [PR #44](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44), current head `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`, based directly on main. Exact-head CI [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) is in progress. The current candidate requires exact-head CI, code review, production signer continuity and physical update-in-place/data-preservation acceptance. Older PR #42 was closed as superseded after its branch was found to be behind/diverged from main. No production release is authorized yet.
 
 Main CI [#50373350839](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50373350839) passed on this main SHA and uploaded an ARM64 Debug APK artifact. Debug package ID remains `com.rhm.rhm_mobile.debug`; production package ID remains `com.rhm.rhm_mobile`.
+
+
+## Verification refresh — 2026-12-19
+
+The signed updater candidate [PR #44](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44) is at `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`. Its exact-head CI [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) passed all automated gates: FastAPI/SQLite, canonical manifest and JKS/PKCS12 signing tests, ARM64 Python wheel, Flutter tests and analysis, Kotlin tests, ARM64 Debug APK, package identity and artifact upload. The PR remains open for independent source/security review. Do not publish a production tag until the original signing identity and update-in-place preservation of SQLite, local files, secure credentials and preferences are verified on the target phone.
