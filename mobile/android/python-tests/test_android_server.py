@@ -276,6 +276,136 @@ class AndroidServerTests(unittest.TestCase):
         self.assertEqual(listed.status_code, 200)
         self.assertEqual(len(listed.json()), 1)
 
+    def test_project_and_task_cursor_pages_are_stable_and_filterable(self):
+        from datetime import datetime, timezone
+        from rhm.models.project import Project
+        from rhm.models.task import Task
+        from sqlalchemy import select
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        project_ids = []
+        for index in range(5):
+            response = self.client.post(
+                "/api/v1/projects",
+                headers=headers,
+                json={"name": f"Cursor project {index}"},
+            )
+            self.assertEqual(response.status_code, 200)
+            project_ids.append(response.json()["id"])
+
+        task_ids = []
+        for index in range(5):
+            response = self.client.post(
+                "/api/v1/tasks",
+                headers=headers,
+                json={
+                    "title": f"Cursor task {index}",
+                    "project_name": "Cursor project 0",
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+            task_ids.append(response.json()["id"])
+
+        # Force equal sort timestamps so the UUID tie-breaker is exercised.
+        fixed_time = datetime(2026, 12, 19, 10, 0, tzinfo=timezone.utc)
+        store = self.app.state.core_store
+        with store.session() as db:
+            for item in db.scalars(select(Project)):
+                item.created_at = fixed_time
+            for item in db.scalars(select(Task)):
+                item.created_at = fixed_time
+            db.commit()
+
+        expected_projects = sorted(project_ids, reverse=True)
+        first = self.client.get(
+            "/api/v1/projects/page",
+            headers=headers,
+            params={"limit": 2},
+        )
+        self.assertEqual(first.status_code, 200)
+        first_page = first.json()
+        self.assertEqual([item["id"] for item in first_page["items"]], expected_projects[:2])
+        self.assertTrue(first_page["has_more"])
+        self.assertIsInstance(first_page["next_before"], str)
+
+        second = self.client.get(
+            "/api/v1/projects/page",
+            headers=headers,
+            params={"limit": 2, "before": first_page["next_before"]},
+        )
+        self.assertEqual(second.status_code, 200)
+        second_page = second.json()
+        self.assertEqual([item["id"] for item in second_page["items"]], expected_projects[2:4])
+        self.assertTrue(second_page["has_more"])
+
+        third = self.client.get(
+            "/api/v1/projects/page",
+            headers=headers,
+            params={"limit": 2, "before": second_page["next_before"]},
+        )
+        self.assertEqual(third.status_code, 200)
+        third_page = third.json()
+        self.assertEqual([item["id"] for item in third_page["items"]], expected_projects[4:])
+        self.assertFalse(third_page["has_more"])
+        self.assertIsNone(third_page["next_before"])
+
+        collected_projects = [
+            item["id"]
+            for page in (first_page, second_page, third_page)
+            for item in page["items"]
+        ]
+        self.assertEqual(collected_projects, expected_projects)
+        self.assertEqual(len(collected_projects), len(set(collected_projects)))
+
+        expected_tasks = sorted(task_ids, reverse=True)
+        task_first = self.client.get(
+            "/api/v1/tasks/page",
+            headers=headers,
+            params={"limit": 2, "project_name": "Cursor project 0"},
+        )
+        self.assertEqual(task_first.status_code, 200)
+        task_first_page = task_first.json()
+        self.assertEqual([item["id"] for item in task_first_page["items"]], expected_tasks[:2])
+        self.assertTrue(task_first_page["has_more"])
+
+        task_second = self.client.get(
+            "/api/v1/tasks/page",
+            headers=headers,
+            params={
+                "limit": 2,
+                "project_name": "Cursor project 0",
+                "before": task_first_page["next_before"],
+            },
+        )
+        self.assertEqual(task_second.status_code, 200)
+        task_second_page = task_second.json()
+        self.assertEqual([item["id"] for item in task_second_page["items"]], expected_tasks[2:4])
+        self.assertTrue(task_second_page["has_more"])
+
+        task_third = self.client.get(
+            "/api/v1/tasks/page",
+            headers=headers,
+            params={
+                "limit": 2,
+                "project_name": "Cursor project 0",
+                "before": task_second_page["next_before"],
+            },
+        )
+        self.assertEqual(task_third.status_code, 200)
+        task_third_page = task_third.json()
+        self.assertEqual([item["id"] for item in task_third_page["items"]], expected_tasks[4:])
+        self.assertFalse(task_third_page["has_more"])
+
+        invalid_cursor = self.client.get(
+            "/api/v1/projects/page",
+            headers=headers,
+            params={"before": "not-a-valid-cursor"},
+        )
+        self.assertEqual(invalid_cursor.status_code, 422)
+
+        unauthorized = self.client.get("/api/v1/projects/page")
+        self.assertEqual(unauthorized.status_code, 401)
+
     def test_unknown_project_is_not_created_implicitly(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
         response = self.client.post(
