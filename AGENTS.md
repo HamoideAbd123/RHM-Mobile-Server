@@ -74,6 +74,17 @@ Skills are task guidance, not executable dependencies. Do not add skill files to
   SQLite-safe strategy.
 - Test fresh database creation, supported upgrades, repeated initialization, constraints,
   transactions, and concurrent operations relevant to the change.
+- The supported Android migration graph has sibling starting revisions
+  `0002_memory_quality` and `0002_conversations_preferences`, which join at
+  `0003_android_conversation_merge`. Every migration-graph change must retain independent
+  upgrade regression tests from **both** branch heads to
+  `0009_android_agent_action_authorizations`.
+- Seed representative rows before each upgrade (at minimum Memory, Conversation, and
+  ConversationMessage) and assert that IDs, content, scope, quality/deduplication fields,
+  foreign keys, and the final single Alembic revision are preserved. Schema-existence-only
+  assertions are not sufficient for migration acceptance.
+
+- Backup and restore validation must reject an empty, unsupported or multi-head `alembic_version` state. Require exactly one revision row and verify that the sole revision is the supported Android head before a snapshot is accepted or restored.
 
 ## 5. Core source and dependency discipline
 
@@ -130,6 +141,10 @@ For every non-trivial task:
 5. Add or update tests for success, invalid input, authorization/scope, failure paths, and relevant
    concurrency/security behavior.
 6. Run the narrowest relevant tests first, then broader checks where feasible.
+   The Android Python CI uses pinned Ruff `0.17.8`: correctness/import checks on the
+   Android-owned adapters, migrations, tests and scripts (`E4,E7,E9,F`), plus undefined /
+   local-unbound name checks (`F821,F823`) on the vendored Core Android source slice. Do not
+   auto-fix or reformat the pinned Core source as part of this gate.
 7. Review the final diff for secrets, accidental architecture changes, migration hazards, and
    stale documentation.
 8. Report exactly what changed, what tests ran, their actual outcomes, and what remains unverified.
@@ -140,12 +155,11 @@ result was observed.
 ## 9. Git and release guardrails
 
 - Work on the user-approved feature branch for the current task.
-- **Do not merge PR #16, close it, retarget it, or modify `main` without explicit user approval.**
+- Do not merge, close, retarget or otherwise modify an open PR, or push directly to `main`, without explicit user approval.
 - Do not force-push, rewrite history, delete branches, or perform destructive Git operations without
   explicit user approval.
 - Do not modify the separate RHM Core repository.
-- Keep PR #16 in Draft until the user explicitly authorizes a status change and the agreed build,
-  security, and physical-device acceptance gates are satisfied.
+- Keep any unapproved draft PR in Draft until the user explicitly authorizes a status change and the agreed build, security and physical-device acceptance gates are satisfied.
 - Preserve existing user changes. Never overwrite or discard work you have not inspected.
 
 ## 10. Definition of done
