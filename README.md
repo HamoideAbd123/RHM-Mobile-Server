@@ -28,7 +28,7 @@ The pinned Core source is recorded in `mobile/android/python/RHM_CORE_SOURCE_SHA
 
 ## Verified implementation
 
-The latest main commit is `10bbcea2d4edd819c0bdedf789bb126281ec619c`, which merges PR #54 (AUD-011 project/task cursor pagination) on top of PR #53 schema hardening. Main merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs, including Python static analysis, FastAPI/SQLite, Flutter tests/analysis, Kotlin tests and Android ARM64 Debug packaging/package identity. Application version remains `0.1.14+15`; no production tag or version bump was created.
+The latest main commit is `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`, which adds documentation reconciliation after PR #54 (AUD-011 project/task cursor pagination) and PR #56 provider-stream cancellation tests. Previous merge-head CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) and PR #56 exact-head CI [#50487133817](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50487133817) passed the full Flutter/Android ARM64 pipeline. Current-main CI [#50522231489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522231489) is running on this exact commit; Python static analysis has passed and Flutter/widget tests are in progress. Application version remains `0.1.14+15`; no production tag or version bump was created.
 
 Merged implementation includes:
 
@@ -51,6 +51,11 @@ See [docs/STATUS.md](docs/STATUS.md), [the Notion specification implementation m
 ## Project and task cursor pagination — AUD-011 (merged)
 
 PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) is merged into `main` as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. It adds authenticated cursor-paginated project/task endpoints and Flutter “load more” controls without changing legacy array endpoints. Stable `(created_at, id)` ordering, strict opaque-cursor validation, bounded page sizes, refresh/filter race handling, and UTF-8 Arabic test fixtures are covered. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed both Python static analysis and the full Flutter/Android ARM64 pipeline, including Kotlin tests, Debug APK package/permission verification and artifact upload. Main merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed all jobs.
+
+
+## Voice privacy disclosure — AUD-023 (candidate)
+
+The Android speech-recognition setting now explicitly requests local processing instead of claiming guaranteed offline recognition. Chat status and Voice Diagnostics explain that selecting a locale or initializing the Android recognition service does not prove that microphone audio stayed on-device. This is a UX/privacy correction only; the Android 10 target-phone test with network disabled remains required, and no offline language-pack support is claimed.
 
 ## Remaining acceptance and release gates
 
