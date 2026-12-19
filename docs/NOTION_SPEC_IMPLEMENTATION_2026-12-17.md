@@ -2,7 +2,7 @@
 
 **Source of truth:** Notion *RHM — Standalone Runtime & AI Provider Gateway Execution Plan (2026-12-15)* and the Master Product/UI/UX specifications.  
 **Repository:** `HamoideAbd123/RHM-Mobile-Server`  
-**Verification date:** 2026-12-18  
+**Verification date:** 2026-12-19  
 **Main SHA:** `ca7f6049c927dabf63a4e0292d60f1c84a76d289`  
 **Current app version:** `0.1.14+15`
 
@@ -62,7 +62,7 @@ The Android candidate is intentionally a narrow vertical slice:
 - Main exact commit `ca7f6049c927dabf63a4e0292d60f1c84a76d289`: Agent v1 PR #26 and Chat/PTT PR #40 are merged.
 - PR #40 is merged and exact-head CI #50371635955 passed Chat/SSE cancellation and push-to-talk.
 - PTT is integrated in PR #40 using the pinned speech_to_text 7.3.0 API; phone-level Arabic/Sudanese and offline-recognition acceptance remains open.
-- PR #44 exact head `488300d5af133fe4d0797b8f3c78d46af7f7943f`: run [#50387018096](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50387018096) is in progress. Python/FastAPI/SQLite, canonical manifest generation and JKS/PKCS12 signer tests have passed; ARM64 wheel, Flutter, Kotlin and APK gates remain.
+- PR #44 exact head `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`: run [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) is in progress. All automated gates passed: FastAPI/SQLite, canonical manifest generation, JKS/PKCS12 signer tests, ARM64 wheel, Flutter, Kotlin, APK/package checks and artifact upload.
 - A Debug APK uses `com.rhm.rhm_mobile.debug`; production is `com.rhm.rhm_mobile`. Do not install Debug as an update to Production.
 - SHA-256 from the same release source is only an integrity check. PR #44 proposes a detached signed release manifest with platform/ABI/channel/minimum-version metadata; it remains a candidate until exact-head CI, review and production-device update-in-place tests pass.
 - No stable release tag until original signer continuity, physical-device acceptance and data-preserving update-in-place have been verified.
@@ -81,7 +81,7 @@ No requirement is complete merely because it is approved or described. It must h
 | Agent v1 read-only execution | Merged in main via PR #26 | Exact PR CI #1011 passed. Target-device grant revocation, real provider, process recovery and persisted UI acceptance still open. |
 | Chat/SSE provider cancellation | Merged in PR #40 | Exact-head CI #50371635955 passed; physical-device interruption latency and network-loss races remain open. |
 | Push-to-talk dictation | Integrated in PR #40 | Uses speech_to_text 7.3.0, manual transcript review and no silent offline-to-online fallback. PTT is not full-duplex; device testing for Arabic/Sudanese, offline language packs and permissions remains. |
-| Signed update metadata and signer continuity | Candidate PR #44 | Detached signature, strict platform/ABI/channel/minimum-version metadata and signer-lineage preflight; exact-head run #50387018096 in progress. Production release and actual update-in-place remain blocked by device gates. |
+| Signed update metadata and signer continuity | Candidate PR #44 | Detached signature, strict platform/ABI/channel/minimum-version metadata and signer-lineage preflight; exact-head run #50389672221 in progress. Production release and actual update-in-place remain blocked by device gates. |
 | Android MCP client/server | Still hidden / not implemented in Android runtime | The Android pinned Core slice includes Tool Gateway/Registry but not MCP Host/server modules. A read-only GitHub pilot requires allowlists, HTTPS/SSRF controls, scoped credentials, revocation and audit first. |
 
 Older PR #25/#28/#30/#33 branches are superseded and closed; current replacements are #31/#35. A requirement is not marked complete by a green CI job alone when it also needs phone, provider credential, signing or privacy acceptance.
@@ -94,7 +94,16 @@ Older PR #25/#28/#30/#33 branches are superseded and closed; current replacement
 | Chat/SSE cancellation | Merged in PR #40 | Exact-head CI [#50371635955](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50371635955) passed. Physical-device cancellation latency and network-interruption tests remain. |
 | Push-to-talk | Integrated in PR #40; still partial voice | Pinned speech_to_text 7.3.0, transcript review before send and optional on-device recognition. Test Arabic/Sudanese quality, offline languages, permission revocation and foreground/background transitions on device. Not full-duplex. |
 | Custom provider DNS pinning | Merged with the workspace/provider security work | All DNS answers must be globally routable; the selected IP is pinned while Host/SNI retain the provider hostname; redirects and environment proxies are disabled. Live provider/device checks remain. |
-| Signed APK release metadata | Candidate PR #44 | Current head `488300d5af133fe4d0797b8f3c78d46af7f7943f`; exact-head run [#50387018096](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50387018096) is in progress. Python/FastAPI/SQLite, canonical manifest and JKS/PKCS12 signing tests passed; Android wheel/Flutter/Kotlin/ARM64 APK stages remain pending. |
+| Signed APK release metadata | Candidate PR #44 | Current head `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`; exact-head run [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) passed all automated CI jobs. Python/FastAPI/SQLite, canonical manifest and JKS/PKCS12 signing tests passed; Android wheel/Flutter/Kotlin/ARM64 APK stages remain pending. |
 | Production update acceptance | Blocked by explicit release gate | Must verify the original installed production signer, protected release secrets and update-in-place preservation of SQLite, local files, secure provider credentials and preferences. No stable release is authorized yet. |
 
 PR #40 supersedes the earlier Chat/PTT candidate branches. PR #44 supersedes the older updater PR #42. Green CI alone is not physical-device acceptance.
+
+
+## Exact-head verification refresh — 2026-12-19
+
+| Item | Verified result | Still required |
+|---|---|---|
+| Main CI | Run [#50373350839](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50373350839) passed on main `ca7f6049c927dabf63a4e0292d60f1c84a76d289`. | Physical-device acceptance is separate. |
+| Signed updater candidate | PR #44 head `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`; exact-head run [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) passed all automated jobs, including Python/FastAPI/SQLite, signer tests, Flutter, Kotlin and ARM64 Debug APK packaging. | Independent source/security review, production signing-key continuity and update-in-place data-preservation test on the target phone. PR remains open/unmerged. |
+| Stable production release | No production release is certified by these CI runs. | Do not tag or publish until target-phone acceptance and original signer continuity are evidenced. |
