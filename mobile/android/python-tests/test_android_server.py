@@ -516,7 +516,7 @@ class AndroidServerTests(unittest.TestCase):
 
     def test_chat_service_persists_idempotent_turn_and_rejects_scope_changes(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
-        first_project = self.client.post(
+        self.client.post(
             "/projects", headers=headers, json={"name": "Chat project A"}
         ).json()
         self.client.post(
@@ -1035,7 +1035,6 @@ class AndroidServerTests(unittest.TestCase):
             _preflight_application_backup_entries(entries)
 
     def test_complete_application_backup_rejects_missing_or_tampered_file_blobs(self):
-        import json
         import zipfile
 
         headers = {"Authorization": f"Bearer {TOKEN}"}
