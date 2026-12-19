@@ -1,11 +1,11 @@
 # RHM Mobile Server — verified project status
 
 **Verification date:** 2026-12-19  
-**Verified main SHA:** `10bbcea2d4edd819c0bdedf789bb126281ec619c`  
+**Verified main SHA:** `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
-This is the current status snapshot. Main is `10bbcea2d4edd819c0bdedf789bb126281ec619c`; PR #54 (AUD-011 project/task cursor pagination) is merged on top of PR #53. Merge commit CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs on this exact SHA, including Python static analysis, FastAPI/SQLite, Flutter tests/analysis, Kotlin, ARM64 Debug APK build, package identity/permission checks and artifact upload. The merged feature's candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) also passed all jobs. Historical snapshots below must not override this current state.
+This is the current status snapshot. Main is `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`; PR #53 (runtime schema hardening), PR #54 (project/task cursor pagination) and PR #56 (provider-stream cancellation tests) are merged. Main CI [#50522231489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522231489) is running on this exact SHA: Python static analysis has passed and Flutter/widget tests are in progress. Preceding pagination and provider stream cancellation merge-head pipelines passed. Historical snapshots below must not override this current state.
 
 ## Current architecture
 
@@ -51,6 +51,13 @@ The following are not certified by CI and remain required on the target Android 
 6. Encrypted backup/restore on the same and a clean installation, including wrong passphrase, tampering, interrupted operations and file-blob integrity.
 7. Agent confirmation, grant revocation, provider execution, process recovery and persisted UI behavior.
 8. Production update-in-place with the original installed package/signing identity, preserving SQLite, file blobs, secure provider credentials and preferences.
+
+## Voice privacy disclosure — AUD-023 candidate
+
+- The app's local speech-recognition setting is now labelled as a **request** for on-device processing. It explicitly states that the switch does not guarantee that the installed Android recognition service avoids network traffic.
+- Chat status no longer asserts local processing solely because `onDevice: true` was requested. Voice Diagnostics explains that locale availability and service initialization are not proof of offline processing.
+- This is a truthful UX/privacy disclosure, not a capability claim. No model or language pack is bundled in the APK, and offline speech-input support on the target Android 10/Huawei device is unverified.
+- PR candidate: `fix/voice-offline-recognition-disclosure-2026-12-19`; keep AUD-023 open until exact-head CI and the network-disabled device acceptance test pass.
 
 ## Release state
 
