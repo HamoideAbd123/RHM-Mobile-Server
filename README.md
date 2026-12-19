@@ -28,7 +28,7 @@ The pinned Core source is recorded in `mobile/android/python/RHM_CORE_SOURCE_SHA
 
 ## Verified implementation
 
-The latest main commit is `0e7c81de31e0c27b3053473fd0630258a638f76a`, which includes PRs #53–#57 and the merged Wi-Fi-only APK download guard from PR #59. PR #57 exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) and PR #59 exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) passed both jobs. Main CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is running on this exact SHA; Python static analysis has passed and the Flutter/Android ARM64 job is building the Android Python wheel. Application version remains `0.1.14+15`; no production tag or version bump was created.
+The latest main commit is `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`, including merged PR #60 for full-restore scope disclosure and consistent native passphrase validation. Exact-head post-merge CI [#50530766094](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50530766094) passed both jobs: Python static analysis, FastAPI/SQLite and signed-release checks, Flutter tests and analysis, Kotlin tests, and the Android ARM64 Debug APK/package-identity checks. CI uploaded Debug artifact `rhm-mobile-android-arm64-debug` (artifact ID `17327072555`, 89,083,414 bytes; archive digest `sha256:5dd33bcc1421c2f358d82bca3d9493a30fc59ef60642befe063522ce9f9ea7d4`). The app version remains `0.1.14+15`; no production tag, version bump, or production release was created.
 
 Merged implementation includes:
 
