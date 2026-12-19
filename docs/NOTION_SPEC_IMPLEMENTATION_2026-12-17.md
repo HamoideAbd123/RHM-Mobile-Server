@@ -3,7 +3,7 @@
 **Source of truth:** Notion *RHM — Standalone Runtime & AI Provider Gateway Execution Plan (2026-12-15)* and the Master Product/UI/UX specifications.  
 **Repository:** `HamoideAbd123/RHM-Mobile-Server`  
 **Verification date:** 2026-12-19  
-**Verified main SHA:** `10bbcea2d4edd819c0bdedf789bb126281ec619c`  
+**Verified main SHA:** `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
@@ -34,7 +34,7 @@ This matrix records implementation evidence, not assumptions. “Merged” means
 | Cloud-only provider policy | PR #50 tests cloud provider discovery/routing and asserts Ollama discovery is not invoked or selectable. | Merged; PR #50 exact-head CI #50466730747 passed. | Live provider model discovery and network behavior on device. |
 | Provider/model capability registry | Conservative provider-declared metadata; no capability inference from model IDs; cross-provider fallback requires explicit opt-in. | Merged baseline. | Validate real provider catalogs and ensure unsupported capabilities remain unavailable. |
 | Agent v1 | PR #26: one freshly confirmed fixed read-only project.context action through Tool Gateway and one cloud summary. PR #47 submits only the authorized context and begins provider I/O with no open SQLAlchemy transaction. | Merged; PR #47 exact-head CI #50464850335 passed. | Real provider, grant revocation, recovery, persisted UI and audit behavior on phone. Not a general AgentLoop or MCP. |
-| Voice / speech | PR #40 adds push-to-talk over the Chat/SSE/TTS path with manual transcript review. | Merged but partial; exact-head CI #50371635955 passed. | Arabic/Sudanese recognition, offline language packs, permission handling and lifecycle acceptance. Not full duplex. |
+| Voice / speech | PR #40 adds push-to-talk over the Chat/SSE/TTS path with manual transcript review. PR #57 is merged and clarifies that Android on-device recognition is a request, not a guarantee. | PR #40 and #57 merged; PR #57 exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed. | Arabic/Sudanese recognition, on-device processing verification with Wi-Fi/mobile data disabled, installed/missing language behavior, permission handling and lifecycle acceptance. Not full duplex. |
 | Signed APK updater | PR #44 adds canonical detached-signed manifest, strict package/platform/ABI/channel/version/hash checks, redirect-hop validation and installed signer-lineage preflight. | Merged; exact-head CI #50465011772 passed. | Independent security review, original signer continuity and update-in-place data preservation on phone. |
 | Python static analysis | PR #51 pins Ruff 0.17.8 for Android-owned adapters/migrations/tests/scripts and F821/F823 for the pinned Core Android source slice. | Merged; exact-head CI #50468359976 passed. | Maintain gate on future code changes; CI does not replace review/device acceptance. |
 | Stable production release | Release workflow and signed updater code are present; Debug and Production package IDs differ. | Release gate remains blocked. | Confirm original protected signer, stable APK/assets and signed update-in-place with data preserved. |
@@ -57,9 +57,11 @@ This matrix records implementation evidence, not assumptions. “Merged” means
 
 ## CI evidence
 
-- Previous main `ab9d08ed6a590eea252c38457e35dcba2017e0e9`: [RHM Mobile CI #50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed Python static analysis, Flutter tests/analysis and Android ARM64 Debug build. Current main is `10bbcea2d4edd819c0bdedf789bb126281ec619c`; merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both Python and Flutter/Android ARM64 jobs.
+- Current main is `1f3a08d5c4bef4be5a049401b21f24ee750ddfac` after PRs #53–#57 merged. Post-merge CI [#50527750489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527750489) is in progress; Python static analysis passed and Flutter/Android ARM64 is executing Kotlin tests.
+- PR #22 custom-provider DNS pinning: merge-head CI [#50240995098](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50240995098) passed; all DNS answers are checked and discovery/chat/stream are pinned to a validated address, with Host/SNI preserved and redirects/proxies disabled.
 - PR #44 updater: [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed on the exact merged head.
-- PR #46 migration preservation: [#50465254396](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465254396) passed on the exact merged head.
+- PR #57 speech privacy disclosure: [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed both exact-head CI jobs; PR remains open and AUD-023 device verification remains required.
+- PR #58 backup/restore disclosure and documentation corrections: open candidate; exact-head CI [#50524438496](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50524438496) currently running against `98e80bf208cfe95ed6b82e80998658199d07e612` (Python static analysis passed; Flutter/Android job in progress at documentation time).- PR #46 migration preservation: [#50465254396](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465254396) passed on the exact merged head.
 - PR #47 Agent boundary: [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335) passed on the exact merged head.
 - PR #48 provider key hints: [#50465580412](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465580412) passed on the exact merged head.
 - PR #50 cloud-only registry: [#50466730747](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50466730747) passed on the exact merged head.
@@ -90,3 +92,12 @@ This is consistent with the backup/restore policy requiring exactly one supporte
 | Projects and Tasks lists must not silently stop at the first page | New authenticated `/projects/page` and `/tasks/page` routes use keyset cursors over `(created_at DESC, id DESC)`, page sizes 1–100, and an opaque bounded cursor. Flutter adds typed page DTOs and explicit “load more” controls. Existing `/projects` and `/tasks` array endpoints remain backward-compatible. | Python regression forces equal timestamps and verifies complete traversal without duplicates/omissions for projects and project-filtered tasks; Flutter tests cover API decoding, load-more behavior, refresh failure, project-filter failure and stale-response races. Arabic JSON fixtures use explicit UTF-8 encoding. PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) was squash-merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed Python, FastAPI/SQLite, ARM64 wheel, Flutter tests/analysis, Kotlin, Android ARM64 Debug APK and package/permission checks. Main merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs. Device pagination/filter/refresh acceptance remains required before production release. |
 
 No schema migration or pinned Core source change is required. Cursor parsing fails closed for malformed values; project/task filtering is applied before the cursor limit.
+
+
+## Current security and acceptance reconciliation — 2026-12-19
+
+- **AUD-004 custom provider DNS rebinding:** mitigated for the current custom OpenAI-compatible discovery/chat/streaming path by merged PR #22; it is not a general outbound egress policy for future MCP.
+- **AUD-023 speech privacy disclosure:** PR #57 is merged with passing exact-head CI; the disclosure does not certify offline microphone processing and remains subject to target-device testing.
+- **Backup/restore UX:** PR #58 is an open candidate. It clarifies that restore replaces SQLite and the full local RHM file set while API keys remain excluded/unmodified, and adds widget tests for full-scope disclosure and passphrase bounds. It is not merged; CI is required on the final exact head.
+- **Updater security:** PR #44 has merged signed-manifest and redirect/signer-preflight protections. The source-level review is documented in [RELEASE_AND_SIGNING.md](RELEASE_AND_SIGNING.md), but independent third-party security review, confirmation of the original protected signer, a stable signed release and physical update-in-place are still required.
+- **Current main automated verification:** [CI #50522231489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522231489) attempt 2 passed both jobs on exact main SHA `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`. CI does not replace the device and production-release acceptance gates.
