@@ -74,3 +74,11 @@ Green CI is not proof of physical-device acceptance. Before declaring the Androi
 Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity, local inference/Ollama, inbound MCP and guaranteed boot-persistent Android server operation are historical or separately deferred requirements, not hidden Android MVP blockers. Do not modify the separate Core repository or migrate its production data as part of this mobile work.
 
 No requirement is complete merely because it appears in Notion or this matrix. It needs code evidence, exact-head automated checks, security review and physical-device acceptance wherever Android behavior, provider credentials, storage or installation is involved.
+
+## Runtime schema reporting hardening — PR #53 (2026-12-19)
+
+| Requirement | Evidence / state | Acceptance boundary |
+|---|---|---|
+| Runtime SQLite schema reporting must reject an empty or multi-head Alembic state | PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) changes `AndroidCoreStore.schema_revision` to require exactly one revision row; regression test covers zero rows, multiple rows and recovery to the supported revision. | Candidate only. Exact-head CI [#50475296697](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475296697) must pass all jobs; then review and merge. |
+
+This is consistent with the already merged backup/restore policy requiring exactly one supported Alembic revision. It does not alter migrations or the pinned Core source. Ordinary ChatService transaction-lifetime finding AUD-015 remains open and is not fixed by this candidate.
