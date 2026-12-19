@@ -84,6 +84,8 @@ Skills are task guidance, not executable dependencies. Do not add skill files to
   foreign keys, and the final single Alembic revision are preserved. Schema-existence-only
   assertions are not sufficient for migration acceptance.
 
+- Backup and restore validation must reject an empty, unsupported or multi-head `alembic_version` state. Require exactly one revision row and verify that the sole revision is the supported Android head before a snapshot is accepted or restored.
+
 ## 5. Core source and dependency discipline
 
 - Keep the exact Core source commit recorded in
