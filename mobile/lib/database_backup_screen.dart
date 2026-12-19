@@ -45,9 +45,16 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
 
   bool _validatePassphrase({required bool confirm}) {
     final value = _passphrase.text;
-    if (value.length < 12 || value.length > 1024) {
+    if (value.length < 12) {
       setState(() {
         _error = 'استخدم كلمة مرور طويلة لا تقل عن 12 حرفاً.';
+        _status = null;
+      });
+      return false;
+    }
+    if (value.length > 1024) {
+      setState(() {
+        _error = 'كلمة المرور طويلة جداً؛ الحد الأقصى 1024 حرفاً.';
         _status = null;
       });
       return false;
@@ -127,7 +134,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('استعادة نسخة RHM'),
         content: const Text(
-          'سيتم استبدال قاعدة بيانات RHM وجميع الملفات المحلية بمحتويات النسخة المختارة. أي تغييرات أو ملفات أُضيفت بعد إنشاء النسخة لن تبقى بعد الاستعادة. سيحتفظ التطبيق بنسخة استرداد محلية من الحالة السابقة قبل الاستبدال. لا تُغلق التطبيق أثناء العملية.',
+          'سيتم استبدال قاعدة بيانات RHM وجميع الملفات المحلية بمحتويات النسخة المختارة. لن تبقى تغييرات أو ملفات RHM أُضيفت بعد إنشاء النسخة. مفاتيح مزوّدي الذكاء الاصطناعي غير مشمولة في النسخة ولن تتغير بالاستعادة. سيحتفظ التطبيق بنسخة استرداد محلية من الحالة السابقة قبل الاستبدال. لا تُغلق التطبيق أثناء العملية.',
         ),
         actions: [
           TextButton(
@@ -240,7 +247,7 @@ class _RhmDatabaseBackupScreenState extends State<RhmDatabaseBackupScreen> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'قبل الاستعادة: سيستبدل RHM قاعدة SQLite وجميع الملفات المحلية الموجودة في النسخة المختارة. أي تغييرات أو ملفات أُضيفت بعد إنشاء النسخة لن تبقى بعد الاستعادة.',
+                      'قبل الاستعادة: سيستبدل RHM قاعدة SQLite وجميع الملفات المحلية الموجودة في النسخة المختارة. لن تبقى تغييرات أو ملفات RHM أُضيفت بعد إنشاء النسخة. مفاتيح مزوّدي الذكاء الاصطناعي غير مشمولة ولن تتغير.',
                       style: TextStyle(height: 1.4),
                     ),
                     if (_busy) ...[
