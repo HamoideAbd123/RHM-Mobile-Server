@@ -1,6 +1,6 @@
 # RHM Android full application backup and restore
 
-**Implementation branch:** `feature/notion-spec-completion-2026-12-17`  
+**Implementation status:** merged in `main` (verified 2026-12-19)  
 **Database:** app-private SQLite (`rhm_mobile_core.sqlite`)  
 **Bundle format:** `rhm-application-backup-v1` inside encrypted `.rhmbak`  
 **Supported schema:** `0009_android_agent_action_authorizations`
@@ -19,7 +19,7 @@ Provider API keys and app Bearer tokens are deliberately excluded. Provider cred
 
 1. Kotlin checks the embedded server state and stops it before snapshotting.
 2. Python uses SQLite's online backup API to create a consistent database snapshot.
-3. The snapshot is checked using `PRAGMA integrity_check`, the complete required table set (including one-use Agent action authorizations) and the supported Alembic revision `0009_android_agent_action_authorizations`.
+3. The snapshot is checked using `PRAGMA integrity_check`, the complete required table set (including one-use Agent action authorizations), and exactly one row in `alembic_version` whose value is the supported Android head `0009_android_agent_action_authorizations`. Empty, unsupported or multi-head Alembic states are rejected.
 4. Python verifies every local file registered in `local_files`: generated storage key, existence, size and SHA-256.
 5. Python packages `database.sqlite`, `manifest.json` and `files/<opaque-storage-key>` entries into a bounded ZIP bundle. User filenames are not archive paths.
 6. Kotlin encrypts the entire bundle with AES-256-GCM. The key is derived from the user-entered passphrase using PBKDF2-HMAC-SHA256 (600,000 iterations), a fresh 16-byte salt and a fresh 12-byte nonce. The format header and salt are authenticated data.
@@ -61,6 +61,10 @@ Wrong passwords, altered ciphertext, unknown format revisions, unsafe ZIP paths,
 - Kotlin crypto tests: `mobile/android/kotlin-test/RhmDatabaseBackupCryptoTest.kt.template`
 - Flutter screen tests: `mobile/test/database_backup_screen_test.dart`
 
+## Alembic revision validation
+
+A backup candidate must contain exactly one Alembic revision row. Merely finding one supported revision is not enough: a database with multiple heads can reflect an incomplete or divergent migration state. The Android validator reads every row from `alembic_version`, rejects zero or multiple rows, and then checks the sole revision against the supported Android schema head. A regression test inserts a second revision into an otherwise valid snapshot and verifies that restore preflight refuses it before replacing live data.
+
 ## Acceptance checklist
 
 - [ ] Exact implementation branch passes Python integration, Flutter tests/analyze, Kotlin unit tests and ARM64 debug packaging.
@@ -72,4 +76,4 @@ Wrong passwords, altered ciphertext, unknown format revisions, unsafe ZIP paths,
 - [ ] Near-limit bundle and low-memory testing is performed on the target device.
 - [ ] The user saves the passphrase separately; support cannot recover an encrypted backup without it.
 
-The feature remains proposed until CI passes on the exact final branch SHA and physical Android acceptance is complete.
+The backup/restore implementation is merged. PR #46 adds seeded regression coverage for data preservation from both Alembic migration branches through `0009_android_agent_action_authorizations`; PR #49 hardens backup validation to require exactly one supported Alembic revision row and reject empty, unsupported or multi-head states. Current main CI [#50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed. Physical Android acceptance remains open, including wrong-passphrase/tamper rejection, interrupted export/restore, clean-install restore and file-blob integrity.
