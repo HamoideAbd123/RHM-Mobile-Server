@@ -3,7 +3,12 @@ import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
-from rhm.core.providers import StreamCancelled, StreamCancellation
+from rhm.core.providers import (
+    ChatMessage,
+    OpenAICompatibleProvider,
+    StreamCancelled,
+    StreamCancellation,
+)
 
 
 def _response_with_socket():
