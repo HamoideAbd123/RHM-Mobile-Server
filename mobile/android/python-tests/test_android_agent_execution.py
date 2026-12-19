@@ -396,7 +396,6 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
 
         project_id, _agent_id, run_id = self._create_run(suffix="revoke-before-cloud")
         executor = self.app.state.agent_executor
-        control = self.app.state.agent_control_plane
         original_read = executor._execute_project_context
 
         def read_then_revoke(context):
