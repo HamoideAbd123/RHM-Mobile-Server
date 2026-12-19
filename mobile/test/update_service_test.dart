@@ -171,6 +171,18 @@ Map<String, dynamic> _releaseForApk(
   return release;
 }
 
+class _StreamedResponseClient extends http.BaseClient {
+  _StreamedResponseClient(this.onSend);
+
+  final Future<http.StreamedResponse> Function(http.BaseRequest request) onSend;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => onSend(request);
+
+  @override
+  void close() {}
+}
+
 class _RedirectedResponseClient extends http.BaseClient {
   _RedirectedResponseClient({
     required this.finalUri,
@@ -632,7 +644,7 @@ void main() {
         _releaseForApk(bytes, checksumText),
         currentVersion: '0.1.5',
       )!;
-      final client = MockClient((request) async {
+      final client = _StreamedResponseClient((request) async {
         if (request.url == update.checksumDownloadUri) {
           return http.StreamedResponse(
             Stream<List<int>>.error(const SocketException('private socket detail')),
@@ -720,9 +732,16 @@ void main() {
         currentVersion: '0.1.5',
       )!;
       final partialBytes = bytes.sublist(0, 8);
-      final client = MockClient((request) async {
+      final client = _StreamedResponseClient((request) async {
         if (request.url == update.checksumDownloadUri) {
-          return http.Response(checksumText, 200, request: request);
+          final checksumBytes = utf8.encode(checksumText);
+          return http.StreamedResponse(
+            Stream<List<int>>.value(checksumBytes),
+            200,
+            request: request,
+            headers: {'content-length': checksumBytes.length.toString()},
+            contentLength: checksumBytes.length,
+          );
         }
         if (request.url == update.apkDownloadUri) {
           Stream<List<int>> brokenBody() async* {
