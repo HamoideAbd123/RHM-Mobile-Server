@@ -179,7 +179,7 @@ See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md). PR
 
 ## 14. Verified implementation and hardening state — 2026-12-19
 
-Main is `1f3a08d5c4bef4be5a049401b21f24ee750ddfac` after merged PR #57. Post-merge CI [#50527750489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527750489) is in progress: Python static analysis passed and Flutter/Android ARM64 is executing Kotlin tests.
+Main is `0e7c81de31e0c27b3053473fd0630258a638f76a` after PR #59's Wi-Fi-only APK guard merged on top of PR #57. Exact-head PR #59 CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) passed. Current main CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is running: Python static analysis passed, Flutter/Android ARM64 is building the Python wheel.
 
 The following hardening changes are merged and represented in main:
 
