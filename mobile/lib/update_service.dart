@@ -684,16 +684,18 @@ class RhmUpdateService {
     var received = initialBytes;
     _activeDownloadCompleter = completer;
 
-    var lastWifiCheckBytes = initialBytes;
-    final guardedStream = response.stream.asyncMap((chunk) async {
-      if (requireWifiOnly &&
-          (received == initialBytes ||
-              received + chunk.length - lastWifiCheckBytes >= 1024 * 1024)) {
-        await _requireWifiConnection();
-        lastWifiCheckBytes = received + chunk.length;
-      }
-      return chunk;
-    });
+    Stream<List<int>> guardedStream = response.stream;
+    if (requireWifiOnly) {
+      var lastWifiCheckBytes = initialBytes;
+      guardedStream = guardedStream.asyncMap((chunk) async {
+        if (received == initialBytes ||
+            received + chunk.length - lastWifiCheckBytes >= 1024 * 1024) {
+          await _requireWifiConnection();
+          lastWifiCheckBytes = received + chunk.length;
+        }
+        return chunk;
+      });
+    }
     subscription = guardedStream.timeout(apkChunkIdleTimeout).listen(
       (chunk) {
         if (_cancelRequested) {
