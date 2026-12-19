@@ -108,3 +108,16 @@ The current review queue extends beyond the original signed-updater checkpoint:
 - PR [#43](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/43) is documentation-only and its exact head `da2b7a954d8f2c86db5cf43f6d1291620d6421a3` passed full CI in run [#50463610230](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50463610230). It remains open/unmerged.
 
 All five PRs remain open/unmerged. Host-test success, a passing quality job, or an earlier CI head does not substitute for full CI on the exact latest commit or the outstanding physical-device, live-provider, backup/restore and production update-in-place gates.
+
+
+## Current hardening CI snapshot — 2026-12-19 08:36 UTC
+
+- PR #45 Python quality gate: exact head `80ead3725f627f28456e433fda0457b918528437` passed all jobs in [#50464565134](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464565134), including Ruff 0.17.8, pinned-Core F821/F823, FastAPI/SQLite, Flutter, Kotlin, ARM64 Debug APK and artifact upload.
+- PR #47 Agent context boundary: exact head `b80311c4450e71c4b5398dd6aaa0da8c6160d783` passed all jobs in [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335), including no-open-transaction provider boundary assertion, ARM64 package and APK upload.
+- PR #44 updater: exact head `89f6be3f833555099e562099e81013d9f89d9efd` passed host, manifest/signer, ARM64 wheel, Flutter and Kotlin gates and is building/verifying the ARM64 Debug APK in [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772). Do not call it fully green until artifact/package verification completes.
+- PR #46 migration data preservation: latest head `899d0a903a5fa1141c64929186abec2c676a6cda` includes seeded rows on both Alembic branches; host tests, ARM64 wheel and Flutter tests/analyze passed, with Kotlin tests running in [#50465254396](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465254396).
+- PR #48 provider key hints: host FastAPI/SQLite and release-manifest tests passed; ARM64 wheel is running in [#50465580412](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465580412).
+- PR #49 backup validator: host FastAPI/SQLite tests passed, ARM64 wheel is running in [#50465807934](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465807934).
+- PR #43 documentation: current head `17848b93e68bd0a303f3d24dc6817a99adf0ce58` has queued CI [#50466006223](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50466006223).
+
+All listed PRs remain open/unmerged. Host-test pass and partial CI progress must not be reported as full acceptance. Target-phone, live-provider, encrypted backup/restore and production update-in-place gates remain outstanding.
