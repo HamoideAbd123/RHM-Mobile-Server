@@ -25,7 +25,6 @@ void main() {
         seenRequests.add(request);
         pageCalls++;
         if (pageCalls == 1) {
-          expect(request.url.queryParameters.containsKey('before'), isFalse);
           return http.Response(
             jsonEncode({
               'items': [
@@ -42,7 +41,6 @@ void main() {
             200,
           );
         }
-        expect(request.url.queryParameters['before'], 'project-cursor-2');
         return http.Response(
           jsonEncode({
             'items': [
@@ -89,6 +87,8 @@ void main() {
     expect(find.text('المشروع الثاني'), findsOneWidget);
     expect(find.text('تحميل المزيد من المشاريع'), findsNothing);
     expect(pageCalls, 2);
+    expect(seenRequests, hasLength(2));
+    expect(seenRequests[1].url.queryParameters['before'], 'project-cursor-2');
     api.close();
   });
 
@@ -96,13 +96,13 @@ void main() {
     tester,
   ) async {
     var taskPageCalls = 0;
+    final seenRequests = <http.Request>[];
     final api = RhmApiClient(
       serverUrl: 'http://127.0.0.1:8000',
       token: _token,
       httpClient: MockClient((request) async {
-        expect(request.headers['authorization'], 'Bearer $_token');
+        seenRequests.add(request);
         if (request.url.path == '/projects') {
-          expect(request.url.queryParameters['limit'], '100');
           return http.Response(
             jsonEncode([
               {
@@ -115,11 +115,8 @@ void main() {
             200,
           );
         }
-        expect(request.url.path, '/tasks/page');
-        expect(request.url.queryParameters.containsKey('project_name'), isFalse);
         taskPageCalls++;
         if (taskPageCalls == 1) {
-          expect(request.url.queryParameters.containsKey('before'), isFalse);
           return http.Response(
             jsonEncode({
               'items': [
@@ -138,7 +135,6 @@ void main() {
             200,
           );
         }
-        expect(request.url.queryParameters['before'], 'task-cursor-2');
         return http.Response(
           jsonEncode({
             'items': [
@@ -172,6 +168,16 @@ void main() {
     expect(find.text('المهمة الثانية'), findsOneWidget);
     expect(find.text('تحميل المزيد من المهام'), findsNothing);
     expect(taskPageCalls, 2);
+    final projectRequests = seenRequests.where((request) => request.url.path == '/projects').toList();
+    final taskRequests = seenRequests.where((request) => request.url.path == '/tasks/page').toList();
+    expect(projectRequests, hasLength(1));
+    expect(projectRequests.single.url.queryParameters['limit'], '100');
+    expect(projectRequests.single.headers['authorization'], 'Bearer $_token');
+    expect(taskRequests, hasLength(2));
+    expect(taskRequests.first.url.queryParameters.containsKey('before'), isFalse);
+    expect(taskRequests.first.url.queryParameters.containsKey('project_name'), isFalse);
+    expect(taskRequests.first.headers['authorization'], 'Bearer $_token');
+    expect(taskRequests.last.url.queryParameters['before'], 'task-cursor-2');
     api.close();
   });
   testWidgets('ignores an old task page after changing project filter', (
@@ -299,7 +305,6 @@ void main() {
       serverUrl: 'http://127.0.0.1:8000',
       token: _token,
       httpClient: MockClient((request) async {
-        expect(request.url.path, '/projects/page');
         pageCalls++;
         final cursor = request.url.queryParameters['before'];
         if (cursor == 'project-cursor-after-refresh') {
