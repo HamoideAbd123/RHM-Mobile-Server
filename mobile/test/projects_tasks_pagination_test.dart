@@ -279,5 +279,162 @@ void main() {
     api.close();
   });
 
+  testWidgets('keeps the project cursor after a failed refresh', (tester) async {
+    var pageCalls = 0;
+    final api = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: _token,
+      httpClient: MockClient((request) async {
+        expect(request.url.path, '/projects/page');
+        pageCalls++;
+        final cursor = request.url.queryParameters['before'];
+        if (cursor == 'project-cursor-after-refresh') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'project-next',
+                  'name': 'المشروع التالي',
+                  'description': null,
+                  'status': 'active',
+                },
+              ],
+              'has_more': false,
+              'next_before': null,
+            }),
+            200,
+          );
+        }
+        if (pageCalls == 2) {
+          return http.Response('{"detail":"temporarily unavailable"}', 503);
+        }
+        return http.Response(
+          jsonEncode({
+            'items': [
+              {
+                'id': 'project-kept',
+                'name': 'مشروع محفوظ',
+                'description': null,
+                'status': 'active',
+              },
+            ],
+            'has_more': true,
+            'next_before': 'project-cursor-after-refresh',
+          }),
+          200,
+        );
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(theme: RhmTheme.light, home: RhmProjectsScreen(api: api)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('مشروع محفوظ'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('تحديث'));
+    await tester.pumpAndSettle();
+    expect(find.text('مشروع محفوظ'), findsOneWidget);
+    expect(find.text('تحميل المزيد من المشاريع'), findsOneWidget);
+    expect(find.textContaining('HTTP 503'), findsOneWidget);
+
+    await tester.tap(find.text('تحميل المزيد من المشاريع'));
+    await tester.pumpAndSettle();
+    expect(find.text('مشروع محفوظ'), findsOneWidget);
+    expect(find.text('المشروع التالي'), findsOneWidget);
+    expect(pageCalls, 3);
+    api.close();
+  });
+
+  testWidgets('does not show tasks from the previous project after a filter error', (
+    tester,
+  ) async {
+    final api = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: _token,
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/projects') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'project-1',
+                'name': 'مشروع أول',
+                'description': null,
+                'status': 'active',
+              },
+              {
+                'id': 'project-2',
+                'name': 'مشروع ثان',
+                'description': null,
+                'status': 'active',
+              },
+            ]),
+            200,
+          );
+        }
+        if (request.url.path == '/tasks/page') {
+          final selectedProject = request.url.queryParameters['project_name'];
+          if (selectedProject == 'مشروع ثان') {
+            return http.Response('{"detail":"temporarily unavailable"}', 503);
+          }
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'task-project-1',
+                  'project_id': 'project-1',
+                  'title': 'مهمة المشروع الأول',
+                  'description': null,
+                  'status': 'open',
+                  'priority': 'normal',
+                },
+              ],
+              'has_more': false,
+              'next_before': null,
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(theme: RhmTheme.light, home: RhmTasksScreen(api: api)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('مهمة المشروع الأول'), findsOneWidget);
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مشروع ثان').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('مهمة المشروع الأول'), findsNothing);
+    expect(find.text('لا توجد مهام'), findsOneWidget);
+    expect(find.textContaining('HTTP 503'), findsOneWidget);
+    api.close();
+  });
+
+  test('rejects continuation pages without a usable cursor', () {
+    expect(
+      () => RhmProjectPage.fromJson({
+        'items': [],
+        'has_more': true,
+        'next_before': null,
+      }),
+      throwsA(isA<RhmApiException>()),
+    );
+    expect(
+      () => RhmTaskPage.fromJson({
+        'items': [],
+        'has_more': true,
+        'next_before': '',
+      }),
+      throwsA(isA<RhmApiException>()),
+    );
+  });
+
+
 
 }
