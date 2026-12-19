@@ -31,7 +31,7 @@ PR #21 contains tests for project context aggregation, authorization, unknown pr
 | Area | Verified state | Required follow-up |
 |---|---|---|
 | Agent, Audit, Devices, Notifications, MCP and server updates | Not ported into the embedded FastAPI slice; navigation guard hides them in embedded mode. | Port only with Core services, SQLite-compatible persistence/migrations, authorization, client contracts and tests. |
-| Dynamic provider URL safety (original 2026-12-17 baseline) | At baseline SHA `60220bf99bf23b5b03d888ee6f057dac57c16e84`, DNS answers were validated but the HTTP transport did not pin the resolved IP. | Historical finding; superseded by the PR #22 mitigation and independent review recorded below. |
+| Dynamic provider URL safety (original 2026-12-17 baseline) | At baseline SHA `60220bf99bf23b5b03d888ee6f057dac57c16e84`, DNS answers were validated but the HTTP transport did not pin the resolved IP. | Historical finding; superseded by the merged PR #22 mitigation and internal source-level review recorded below. |
 | Stable Android release | The repository release list contains a draft prerelease without APK/checksum assets. | Configure signing Actions secrets and publish a stable release with the exact expected assets. |
 | Physical device | CI does not prove device startup, storage durability, notifications or installer behavior. | Test on the target Huawei/Android 10 phone and other supported Android versions. |
 | SQLite backup/restore | No user-facing encrypted backup/restore acceptance path was verified. | Design and test export/import or another reliable recovery path. |
@@ -54,7 +54,7 @@ PR #21 contains tests for project context aggregation, authorization, unknown pr
 - [ ] Memory CRUD/search, conversation CRUD/history and streamed chat pass on the phone.
 - [ ] Cold start, runtime restart and process death preserve expected SQLite data.
 - [ ] Real cloud provider credential, quota, network, cancellation and reconnect tests pass without exposing secrets.
-- [x] AUD-004 custom-provider DNS rebinding is mitigated and independently reviewed in main through PR [#22](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/22); regression tests remain in CI.
+- [x] AUD-004 custom-provider DNS rebinding is mitigated in main through PR [#22](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/22) and covered by regression tests; an internal source-level review is recorded below (independent third-party review remains a separate release gate).
 - [ ] A stable signed release is published and the updater verifies assets and SHA-256.
 - [ ] Production signed update installs with data preserved.
 - [ ] Backup/restore behavior and data-loss expectations are documented and tested.
@@ -107,7 +107,7 @@ AUD-032 is resolved by merged PR #53: runtime schema reporting, migration target
 - Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed on code/test head `388da2afe2204d55799e95cb86d294f213d231c6`, including the Android ARM64 Debug APK and package/permission checks. PR #54 was squash-merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`; merge-head CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed. AUD-011 is implemented in main, but target-phone acceptance is still required before release.
 
 
-### AUD-004 — independent verification of custom-provider DNS pinning
+### AUD-004 — internal source-level verification of custom-provider DNS pinning
 
 PR #22 was merged on 2026-12-18 as part of the Android implementation; merge commit `e2f1779a1af562e5e8f5dd7f4888f2d04e002095` passed main CI [#50240995098](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50240995098).
 
