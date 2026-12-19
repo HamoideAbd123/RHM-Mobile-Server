@@ -88,7 +88,7 @@ No MCP, shell, file mutation, task/project/memory write, device action, arbitrar
 
 Provider secrets do not travel through ordinary FastAPI JSON routes. Flutter stores keys in Android secure storage and supplies them to the Python process through a private Kotlin MethodChannel. Python retains keys in memory only. Provider responses, diagnostics and audit payloads must never include keys.
 
-Custom providers implement OpenAI-compatible `GET /models` and `POST /chat/completions`. The custom base URL must use HTTPS, and every DNS answer must be globally routable. The PR #22 candidate pins the selected IP for discovery and chat while preserving the configured hostname for the HTTP `Host` header and TLS SNI; redirects are disabled and HTTPX environment proxies are bypassed with `trust_env=False`. This transport hardening is present on the open branch, not yet in `main`.
+Custom providers implement OpenAI-compatible `GET /models` and `POST /chat/completions`. The custom base URL must use HTTPS, and every DNS answer must be globally routable. Merged PR [#22](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/22) pins the selected IP for discovery and chat while preserving the configured hostname for the HTTP `Host` header and TLS SNI; redirects are disabled and HTTPX environment proxies are bypassed with `trust_env=False`. This transport hardening is in `main` and covered by `test_provider_dns_pinning.py` (merge CI [#50240995098](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50240995098)).
 
 Cloud fallback is opt-in. A provider authentication error, rate limit, quota failure or network error must not silently trigger a second billable provider.
 

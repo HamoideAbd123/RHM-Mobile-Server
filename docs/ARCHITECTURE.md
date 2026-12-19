@@ -97,7 +97,7 @@ Cloud fallback is opt-in. Provider authentication errors, quota/rate limits, net
 
 Built-in provider profiles are Gemini, DeepSeek and OpenAI. Dynamic onboarding and custom OpenAI-compatible providers were merged in PR #17. Credentials are kept in Android secure storage, passed to Python through the private MethodChannel and retained in Python process memory only.
 
-Custom providers support the OpenAI-compatible `GET /models` and `POST /chat/completions` contract only. The PR #22 candidate requires HTTPS, rejects any non-global DNS answer, pins the selected IP for discovery/chat, preserves the configured hostname for HTTP Host and TLS SNI, disables redirects, and bypasses environment proxies. This DNS/IP pinning hardening is merged in PR #22 and covered by Android Core integration tests.
+Custom providers support the OpenAI-compatible `GET /models` and `POST /chat/completions` contract only. The merged PR [#22](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/22) requires HTTPS, rejects any non-global DNS answer, pins the selected IP for discovery/chat/streaming, preserves the configured hostname for HTTP Host and TLS SNI, disables redirects, and bypasses environment proxies. Regression coverage is in `mobile/android/python-tests/test_provider_dns_pinning.py`; merge-head CI [#50240995098](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50240995098) passed.
 
 ## 7. Project and task lifecycle
 
@@ -179,7 +179,7 @@ See [Android read-only Agent runtime v1](AGENT_READ_ONLY_ANDROID_RUNTIME.md). PR
 
 ## 14. Verified implementation and hardening state — 2026-12-19
 
-Main is `b7e4ee5d42ff693cb45b698824c9cb352d186796`. Current main CI [#50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed Python static analysis, Flutter tests/analysis and Android ARM64 Debug packaging.
+Main is `0e7c81de31e0c27b3053473fd0630258a638f76a` after PR #59's Wi-Fi-only APK guard merged on top of PR #57. Exact-head PR #59 CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) passed. Current main CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is running: Python static analysis passed, Flutter/Android ARM64 is building the Python wheel.
 
 The following hardening changes are merged and represented in main:
 

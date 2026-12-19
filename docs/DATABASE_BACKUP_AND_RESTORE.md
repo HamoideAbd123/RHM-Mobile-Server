@@ -67,7 +67,7 @@ A backup candidate must contain exactly one Alembic revision row. Merely finding
 
 ## Acceptance checklist
 
-- [ ] Exact implementation branch passes Python integration, Flutter tests/analyze, Kotlin unit tests and ARM64 debug packaging.
+- [x] The merged backup implementation passed Python integration, Flutter tests/analyze, Kotlin unit tests and ARM64 debug packaging on main SHA `b7e4ee5d42ff693cb45b698824c9cb352d186796` ([CI #50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598)).
 - [ ] Android 10+ phone test confirms full backup contains the SQLite records and local file blobs.
 - [ ] Restore on the same phone recovers projects, conversations, agent data and file contents.
 - [ ] Restore onto a second clean app installation/device recovers the same app data without provider keys.
@@ -76,4 +76,9 @@ A backup candidate must contain exactly one Alembic revision row. Merely finding
 - [ ] Near-limit bundle and low-memory testing is performed on the target device.
 - [ ] The user saves the passphrase separately; support cannot recover an encrypted backup without it.
 
-The backup/restore implementation is merged. PR #46 adds seeded regression coverage for data preservation from both Alembic migration branches through `0009_android_agent_action_authorizations`; PR #49 hardens backup validation to require exactly one supported Alembic revision row and reject empty, unsupported or multi-head states. Current main CI [#50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed. Physical Android acceptance remains open, including wrong-passphrase/tamper rejection, interrupted export/restore, clean-install restore and file-blob integrity.
+The backup/restore implementation is merged. PR #46 adds seeded regression coverage for data preservation from both Alembic migration branches through `0009_android_agent_action_authorizations`; PR #49 hardens backup validation to require exactly one supported Alembic revision row and reject empty, unsupported or multi-head states. The original integrated implementation passed the full CI workflow on main SHA `b7e4ee5d42ff693cb45b698824c9cb352d186796` ([run #50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598)). The current main SHA is `0e7c81de31e0c27b3053473fd0630258a638f76a`; post-PR #59 workflow [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is still running, with Python static analysis passed and Flutter/Android ARM64 building the Python wheel. PR #59 exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) passed both jobs. Physical Android acceptance remains open, including wrong-passphrase/tamper rejection, interrupted export/restore, clean-install restore and file-blob integrity.
+
+
+## Native passphrase validation
+
+The same native Kotlin validator is used by the private MethodChannel and the backup/restore runtime. It accepts lengths from 12 through 1,024 characters inclusive and rejects values outside that range before starting file or database work. The Flutter layer provides distinct user messages for both boundaries. A Kotlin unit test covers lengths 11, 12, 1,024 and 1,025 so the UI/native limits cannot drift silently.
