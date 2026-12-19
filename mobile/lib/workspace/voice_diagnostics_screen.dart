@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../rhm_theme.dart';
+import '../voice_recognition_disclosure.dart';
 import '../workspace_shared.dart';
 
 class RhmVoiceDiagnosticsScreen extends StatefulWidget {
@@ -481,7 +482,7 @@ class _RhmVoiceDiagnosticsScreenState extends State<RhmVoiceDiagnosticsScreen> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'ملاحظة: تطبيق RHM يستخدم محركات Android المثبتة ولا يضمّن أصواتًا أو نموذج تعرف صوتي داخل APK. عدم توفر صوت محلي لا يعني بالضرورة تعذر استخدام صوت متصل بالشبكة.',
+                    RhmVoiceRecognitionDisclosure.diagnosticsNote,
                     style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.5),
                   ),
                 ],
