@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rhm_mobile/api_client.dart';
+import 'package:rhm_mobile/rhm_theme.dart';
 import 'package:rhm_mobile/workspace/projects_screen.dart';
 import 'package:rhm_mobile/workspace/tasks_screen.dart';
 
@@ -61,7 +62,7 @@ void main() {
       }),
     );
 
-    await tester.pumpWidget(MaterialApp(home: RhmProjectsScreen(api: api)));
+    await tester.pumpWidget(MaterialApp(theme: RhmTheme.light, home: RhmProjectsScreen(api: api)));
     await tester.pumpAndSettle();
     expect(find.text('المشروع الأول'), findsOneWidget);
     expect(find.text('المشروع الثاني'), findsNothing);
@@ -144,7 +145,7 @@ void main() {
       }),
     );
 
-    await tester.pumpWidget(MaterialApp(home: RhmTasksScreen(api: api)));
+    await tester.pumpWidget(MaterialApp(theme: RhmTheme.light, home: RhmTasksScreen(api: api)));
     await tester.pumpAndSettle();
     expect(find.text('المهمة الأولى'), findsOneWidget);
     expect(find.text('المهمة الثانية'), findsNothing);
@@ -237,7 +238,7 @@ void main() {
       }),
     );
 
-    await tester.pumpWidget(MaterialApp(home: RhmTasksScreen(api: api)));
+    await tester.pumpWidget(MaterialApp(theme: RhmTheme.light, home: RhmTasksScreen(api: api)));
     await tester.pumpAndSettle();
     expect(initialPageCalls, 1);
     expect(find.text('مهمة الصفحة الأولى'), findsOneWidget);
