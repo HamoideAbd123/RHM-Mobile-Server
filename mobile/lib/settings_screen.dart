@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api_client.dart';
+import 'voice_recognition_disclosure.dart';
 import 'rhm_theme.dart';
 
 class RhmSettingsScreen extends StatelessWidget {
@@ -226,8 +227,8 @@ class RhmSettingsScreen extends StatelessWidget {
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('التعرّف دون اتصال'),
-                    subtitle: const Text('يتطلب محرك تعرّف وحزمة لغة محلية على الهاتف.'),
+                    title: const Text(RhmVoiceRecognitionDisclosure.settingTitle),
+                    subtitle: const Text(RhmVoiceRecognitionDisclosure.settingSubtitle),
                     value: offlineRecognition,
                     onChanged: onOfflineRecognitionChanged,
                   ),

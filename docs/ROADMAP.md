@@ -58,7 +58,7 @@ Current main `10bbcea2d4edd819c0bdedf789bb126281ec619c` includes merged PR #54 (
 
 - [ ] Test PTT on the target Huawei/Android phone, including Arabic and Sudanese dialect, noise and language-pack availability.
 - [ ] Test microphone permission denial/revocation and app foreground/background transitions.
-- [ ] Confirm offline recognition stays on-device and fails closed when the offline language is unavailable.
+- [ ] On the target Huawei/Android device, disconnect all networking and verify that the selected recognition service still returns transcripts with `onDevice: true`; repeat with the local-language pack removed to verify fail-closed behavior. Record Android API level, recognition engine, locale and result. Do not infer offline capability from locale listing or successful initialization alone.
 - [ ] Keep full-duplex voice marked partial until a coordinated provider transport, VAD/turn-boundary logic and physical-device acceptance exist.
 
 ## P1 — transaction-lifetime investigation
@@ -96,3 +96,9 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 - Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed Python static analysis, FastAPI/Core SQLite, ARM64 Python wheel, Flutter tests, Flutter analysis, Kotlin tests, Android ARM64 Debug APK build, package identity/permission verification and artifact upload.
 - The Arabic fixture issue was a test harness encoding defect: package:http's string `Response` encoded JSON fixtures as Latin-1; the fixtures now use UTF-8 bytes. No production API behavior was changed to mask the failed tests.
 - PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) was squash-merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. The capability is in main; merge-head CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed all jobs. Device pagination/refresh/filter acceptance remains open.
+
+## AUD-023 privacy disclosure correction — candidate (2026-12-19)
+
+- The settings switch is named as a request for local processing. Its helper copy states that the Android speech service may still use the network and that the user must verify behavior with connectivity disabled before using it for sensitive audio.
+- Chat no longer says the service is processing locally just because `onDevice: true` was requested. Voice Diagnostics now distinguishes language availability/service initialization from proof of offline execution.
+- The app still relies on Android speech engines and does not bundle an offline recognition model. This candidate does not close AUD-023; the Android 10 target-device offline-language and fail-closed test remains required.
