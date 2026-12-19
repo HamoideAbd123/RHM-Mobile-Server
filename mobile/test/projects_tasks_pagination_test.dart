@@ -36,8 +36,7 @@ void main() {
               'next_before': null,
             })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
         }
         if (request.url.path == '/tasks/page') {
@@ -57,8 +56,7 @@ void main() {
               'next_before': null,
             })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
         }
         return http.Response('unexpected endpoint', 404);
@@ -107,8 +105,7 @@ void main() {
               'next_before': 'project-cursor-2',
             })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
         }
         return http.Response.bytes(
@@ -125,8 +122,7 @@ void main() {
             'next_before': null,
           })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
       }),
     );
@@ -185,8 +181,7 @@ void main() {
               },
             ])),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
         }
         taskPageCalls++;
@@ -207,8 +202,7 @@ void main() {
               'next_before': 'task-cursor-2',
             })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
         }
         return http.Response.bytes(
@@ -227,8 +221,7 @@ void main() {
             'next_before': null,
           })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
       }),
     );
@@ -284,8 +277,7 @@ void main() {
               },
             ])),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
         }
         if (request.url.path == '/tasks/page') {
@@ -309,8 +301,7 @@ void main() {
                 'next_before': 'cursor-old-project-scope',
               })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
           }
           if (projectName == null && cursor != null) {
@@ -333,8 +324,7 @@ void main() {
                 'next_before': null,
               })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
           }
         }
@@ -373,8 +363,7 @@ void main() {
           'next_before': null,
         })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     ),
     );
     await tester.pumpAndSettle();
@@ -408,8 +397,7 @@ void main() {
               'next_before': null,
             })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
         }
         if (pageCalls == 2) {
@@ -429,8 +417,7 @@ void main() {
             'next_before': 'project-cursor-after-refresh',
           })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
       }),
     );
@@ -479,8 +466,7 @@ void main() {
               },
             ])),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
         }
         if (request.url.path == '/tasks/page') {
@@ -504,8 +490,7 @@ void main() {
               'next_before': null,
             })),
       200,
-      ,
-      headers: const {'content-type': 'application/json; charset=utf-8'},
+            headers: const {'content-type': 'application/json; charset=utf-8'},
     );
         }
         return http.Response('{}', 404);
