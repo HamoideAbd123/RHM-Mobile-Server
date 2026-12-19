@@ -1,7 +1,7 @@
 # RHM Mobile Server — verified project status
 
 **Verification date:** 2026-12-19  
-**Verified main SHA:** `b7e4ee5d42ff693cb45b698824c9cb352d186796`  
+**Verified main SHA:** `ab9d08ed6a590eea252c38457e35dcba2017e0e9`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
@@ -19,7 +19,7 @@ RHM Mobile is a standalone Android application with Flutter UI, Kotlin lifecycle
 | Core app features | Projects, Tasks, Memory, Conversations, Chat/SSE, Activity, local Files and encrypted full-app Backup/Restore are integrated. |
 | Chat cancellation and voice | PR #40 merged Chat/SSE disconnect cancellation and push-to-talk. PTT is not full-duplex voice. |
 | Agent v1 | PR #26 provides one freshly confirmed, fixed read-only `project.context` action. PR #47 ensures the provider receives only the approved Tool Gateway context and that no SQLAlchemy transaction is open at provider submission. |
-| SQLite migration safety | PR #46 adds seeded data-preservation coverage for both Alembic migration paths through `0009_android_agent_action_authorizations`. |
+| SQLite migration safety | PR #46 adds seeded data-preservation coverage for both Alembic migration paths through `0009_android_agent_action_authorizations`; PR #53 makes runtime diagnostics require exactly that supported revision. |
 | Backup schema validation | PR #49 requires exactly one supported Alembic revision row; empty, unsupported and multi-head snapshots are rejected. |
 | Provider onboarding | PR #48 adds narrow local key-format hints; ambiguous keys require explicit provider selection and one destination validation request. |
 | Cloud-only provider policy | PR #50 protects the Android cloud-only discovery/routing boundary; local Ollama is not registered. |
@@ -28,7 +28,8 @@ RHM Mobile is a standalone Android application with Flutter UI, Kotlin lifecycle
 
 ## CI evidence
 
-- **Current main:** [RHM Mobile CI #50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed on the exact main SHA above. Both reported jobs passed: Python static analysis and Flutter tests/analysis plus Android ARM64 Debug build.
+- **PR #53 / runtime revision gate:** exact-head CI [#50475737608](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475737608) passed both jobs and PR #53 was merged as main commit `ab9d08ed6a590eea252c38457e35dcba2017e0e9`.
+- **Current main:** CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) is running on the exact current main SHA. Python static analysis passed; Flutter/Android ARM64 packaging is still in progress.
 - **Updater:** PR #44 exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed.
 - **Migration preservation:** PR #46 exact-head CI [#50465254396](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465254396) passed.
 - **Agent context boundary:** PR #47 exact-head CI [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335) passed.
@@ -84,3 +85,10 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 - Verification gate: use the live Checks on [PR #53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) for its current head only. Runs attached to predecessor commits were cancelled as the branch advanced; do not count them as a pass or failure. Keep this candidate open until all current-head jobs pass and review is complete.
 
 AUD-015 for ordinary Core ChatService remains open. The Agent-specific transaction boundary change does not resolve the ordinary chat session held across provider I/O. The pinned Core source remains unchanged; this requires a separate Core-level design and concurrency/WAL-checkpoint acceptance.
+
+## AUD-011 — Project and task cursor pagination candidate
+
+- Current main remains on the compatibility list endpoints `GET /projects` and `GET /tasks`, each returning a bounded first slice; the Flutter projects/tasks screens previously did not expose subsequent pages.
+- Candidate branch: `feature/cursor-pagination-projects-tasks-2026-12-19`. It adds `/projects/page` and `/tasks/page`, stable `(created_at, id)` keyset cursors, typed Flutter page DTOs and load-more controls. Legacy list endpoints are retained unchanged.
+- Regression coverage forces tied creation timestamps to exercise the UUID tie-breaker and checks no duplicate/lost rows across multiple pages; Flutter tests cover page parsing, query parameters and load-more UI.
+- This is a candidate, not a main-branch capability, until the PR is created, exact-head CI passes and it is reviewed/merged.
