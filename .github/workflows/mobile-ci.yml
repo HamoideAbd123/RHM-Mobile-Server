@@ -170,6 +170,7 @@ jobs:
           "${AAPT}" dump badging "${APK}" | grep -F "package: name='com.rhm.rhm_mobile.debug'"
           "${AAPT}" dump permissions "${APK}" | grep -F "android.permission.REQUEST_INSTALL_PACKAGES"
           "${AAPT}" dump permissions "${APK}" | grep -F "android.permission.POST_NOTIFICATIONS"
+          "${AAPT}" dump permissions "${APK}" | grep -F "android.permission.ACCESS_NETWORK_STATE"
 
       - name: Upload test APK
         uses: actions/upload-artifact@v4
