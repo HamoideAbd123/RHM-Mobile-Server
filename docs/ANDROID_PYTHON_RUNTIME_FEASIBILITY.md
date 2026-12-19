@@ -1,3 +1,8 @@
+> **HISTORICAL ASSESSMENT — SUPERSEDED BY THE IMPLEMENTED EMBEDDED RUNTIME.**  
+> This document records the 2026-11-20 feasibility stage, when Termux/PRoot and PostgreSQL were still the transitional phone runtime and Chaquopy was only a candidate. Those statements are not the current architecture. The current Android app embeds CPython through Chaquopy, hosts FastAPI on loopback, uses app-private SQLite and file blobs, and does not require Termux/PRoot/PostgreSQL. Use [AGENTS.md](../AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [STATUS.md](STATUS.md) and [ROADMAP.md](ROADMAP.md) for current decisions. The remaining device acceptance gates are tracked separately; this historical document is retained for decision history only.
+
+---
+
 # Android Python runtime feasibility
 
 **Assessment date:** 2026-11-20  
