@@ -78,7 +78,9 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
         _nextBefore = page.nextBefore;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = workspaceErrorText(e));
+      if (mounted && _loadEpoch == requestEpoch) {
+        setState(() => _error = workspaceErrorText(e));
+      }
     } finally {
       if (mounted && _loadEpoch == requestEpoch) {
         setState(() => _loadingMore = false);
