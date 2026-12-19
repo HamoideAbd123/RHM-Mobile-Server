@@ -19,6 +19,7 @@ class _RhmAppUpdateScreenState extends State<RhmAppUpdateScreen> {
   bool _checking = false;
   bool _downloading = false;
   bool _automaticChecksEnabled = true;
+  bool _wifiOnlyDownloadsEnabled = false;
   bool _testingNotification = false;
   double? _downloadProgress;
   DateTime? _lastCheckedAt;
@@ -42,11 +43,13 @@ class _RhmAppUpdateScreenState extends State<RhmAppUpdateScreen> {
       final values = await Future.wait<Object>([
         PackageInfo.fromPlatform(),
         RhmAppUpdatePreferences.instance.isAutomaticCheckEnabled(),
+        RhmAppUpdatePreferences.instance.isWifiOnlyDownloadsEnabled(),
       ]);
       if (!mounted) return;
       setState(() {
         _packageInfo = values[0] as PackageInfo;
         _automaticChecksEnabled = values[1] as bool;
+        _wifiOnlyDownloadsEnabled = values[2] as bool;
         _loading = false;
       });
     } catch (error) {
@@ -79,6 +82,31 @@ class _RhmAppUpdateScreenState extends State<RhmAppUpdateScreen> {
       setState(() {
         _automaticChecksEnabled = previous;
         _error = 'تعذر حفظ إعداد الفحص التلقائي: $error';
+      });
+    }
+  }
+
+  Future<void> _setWifiOnlyDownloads(bool enabled) async {
+    final previous = _wifiOnlyDownloadsEnabled;
+    setState(() {
+      _wifiOnlyDownloadsEnabled = enabled;
+      _error = null;
+      _status = null;
+    });
+    try {
+      await RhmAppUpdatePreferences.instance
+          .setWifiOnlyDownloadsEnabled(enabled);
+      if (!mounted) return;
+      setState(() {
+        _status = enabled
+            ? 'تم تفعيل شرط Wi-Fi لتنزيل APK. يعيد RHM التحقق أثناء استقبال البيانات ويلغي التنزيل إذا لم يعد اتصال Wi-Fi مؤكداً.'
+            : 'تم إيقاف شرط Wi-Fi لتنزيل APK.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _wifiOnlyDownloadsEnabled = previous;
+        _error = 'تعذر حفظ إعداد Wi-Fi فقط: $error';
       });
     }
   }
@@ -125,6 +153,7 @@ class _RhmAppUpdateScreenState extends State<RhmAppUpdateScreen> {
     try {
       await _updater.downloadAndInstall(
         update,
+        wifiOnly: _wifiOnlyDownloadsEnabled,
         onProgress: (received, total) {
           if (!mounted) return;
           setState(() {
@@ -244,6 +273,26 @@ class _RhmAppUpdateScreenState extends State<RhmAppUpdateScreen> {
                     onChanged: _checking || _downloading
                         ? null
                         : _setAutomaticChecks,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: SwitchListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    secondary: const Icon(Icons.wifi),
+                    title: const Text('تنزيل APK عبر Wi-Fi فقط'),
+                    subtitle: const Text(
+                      'يتحقق RHM من اتصال Wi-Fi قبل التنزيل وأثناء استقبال البيانات. '
+                      'إذا تعذر تأكيد Wi-Fi يتوقف التنزيل ويحتفظ بالجزء الآمن للاستكمال لاحقاً. '
+                      'قد تكون بعض البيانات قيد النقل لحظة تغيّر الشبكة.',
+                    ),
+                    value: _wifiOnlyDownloadsEnabled,
+                    onChanged: _downloading
+                        ? null
+                        : _setWifiOnlyDownloads,
                   ),
                 ),
                 const SizedBox(height: 14),

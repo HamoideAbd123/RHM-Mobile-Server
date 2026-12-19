@@ -510,12 +510,32 @@ class RhmUpdateService {
     return fields.first.toLowerCase();
   }
 
+  Future<void> _requireWifiConnection() async {
+    bool connectedToWifi = false;
+    try {
+      connectedToWifi =
+          await _signerChannel.invokeMethod<bool>('isWifiConnected') ?? false;
+    } on PlatformException {
+      connectedToWifi = false;
+    } on MissingPluginException {
+      connectedToWifi = false;
+    }
+    if (!connectedToWifi) {
+      throw const RhmUpdateException(
+        'تم تفعيل تنزيل Wi-Fi فقط، لكن Android لم يؤكد اتصال Wi-Fi. '
+        'اتصل بشبكة Wi-Fi ثم أعد المحاولة.',
+      );
+    }
+  }
+
   Future<File> downloadVerifiedApk(
     RhmUpdate update, {
     RhmUpdateProgressCallback? onProgress,
+    bool wifiOnly = false,
   }) async {
     if (_closed) throw const RhmUpdateException('خدمة التحديث مغلقة.');
     _cancelRequested = false;
+    if (wifiOnly) await _requireWifiConnection();
     final cancellation = Completer<void>();
     _activeDownloadCancellation = cancellation;
     try {
@@ -598,6 +618,7 @@ class RhmUpdateService {
         initialBytes: offset,
         totalBytes: update.apkSize,
         onProgress: onProgress,
+        requireWifiOnly: wifiOnly,
       );
     }
 
@@ -625,6 +646,7 @@ class RhmUpdateService {
     if (await apk.exists()) await apk.delete();
     final verifiedApk = await partial.rename(apk.path);
     try {
+      if (wifiOnly) await _requireWifiConnection();
       await _verifySignedReleaseManifest(
         update,
         apk: verifiedApk,
@@ -653,6 +675,7 @@ class RhmUpdateService {
     required int initialBytes,
     required int totalBytes,
     RhmUpdateProgressCallback? onProgress,
+    bool requireWifiOnly = false,
   }) async {
     if (_cancelRequested) throw const RhmUpdateCancelledException();
     final sink = partial.openWrite(mode: append ? FileMode.append : FileMode.write);
@@ -661,7 +684,19 @@ class RhmUpdateService {
     var received = initialBytes;
     _activeDownloadCompleter = completer;
 
-    subscription = response.stream.timeout(apkChunkIdleTimeout).listen(
+    Stream<List<int>> guardedStream = response.stream;
+    if (requireWifiOnly) {
+      var lastWifiCheckBytes = initialBytes;
+      guardedStream = guardedStream.asyncMap((chunk) async {
+        if (received == initialBytes ||
+            received + chunk.length - lastWifiCheckBytes >= 1024 * 1024) {
+          await _requireWifiConnection();
+          lastWifiCheckBytes = received + chunk.length;
+        }
+        return chunk;
+      });
+    }
+    subscription = guardedStream.timeout(apkChunkIdleTimeout).listen(
       (chunk) {
         if (_cancelRequested) {
           unawaited(subscription?.cancel());
@@ -915,11 +950,16 @@ class RhmUpdateService {
   Future<void> downloadAndInstall(
     RhmUpdate update, {
     RhmUpdateProgressCallback? onProgress,
+    bool wifiOnly = false,
   }) async {
     if (!Platform.isAndroid) {
       throw UnsupportedError('تحديث APK متاح على Android فقط.');
     }
-    final apk = await downloadVerifiedApk(update, onProgress: onProgress);
+    final apk = await downloadVerifiedApk(
+      update,
+      onProgress: onProgress,
+      wifiOnly: wifiOnly,
+    );
     try {
       await verifyInstalledSigningIdentity(apk.path);
       if (_cancelRequested) {
@@ -1040,6 +1080,7 @@ class RhmAppUpdatePreferences {
 
   static final RhmAppUpdatePreferences instance = RhmAppUpdatePreferences._();
   static const _automaticChecksKey = 'rhm.app_update.automatic_checks_enabled';
+  static const _wifiOnlyDownloadsKey = 'rhm.app_update.wifi_only_downloads';
 
   final FlutterSecureStorage _storage = const FlutterSecureStorage(
     aOptions: AndroidOptions(
@@ -1062,6 +1103,23 @@ class RhmAppUpdatePreferences {
   Future<void> setAutomaticCheckEnabled(bool enabled) async {
     await _storage.write(
       key: _automaticChecksKey,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+
+  Future<bool> isWifiOnlyDownloadsEnabled() async {
+    try {
+      return await _storage.read(key: _wifiOnlyDownloadsKey) == 'true';
+    } catch (_) {
+      // A storage failure must not silently weaken a previously selected
+      // Wi-Fi-only restriction. Fail closed until the setting can be read.
+      return true;
+    }
+  }
+
+  Future<void> setWifiOnlyDownloadsEnabled(bool enabled) async {
+    await _storage.write(
+      key: _wifiOnlyDownloadsKey,
       value: enabled ? 'true' : 'false',
     );
   }
