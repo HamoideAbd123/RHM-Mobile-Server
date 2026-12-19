@@ -591,7 +591,7 @@ void main() {
 
     test('rejects an allowlisted CDN on a nonstandard redirect port before contact', () async {
       final bytes = _apkBytes();
-      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
       final update = RhmUpdateService.parseRelease(
         _releaseForApk(bytes, checksumText),
         currentVersion: '0.1.5',
