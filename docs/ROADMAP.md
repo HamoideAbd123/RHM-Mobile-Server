@@ -1,7 +1,7 @@
 # RHM Mobile Server roadmap
 
 **Review date:** 2026-12-19  
-**Main SHA:** `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`  
+**Main SHA:** `0e7c81de31e0c27b3053473fd0630258a638f76a`  
 **App version:** `0.1.14+15`  
 **Product scope:** standalone Android runtime, app-private SQLite and cloud AI inference.
 
@@ -30,7 +30,7 @@
 
 ## CI baseline
 
-Current main `1f3a08d5c4bef4be5a049401b21f24ee750ddfac` includes merged PRs #53–#57. PR #57 exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed both jobs; post-merge main CI [#50527750489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527750489) is running (Python passed, Kotlin runtime tests in progress). Exact-head evidence for merged hardening is listed in [STATUS.md](STATUS.md).
+Current main `0e7c81de31e0c27b3053473fd0630258a638f76a` includes merged PRs #53–#57 and PR #59's opt-in Wi-Fi-only APK download guard. PR #59 exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) passed both jobs. Post-merge main CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is running (Python passed; ARM64 Python wheel build in progress). Exact-head evidence for merged hardening is listed in [STATUS.md](STATUS.md).
 
 ## P0 — target-phone acceptance
 
@@ -60,6 +60,12 @@ Current main `1f3a08d5c4bef4be5a049401b21f24ee750ddfac` includes merged PRs #53�
 - [ ] Test microphone permission denial/revocation and app foreground/background transitions.
 - [ ] On the target Huawei/Android device, disconnect all networking and verify that the selected recognition service still returns transcripts with `onDevice: true`; repeat with the local-language pack removed to verify fail-closed behavior. Record Android API level, recognition engine, locale and result. Do not infer offline capability from locale listing or successful initialization alone.
 - [ ] Keep full-duplex voice marked partial until a coordinated provider transport, VAD/turn-boundary logic and physical-device acceptance exist.
+
+## Updater — Wi-Fi-only APK transfer guard (merged)
+
+- PR [#59](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/59) is merged as `0e7c81de31e0c27b3053473fd0630258a638f76a`; exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) passed Python, FastAPI/SQLite, Flutter, Kotlin, Android ARM64 Debug APK and permission checks.
+- The setting is opt-in and persisted. Android confirms the active network has Wi-Fi transport before requesting APK artifacts and rechecks during APK streaming. Unknown network state fails closed; the feature does not bind the entire process to Wi-Fi and bytes already in flight may still arrive after a network transition.
+- Physical tests remain open: setting persistence, download on Wi-Fi, switching to mobile data mid-transfer, resuming after Wi-Fi returns and VPN behavior on Huawei/Android 10.
 
 ## AUD-023 — merged privacy disclosure; offline capability still unverified
 
