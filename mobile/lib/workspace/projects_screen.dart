@@ -17,11 +17,13 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
   bool _hasMore = false;
   String? _nextBefore;
   String? _error;
+  int _loadEpoch = 0;
 
   @override
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
+    final requestEpoch = ++_loadEpoch;
     setState(() {
       _loading = true;
       _loadingMore = false;
@@ -31,7 +33,7 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
     });
     try {
       final page = await widget.api.listProjectsPage();
-      if (mounted) {
+      if (mounted && _loadEpoch == requestEpoch) {
         setState(() {
           _items = page.items;
           _hasMore = page.hasMore;
@@ -39,22 +41,27 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _error = workspaceErrorText(e));
+      if (mounted && _loadEpoch == requestEpoch) {
+        setState(() => _error = workspaceErrorText(e));
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && _loadEpoch == requestEpoch) {
+        setState(() => _loading = false);
+      }
     }
   }
 
   Future<void> _loadMore() async {
     final cursor = _nextBefore;
     if (_loading || _loadingMore || !_hasMore || cursor == null) return;
+    final requestEpoch = _loadEpoch;
     setState(() {
       _loadingMore = true;
       _error = null;
     });
     try {
       final page = await widget.api.listProjectsPage(before: cursor);
-      if (!mounted) return;
+      if (!mounted || _loadEpoch != requestEpoch) return;
       final existingIds = _items.map((item) => item.id).toSet();
       setState(() {
         _items.addAll(page.items.where((item) => existingIds.add(item.id)));
@@ -64,7 +71,9 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = workspaceErrorText(e));
     } finally {
-      if (mounted) setState(() => _loadingMore = false);
+      if (mounted && _loadEpoch == requestEpoch) {
+        setState(() => _loadingMore = false);
+      }
     }
   }
 
