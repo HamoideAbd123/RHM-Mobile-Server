@@ -52,7 +52,7 @@ jobs:
 
       - name: Lint Android-owned Python adapters, migrations, tests and scripts
         run: >
-          ruff check
+          ruff check --select E4,E7,E9,F,I
           mobile/android/python/rhm_android_*.py
           mobile/android/python/rhm_android_migrations
           mobile/android/python-tests
