@@ -74,6 +74,15 @@ Skills are task guidance, not executable dependencies. Do not add skill files to
   SQLite-safe strategy.
 - Test fresh database creation, supported upgrades, repeated initialization, constraints,
   transactions, and concurrent operations relevant to the change.
+- The supported Android migration graph has sibling starting revisions
+  `0002_memory_quality` and `0002_conversations_preferences`, which join at
+  `0003_android_conversation_merge`. Every migration-graph change must retain independent
+  upgrade regression tests from **both** branch heads to
+  `0009_android_agent_action_authorizations`.
+- Seed representative rows before each upgrade (at minimum Memory, Conversation, and
+  ConversationMessage) and assert that IDs, content, scope, quality/deduplication fields,
+  foreign keys, and the final single Alembic revision are preserved. Schema-existence-only
+  assertions are not sufficient for migration acceptance.
 
 ## 5. Core source and dependency discipline
 
@@ -130,6 +139,10 @@ For every non-trivial task:
 5. Add or update tests for success, invalid input, authorization/scope, failure paths, and relevant
    concurrency/security behavior.
 6. Run the narrowest relevant tests first, then broader checks where feasible.
+   The Android Python CI uses pinned Ruff `0.17.8`: correctness/import checks on the
+   Android-owned adapters, migrations, tests and scripts (`E4,E7,E9,F`), plus undefined /
+   local-unbound name checks (`F821,F823`) on the vendored Core Android source slice. Do not
+   auto-fix or reformat the pinned Core source as part of this gate.
 7. Review the final diff for secrets, accidental architecture changes, migration hazards, and
    stale documentation.
 8. Report exactly what changed, what tests ran, their actual outcomes, and what remains unverified.
