@@ -108,6 +108,47 @@ class AndroidServerTests(unittest.TestCase):
         self.assertIn("Before backup", names)
         self.assertNotIn("After backup", names)
 
+    def test_database_snapshot_rejects_multiple_alembic_revisions(self):
+        import sqlite3
+
+        database_path = self.app.state.core_store.database_path
+        self.app.state.core_store.close()
+        snapshot_path = Path(self.temp_dir.name) / "multiple-revisions.sqlite"
+        export_database_snapshot(database_path, snapshot_path)
+
+        with sqlite3.connect(snapshot_path) as connection:
+            connection.execute(
+                "INSERT INTO alembic_version (version_num) VALUES (?)",
+                ("0002_memory_quality",),
+            )
+            connection.commit()
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "exactly one Alembic revision",
+        ):
+            _inspect_database_snapshot(snapshot_path)
+
+        # The public restore entry point must reject the same invalid snapshot
+        # before touching the existing live database.
+        with self.assertRaisesRegex(
+            ValueError,
+            "exactly one Alembic revision",
+        ):
+            restore_database_snapshot(snapshot_path, database_path)
+
+        with sqlite3.connect(database_path) as connection:
+            self.assertEqual(
+                connection.execute("PRAGMA integrity_check").fetchone()[0],
+                "ok",
+            )
+            self.assertEqual(
+                len(connection.execute("SELECT version_num FROM alembic_version").fetchall()),
+                1,
+            )
+
+        self.app.state.core_store.initialize()
+
     def test_invalid_database_snapshot_does_not_replace_live_database(self):
         import sqlite3
 

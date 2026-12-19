@@ -77,10 +77,14 @@ def _inspect_database_snapshot(path: str | os.PathLike[str]) -> dict:
             integrity = connection.execute("PRAGMA integrity_check").fetchone()
             if not integrity or integrity[0] != "ok":
                 raise ValueError("Database backup integrity check failed")
-            revision = connection.execute(
-                "SELECT version_num FROM alembic_version LIMIT 1"
-            ).fetchone()
-            revision_value = str(revision[0]) if revision else ""
+            revisions = connection.execute(
+                "SELECT version_num FROM alembic_version"
+            ).fetchall()
+            if len(revisions) != 1:
+                raise ValueError(
+                    "Database backup must contain exactly one Alembic revision"
+                )
+            revision_value = str(revisions[0][0])
             if revision_value not in SUPPORTED_DATABASE_REVISIONS:
                 raise ValueError("Database backup schema revision is not supported")
             required_tables = {
