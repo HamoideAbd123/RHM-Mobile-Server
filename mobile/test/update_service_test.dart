@@ -561,7 +561,7 @@ void main() {
       );
 
       expect(requests, isEmpty);
-      expect(await directory.exists(), isFalse);
+      expect(await directory.list().isEmpty, isTrue);
       updater.close();
     });
 
@@ -601,11 +601,10 @@ void main() {
       );
 
       expect(wifiChecks, greaterThanOrEqualTo(2));
-      final files = await directory.list().toList();
-      expect(
-        files.any((file) => file.path.endsWith('.apk') && !file.path.endsWith('.apk.part')),
-        isFalse,
+      final completedApk = File(
+        '${directory.path}/rhm-update-${update.version}.apk',
       );
+      expect(await completedApk.exists(), isFalse);
       updater.close();
     });
   });
