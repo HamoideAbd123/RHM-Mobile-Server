@@ -20,11 +20,11 @@
 | Capability | Method and path | Status |
 |---|---|---|
 | Projects | `GET/POST /projects`, `GET/POST /api/v1/projects` | Merged baseline: list and create. |
-| Project cursor page | `GET /projects/page`, `GET /api/v1/projects/page` | Candidate: stable keyset pagination by `created_at DESC, id DESC`; `limit` 1–100 and opaque `before` cursor. Legacy list response remains an array. |
+| Project cursor page | `GET /projects/page`, `GET /api/v1/projects/page` | PR #54 candidate (exact-head CI passed; not merged): stable keyset pagination by `created_at DESC, id DESC`; `limit` 1–100 and opaque `before` cursor. Legacy list response remains an array. |
 | Project context | `GET /projects/{project_name}/context` and versioned alias | Proposed: invokes Core's project-context compiler. |
 | Project update | `PATCH /projects/{project_id}` and versioned alias | Proposed: rename, description update/clear and active/archive status. Rename updates existing conversation project scopes. |
 | Tasks | `GET/POST /tasks`, `GET/POST /api/v1/tasks` | Merged baseline: list and create. |
-| Task cursor page | `GET /tasks/page`, `GET /api/v1/tasks/page` | Candidate: stable keyset pagination by `created_at DESC, id DESC`, optional `project_name` filter, `limit` 1–100 and opaque `before` cursor. Legacy list response remains an array. |
+| Task cursor page | `GET /tasks/page`, `GET /api/v1/tasks/page` | PR #54 candidate (exact-head CI passed; not merged): stable keyset pagination by `created_at DESC, id DESC`, optional `project_name` filter, `limit` 1–100 and opaque `before` cursor. Legacy list response remains an array. |
 | Task update | `PATCH /tasks/{task_id}` and versioned alias | Proposed: title, description (including explicit null), status and priority. |
 | Task delete | `DELETE /tasks/{task_id}` and versioned alias | Proposed: JSON body requires `{"confirm": true}`. |
 | Memory | `GET/POST /memories`, `GET /memories/search`, `GET/PATCH/DELETE /memories/{memory_id}` and versioned aliases | Merged baseline; delete requires explicit confirmation. |
