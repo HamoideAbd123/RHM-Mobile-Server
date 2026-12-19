@@ -171,6 +171,8 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
         self.assertFalse(result["can_execute"])
         self.assertIn("no external changes", result["result"])
         generate.assert_called_once()
+        self.assertIsNone(generate.call_args.kwargs["project_name"])
+        self.assertFalse(generate.call_args.kwargs["include_relevant_memories"])
         prompt = generate.call_args.args[0] if generate.call_args.args else ""
         self.assertIn("project.context", prompt)
         self.assertIn("No more tools are available", prompt)
