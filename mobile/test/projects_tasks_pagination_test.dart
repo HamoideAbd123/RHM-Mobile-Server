@@ -17,17 +17,12 @@ void main() {
     tester,
   ) async {
     var pageCalls = 0;
-    final seenRequests = <String>[];
+    final seenRequests = <http.Request>[];
     final api = RhmApiClient(
       serverUrl: 'http://127.0.0.1:8000',
       token: _token,
       httpClient: MockClient((request) async {
-        seenRequests.add(
-          '${request.method} ${request.url} auth=${request.headers['authorization']}',
-        );
-        expect(request.headers['authorization'], 'Bearer $_token');
-        expect(request.url.path, '/projects/page');
-        expect(request.url.queryParameters['limit'], '50');
+        seenRequests.add(request);
         pageCalls++;
         if (pageCalls == 1) {
           expect(request.url.queryParameters.containsKey('before'), isFalse);
@@ -73,6 +68,11 @@ void main() {
       hasLength(1),
       reason: 'project page request diagnostics: ${seenRequests.join(' | ')}',
     );
+    final firstRequest = seenRequests.single;
+    expect(firstRequest.method, 'GET');
+    expect(firstRequest.url.path, '/projects/page');
+    expect(firstRequest.url.queryParameters['limit'], '50');
+    expect(firstRequest.headers['authorization'], 'Bearer $_token');
     expect(
       find.textContaining('تعذر إكمال العملية.'),
       findsNothing,
