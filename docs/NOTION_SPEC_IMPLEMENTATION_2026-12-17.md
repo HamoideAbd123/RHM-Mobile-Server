@@ -79,6 +79,6 @@ No requirement is complete merely because it appears in Notion or this matrix. I
 
 | Requirement | Evidence / state | Acceptance boundary |
 |---|---|---|
-| Runtime SQLite schema reporting must reject an empty or multi-head Alembic state | PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) changes `AndroidCoreStore.schema_revision` to require exactly one revision row; regression test covers zero rows, multiple rows and recovery to the supported revision. | Candidate only. Exact-head CI [#50475296697](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475296697) must pass all jobs; then review and merge. |
+| Runtime SQLite schema reporting must reject an empty or multi-head Alembic state | PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) changes `AndroidCoreStore.schema_revision` to require exactly one supported Android revision (`0009_android_agent_action_authorizations`); regression test covers zero rows, an unsupported single revision, multiple rows and recovery to the supported revision. | Candidate only. Exact-head CI [#50475296697](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475296697) must pass all jobs; then review and merge. |
 
 This is consistent with the already merged backup/restore policy requiring exactly one supported Alembic revision. It does not alter migrations or the pinned Core source. Ordinary ChatService transaction-lifetime finding AUD-015 remains open and is not fixed by this candidate.
