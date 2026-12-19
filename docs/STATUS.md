@@ -70,7 +70,7 @@ The following are not certified by CI and remain required on the target Android 
 
 ## Open review queue
 
-No Mobile pull requests were open at this snapshot. PR [#60](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/60) is merged as `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`; it documents that restore replaces the SQLite database and local file tree, that post-backup RHM changes are not retained, and that secure provider API keys are excluded and remain unchanged. Native passphrase validation is centralized at 12–1,024 characters. The Wi-Fi-only updater's real-device Wi-Fi/cellular/VPN acceptance remains open.
+Immediately after PR #60, no Mobile pull requests were open. This documentation reconciliation is now proposed as Draft PR [#61](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/61); it is not merged. PR [#60](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/60) is merged as `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`; it documents that restore replaces the SQLite database and local file tree, that post-backup RHM changes are not retained, and that secure provider API keys are excluded and remain unchanged. Native passphrase validation is centralized at 12–1,024 characters. The Wi-Fi-only updater's real-device Wi-Fi/cellular/VPN acceptance remains open.
 
 ## Deferred by product decision
 
