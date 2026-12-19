@@ -181,11 +181,22 @@ class AndroidCoreStore:
 
     @staticmethod
     def _decode_page_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
-        if not isinstance(cursor, str) or not cursor or len(cursor) > 512:
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        if (
+            not isinstance(cursor, str)
+            or not cursor
+            or len(cursor) > 512
+            or any(character not in alphabet for character in cursor)
+        ):
             raise ValueError("Invalid page cursor")
         try:
             padded = cursor + ("=" * (-len(cursor) % 4))
-            raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+            encoded = base64.b64decode(
+                padded.encode("ascii"),
+                altchars=b"-_",
+                validate=True,
+            )
+            raw = encoded.decode("utf-8")
             timestamp, item_id = raw.rsplit("|", 1)
             return datetime.fromisoformat(timestamp), uuid.UUID(item_id)
         except (ValueError, UnicodeError, binascii.Error):
