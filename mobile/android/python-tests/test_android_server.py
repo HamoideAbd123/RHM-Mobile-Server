@@ -148,14 +148,24 @@ class AndroidServerTests(unittest.TestCase):
 
         self.app.state.core_store.initialize()
 
-    def test_runtime_schema_revision_rejects_empty_and_multiple_revisions(self):
+    def test_runtime_schema_revision_rejects_empty_unsupported_and_multiple_revisions(self):
         store = self.app.state.core_store
         expected_revision = "0009_android_agent_action_authorizations"
+        unsupported_revision = "0002_memory_quality"
 
         with store.engine.begin() as connection:
             connection.exec_driver_sql("DELETE FROM alembic_version")
 
-        with self.assertRaisesRegex(RuntimeError, "exactly one Alembic revision"):
+        with self.assertRaisesRegex(RuntimeError, "supported Android schema revision"):
+            _ = store.schema_revision
+
+        with store.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "INSERT INTO alembic_version (version_num) VALUES (?)",
+                (unsupported_revision,),
+            )
+
+        with self.assertRaisesRegex(RuntimeError, "supported Android schema revision"):
             _ = store.schema_revision
 
         with store.engine.begin() as connection:
@@ -163,18 +173,14 @@ class AndroidServerTests(unittest.TestCase):
                 "INSERT INTO alembic_version (version_num) VALUES (?)",
                 (expected_revision,),
             )
-            connection.exec_driver_sql(
-                "INSERT INTO alembic_version (version_num) VALUES (?)",
-                ("0002_memory_quality",),
-            )
 
-        with self.assertRaisesRegex(RuntimeError, "exactly one Alembic revision"):
+        with self.assertRaisesRegex(RuntimeError, "supported Android schema revision"):
             _ = store.schema_revision
 
         with store.engine.begin() as connection:
             connection.exec_driver_sql(
                 "DELETE FROM alembic_version WHERE version_num = ?",
-                ("0002_memory_quality",),
+                (unsupported_revision,),
             )
 
         self.assertEqual(store.schema_revision, expected_revision)
