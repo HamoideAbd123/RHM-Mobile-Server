@@ -107,3 +107,15 @@ PR #40 supersedes the earlier Chat/PTT candidate branches. PR #44 supersedes the
 | Main CI | Run [#50373350839](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50373350839) passed on main `ca7f6049c927dabf63a4e0292d60f1c84a76d289`. | Physical-device acceptance is separate. |
 | Signed updater candidate | PR #44 head `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`; exact-head run [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) passed all automated jobs, including Python/FastAPI/SQLite, signer tests, Flutter, Kotlin and ARM64 Debug APK packaging. | Independent source/security review, production signing-key continuity and update-in-place data-preservation test on the target phone. PR remains open/unmerged. |
 | Stable production release | No production release is certified by these CI runs. | Do not tag or publish until target-phone acceptance and original signer continuity are evidenced. |
+
+
+## Engineering hardening evidence — 2026-12-19
+
+| Requirement / finding | Candidate evidence | Exact-head state | Remaining acceptance |
+|---|---|---|---|
+| Updater redirect trust boundary | PR #44 validates every HTTPS redirect hop against host and port allowlists; adds nonstandard-port redirect regression. | Head `89f6be3f833555099e562099e81013d9f89d9efd`; run [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) queued. | Full CI, security review and production update-in-place on target phone. |
+| Python static analysis | PR #45 adds Ruff 0.17.8 for Android-owned adapters/tests/scripts plus F821/F823 on pinned Core Android source. | Head `80ead3725f627f28456e433fda0457b918528437`; Ruff jobs passed, host suite passed; run [#50464565134](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464565134) remains in progress. | Remaining ARM64, Flutter, Kotlin and APK gates; physical-device acceptance. |
+| SQLite migration preservation | PR #46 seeds a pre-existing conversation/message/memory at `0002_conversations_preferences` and verifies rows survive merge to revision `0009`. | Head `11f9561275b95fd05b48f3a048b5ca5e3dd44939`; host suite passed in [#50464309777](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464309777); remaining CI in progress. | Full CI and physical-device interrupted-upgrade/backup/restore. |
+| Agent project-context boundary | PR #47 uses only the approved Tool Gateway context result, disables extra memory lookup, and asserts no open DB transaction at provider invocation. | Head `b80311c4450e71c4b5398dd6aaa0da8c6160d783`; host suite passed in [#50464850335](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50464850335); remaining CI in progress. | Full CI, grant revocation and provider/cancellation tests on device. |
+
+These PRs are candidates and remain unmerged. The existing Core source pin and production data are unchanged.
