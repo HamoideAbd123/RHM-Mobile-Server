@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -158,4 +159,124 @@ void main() {
     expect(taskPageCalls, 2);
     api.close();
   });
+  testWidgets('ignores an old task page after changing project filter', (
+    tester,
+  ) async {
+    final stalePage = Completer<http.Response>();
+    var initialPageCalls = 0;
+    final api = RhmApiClient(
+      serverUrl: 'http://127.0.0.1:8000',
+      token: _token,
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/projects') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'project-1',
+                'name': 'مشروع أول',
+                'description': null,
+                'status': 'active',
+              },
+              {
+                'id': 'project-2',
+                'name': 'مشروع ثان',
+                'description': null,
+                'status': 'active',
+              },
+            ]),
+            200,
+          );
+        }
+        if (request.url.path == '/tasks/page') {
+          final projectName = request.url.queryParameters['project_name'];
+          final cursor = request.url.queryParameters['before'];
+          if (projectName == null && cursor == null) {
+            initialPageCalls++;
+            return http.Response(
+              jsonEncode({
+                'items': [
+                  {
+                    'id': 'task-initial',
+                    'project_id': 'project-1',
+                    'title': 'مهمة الصفحة الأولى',
+                    'description': null,
+                    'status': 'open',
+                    'priority': 'normal',
+                  },
+                ],
+                'has_more': true,
+                'next_before': 'cursor-old-project-scope',
+              }),
+              200,
+            );
+          }
+          if (projectName == null && cursor != null) {
+            return stalePage.future;
+          }
+          if (projectName == 'مشروع ثان') {
+            return http.Response(
+              jsonEncode({
+                'items': [
+                  {
+                    'id': 'task-new-scope',
+                    'project_id': 'project-2',
+                    'title': 'مهمة النطاق الجديد',
+                    'description': null,
+                    'status': 'open',
+                    'priority': 'high',
+                  },
+                ],
+                'has_more': false,
+                'next_before': null,
+              }),
+              200,
+            );
+          }
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: RhmTasksScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(initialPageCalls, 1);
+    expect(find.text('مهمة الصفحة الأولى'), findsOneWidget);
+
+    await tester.tap(find.text('تحميل المزيد من المهام'));
+    await tester.pump();
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مشروع ثان').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('مهمة النطاق الجديد'), findsOneWidget);
+    stalePage.complete(
+      http.Response(
+        jsonEncode({
+          'items': [
+            {
+              'id': 'task-stale',
+              'project_id': 'project-1',
+              'title': 'نتيجة قديمة لا يجب عرضها',
+              'description': null,
+              'status': 'open',
+              'priority': 'normal',
+            },
+          ],
+          'has_more': false,
+          'next_before': null,
+        }),
+        200,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('مهمة الصفحة الأولى'), findsNothing);
+    expect(find.text('مهمة النطاق الجديد'), findsOneWidget);
+    expect(find.text('نتيجة قديمة لا يجب عرضها'), findsNothing);
+    api.close();
+  });
+
+
 }
