@@ -1,11 +1,11 @@
 # RHM Mobile Server — verified project status
 
 **Verification date:** 2026-12-19  
-**Verified main SHA:** `10bbcea2d4edd819c0bdedf789bb126281ec619c`  
+**Verified main SHA:** `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
-This is the current status snapshot. Main is `10bbcea2d4edd819c0bdedf789bb126281ec619c`; PR #54 (AUD-011 project/task cursor pagination) is merged on top of PR #53. Merge commit CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs on this exact SHA, including Python static analysis, FastAPI/SQLite, Flutter tests/analysis, Kotlin, ARM64 Debug APK build, package identity/permission checks and artifact upload. The merged feature's candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) also passed all jobs. Historical snapshots below must not override this current state.
+This is the current status snapshot. Main is `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`; PRs #53–#56 are merged. Exact-main CI [#50522231489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522231489), attempt 2, passed both jobs on this exact SHA, including Python static analysis, FastAPI/SQLite, Flutter tests/analysis, Kotlin, ARM64 Debug APK build and package identity/permission checks. Earlier pagination candidate/merge CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) and [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) also passed. Historical snapshots below must not override this current state.
 
 ## Current architecture
 
@@ -22,12 +22,15 @@ RHM Mobile is a standalone Android application with Flutter UI, Kotlin lifecycle
 | SQLite migration safety | PR #46 adds seeded data-preservation coverage for both Alembic migration paths through `0009_android_agent_action_authorizations`; PR #53 makes runtime diagnostics require exactly that supported revision. |
 | Backup schema validation | PR #49 requires exactly one supported Alembic revision row; empty, unsupported and multi-head snapshots are rejected. |
 | Provider onboarding | PR #48 adds narrow local key-format hints; ambiguous keys require explicit provider selection and one destination validation request. |
+| Custom provider transport | PR #22 validates all DNS answers and pins discovery/chat/streaming to a selected public IP while preserving Host/SNI and disabling redirects/proxies. Regression tests are in `test_provider_dns_pinning.py`. |
 | Cloud-only provider policy | PR #50 protects the Android cloud-only discovery/routing boundary; local Ollama is not registered. |
 | Signed updater | PR #44 adds a signed release manifest, strict package/platform/ABI/channel/version/hash checks, signer-lineage preflight and per-hop redirect validation. |
 | Python quality gate | PR #51 adds pinned Ruff 0.17.8 checks for Android-owned Python and undefined-name checks for the pinned Core Android source slice. |
 
 ## CI evidence
 
+- **Current main after PRs #53–#56:** CI [#50522231489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522231489), attempt 2, passed both jobs on exact SHA `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`.
+- **Speech privacy disclosure:** PR #57 exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed both jobs on head `7559579a60b6b5452189c46ddfd9271685eaf615`; AUD-023 device acceptance remains open.
 - **PR #53 / runtime revision gate:** exact-head CI [#50475737608](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475737608) passed both jobs and PR #53 was merged as main commit `ab9d08ed6a590eea252c38457e35dcba2017e0e9`.
 - **Current main:** CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed Python static analysis and Flutter/Android ARM64 Debug packaging on exact main SHA `ab9d08ed6a590eea252c38457e35dcba2017e0e9`.
 - **Updater:** PR #44 exact-head CI [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed.
@@ -61,7 +64,7 @@ The following are not certified by CI and remain required on the target Android 
 
 ## Open review queue
 
-The active follow-ups at this snapshot are PR #56 (provider stream cancellation test-only) and PR #55 (documentation reconciliation). PR #54 was merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`; candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed full verification. Merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) also passed both jobs on the merge commit.
+Active review queue: PR [#57](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/57) (AUD-023 speech privacy disclosure) is open and its exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed both jobs; it still needs review and target-device acceptance. PR [#58](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/58) improves full-backup restore disclosure and widget coverage; its branch exact-head checks must pass before merge. The independent main CI [#50522231489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522231489) passed both jobs on the verified main SHA.
 
 ## Deferred by product decision
 
