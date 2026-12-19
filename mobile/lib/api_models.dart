@@ -471,7 +471,10 @@ class RhmProjectPage {
     if (value is! Map<String, dynamic> ||
         value['items'] is! List ||
         value['has_more'] is! bool ||
-        (value['next_before'] != null && value['next_before'] is! String)) {
+        (value['next_before'] != null && value['next_before'] is! String) ||
+        (value['has_more'] == true &&
+            (value['next_before'] is! String ||
+                (value['next_before'] as String).isEmpty))) {
       throw const RhmApiException('Invalid project page returned by RHM.');
     }
     return RhmProjectPage(
@@ -497,7 +500,10 @@ class RhmTaskPage {
     if (value is! Map<String, dynamic> ||
         value['items'] is! List ||
         value['has_more'] is! bool ||
-        (value['next_before'] != null && value['next_before'] is! String)) {
+        (value['next_before'] != null && value['next_before'] is! String) ||
+        (value['has_more'] == true &&
+            (value['next_before'] is! String ||
+                (value['next_before'] as String).isEmpty))) {
       throw const RhmApiException('Invalid task page returned by RHM.');
     }
     return RhmTaskPage(
