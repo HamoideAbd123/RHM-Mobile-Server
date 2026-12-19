@@ -35,6 +35,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  python-quality:
+    name: Python static analysis for Android adapters and tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install pinned Ruff
+        run: python -m pip install --disable-pip-version-check "ruff==0.17.8"
+
+      - name: Lint Android-owned Python adapters, migrations, tests and scripts
+        run: >
+          ruff check
+          mobile/android/python/rhm_android_*.py
+          mobile/android/python/rhm_android_migrations
+          mobile/android/python-tests
+          scripts/*.py
+          scripts/tests/*.py
+
   flutter:
     name: Flutter tests, analysis and Android ARM64 debug build
     runs-on: ubuntu-latest
