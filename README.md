@@ -28,7 +28,7 @@ The pinned Core source is recorded in `mobile/android/python/RHM_CORE_SOURCE_SHA
 
 ## Verified implementation
 
-The latest main commit is `10bbcea2d4edd819c0bdedf789bb126281ec619c`, which merges PR #54 (AUD-011 project/task cursor pagination) on top of PR #53 schema hardening. Application version remains `0.1.14+15`; this feature merge does not publish or tag a release. Merge commit CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) is validating the new main head; Python static analysis has passed and Flutter/Android ARM64 packaging is in progress.
+The latest main commit is `10bbcea2d4edd819c0bdedf789bb126281ec619c`, which merges PR #54 (AUD-011 project/task cursor pagination) on top of PR #53 schema hardening. Main merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs, including Python static analysis, FastAPI/SQLite, Flutter tests/analysis, Kotlin tests and Android ARM64 Debug packaging/package identity. Application version remains `0.1.14+15`; no production tag or version bump was created.
 
 Merged implementation includes:
 
@@ -50,7 +50,7 @@ See [docs/STATUS.md](docs/STATUS.md), [the Notion specification implementation m
 
 ## Project and task cursor pagination — AUD-011 (merged)
 
-PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) is merged into `main` as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. It adds authenticated cursor-paginated project/task endpoints and Flutter “load more” controls without changing legacy array endpoints. Stable `(created_at, id)` ordering, strict opaque-cursor validation, bounded page sizes, refresh/filter race handling, and UTF-8 Arabic test fixtures are covered. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed both Python static analysis and the full Flutter/Android ARM64 pipeline, including Kotlin tests, Debug APK package/permission verification and artifact upload. Main merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) is in progress; Python static analysis passed.
+PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) is merged into `main` as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. It adds authenticated cursor-paginated project/task endpoints and Flutter “load more” controls without changing legacy array endpoints. Stable `(created_at, id)` ordering, strict opaque-cursor validation, bounded page sizes, refresh/filter race handling, and UTF-8 Arabic test fixtures are covered. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed both Python static analysis and the full Flutter/Android ARM64 pipeline, including Kotlin tests, Debug APK package/permission verification and artifact upload. Main merge CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed all jobs.
 
 ## Remaining acceptance and release gates
 
