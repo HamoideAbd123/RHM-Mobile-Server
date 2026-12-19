@@ -764,8 +764,8 @@ extension _ChatScreenConnection on _ChatScreenState {
                   return;
                 }
                 if (selectedType == 'auto' &&
-                    !key.startsWith('AIza') &&
-                    !key.startsWith('sk-proj-')) {
+                    classifyProviderKeyFormat(key) ==
+                        ProviderKeyFormatHint.ambiguous) {
                   setDialogState(() => dialogError =
                       'لم يمكن تحديد المزوّد بثقة. اختر OpenAI أو DeepSeek أو المزوّد المناسب.');
                   return;
@@ -789,7 +789,7 @@ extension _ChatScreenConnection on _ChatScreenState {
       if (saved != true) return;
       final apiKey = keyController.text.trim();
       final providerType = selectedType == 'auto'
-          ? (apiKey.startsWith('AIza') ? 'gemini' : 'openai')
+          ? providerIdForKeyFormatHint(classifyProviderKeyFormat(apiKey))!
           : selectedType;
 
       if (providerType == 'custom') {
