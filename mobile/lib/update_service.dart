@@ -369,8 +369,7 @@ class RhmUpdateService {
           ..followRedirects = false
           ..maxRedirects = 0
           ..persistentConnection = request.persistentConnection
-          ..headers.addAll(request.headers)
-          ..bodyBytes = request.bodyBytes;
+          ..headers.addAll(request.headers);
 
         final streamed = await _awaitWithCancellation(
           _http.send(outgoingRequest).timeout(timeout),
