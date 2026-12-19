@@ -1,6 +1,6 @@
 # RHM Mobile Server — verified project status
 
-**Verification date:** 2026-12-18  
+**Verification date:** 2026-12-19  
 **Main SHA:** `ca7f6049c927dabf63a4e0292d60f1c84a76d289`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
@@ -59,13 +59,13 @@ Still required on the target Android device:
 - Main declares `0.1.14+15`.
 - Production package: `com.rhm.rhm_mobile`; CI Debug package: `com.rhm.rhm_mobile.debug`.
 - The latest-release endpoint did not return a stable Release; no production APK/checksum pair is verified as published.
-- A SHA-256 sidecar from the same GitHub Release is not independent publisher authentication. PR #44 is the current unmerged candidate adding a detached signed release manifest, strict platform/ABI/channel/minimum-version checks, JKS/PKCS12 signing-tool tests and installed signer-lineage preflight. Exact-head CI [#50387018096](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50387018096) and physical-device update-in-place remain open.
+- A SHA-256 sidecar from the same GitHub Release is not independent publisher authentication. PR #44 is the current unmerged candidate adding a detached signed release manifest, strict platform/ABI/channel/minimum-version checks, JKS/PKCS12 signing-tool tests and installed signer-lineage preflight. Exact-head CI [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) passed every automated job on the current head; independent source/security review and physical-device update-in-place remain open.
 - Production release tagging is blocked until physical-device acceptance, original signer/keystore continuity and update-in-place data preservation are documented. Never generate a replacement signing key merely to make CI pass.
 
 ## Active development PRs
 
 - [PR #40 — cancellable Chat/SSE and push-to-talk](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/40) is merged into main at `ca7f6049c927dabf63a4e0292d60f1c84a76d289`; exact-head CI #50371635955 passed.
-- [PR #44 — signed release manifest and signer continuity](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44), current head `488300d5af133fe4d0797b8f3c78d46af7f7943f`, is open and unmerged. Exact-head CI #50387018096 is in progress. PR #42 was closed as superseded because its branch had diverged from main.
+- [PR #44 — signed release manifest and signer continuity](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44), current head `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`, is open and unmerged. Exact-head CI [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221) passed all automated CI jobs on the current head; independent source/security review and phone acceptance remain open. PR #42 was closed as superseded because its branch had diverged from main.
 
 ## Deferred by product decision
 
@@ -83,8 +83,15 @@ Desktop runtime, multi-device synchronization, Tailscale, Postgres continuity, l
 
 PR #40 is merged into main. Its exact-head CI #50371635955 passed, and main CI #50373350839 passed on the current main SHA. Chat/SSE cancellation and push-to-talk are now part of main; physical Android testing is still required for cancellation latency, Arabic/Sudanese recognition, offline recognition, permissions and lifecycle interruptions.
 
-PR #44 is the active signed-updater candidate. It is based directly on current main, carries platform/ABI/channel/minimum-version metadata and installed signer-lineage verification. Exact-head CI #50387018096 is running on `488300d5af133fe4d0797b8f3c78d46af7f7943f`; host Python/FastAPI/SQLite and manifest/signer tests are being checked. Android wheel, Flutter, Kotlin, ARM64 APK and artifact gates must all pass before merge.
+PR #44 is the active signed-updater candidate. It is based directly on current main, carries platform/ABI/channel/minimum-version metadata and installed signer-lineage verification. Exact-head CI #50389672221 is running on `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe`; host Python/FastAPI/SQLite and manifest/signer tests are being checked. Android wheel, Flutter, Kotlin, ARM64 APK and artifact gates must all pass before merge.
 
 The older Chat candidate PR #31 and updater candidates PR #29 and #42 are superseded/closed. PR #35's PTT work is integrated into PR #40; PR #44 is the active updater review. No stable production release or data-preserving update-in-place test is claimed.
 
 The current Android baseline is ``ca7f6049c927dabf63a4e0292d60f1c84a76d289``, app version `0.1.14+15`. Debug APKs use `com.rhm.rhm_mobile.debug`; production installs use `com.rhm.rhm_mobile`. Do not use a Debug APK to update Production.
+
+
+## Verification refresh — 2026-12-19
+
+- Main remains `ca7f6049c927dabf63a4e0292d60f1c84a76d289`; main CI run [#50373350839](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50373350839) passed on that exact commit.
+- PR [#44](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/44) current head `bcc11e7fdef64f29468e1a7e01858c8f01f13cbe` passed every CI job in exact-head run [#50389672221](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50389672221), including host FastAPI/SQLite tests, JKS/PKCS12 signing, Flutter tests/analyze, Kotlin tests, ARM64 Debug APK and package checks. It remains open and unmerged pending independent review and target-phone acceptance.
+- A green CI run is not proof of production signer continuity or an update installed over the existing production app. No stable production APK release is claimed.
