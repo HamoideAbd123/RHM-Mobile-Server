@@ -215,7 +215,8 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(signerChannel, (call) async {
       if (call.method == 'verifyReleaseManifest' ||
-          call.method == 'verifyUpdateSigner') {
+          call.method == 'verifyUpdateSigner' ||
+          call.method == 'isWifiConnected') {
         return true;
       }
       throw MissingPluginException('Unsupported update-signing method: ${call.method}');
@@ -510,6 +511,100 @@ void main() {
       await expectLater(
         updater.checkForUpdate(currentVersion: '0.1.4'),
         throwsA(isA<RhmUpdateException>()),
+      );
+      updater.close();
+    });
+  });
+
+  group('RhmUpdateService Wi-Fi-only APK download guard', () {
+    late Directory directory;
+
+    setUp(() async {
+      directory = await Directory.systemTemp.createTemp('rhm-wifi-update-test-');
+    });
+
+    tearDown(() async {
+      if (await directory.exists()) await directory.delete(recursive: true);
+    });
+
+    test('fails closed before making a request when Wi-Fi is not confirmed', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      final requests = <Uri>[];
+      final client = MockClient((request) async {
+        requests.add(request.url);
+        fail('Wi-Fi must be confirmed before any download request.');
+      });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, (call) async {
+        if (call.method == 'isWifiConnected') return false;
+        return true;
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update, wifiOnly: true),
+        throwsA(
+          isA<RhmUpdateException>().having(
+            (error) => error.message,
+            'message',
+            contains('Wi-Fi'),
+          ),
+        ),
+      );
+
+      expect(requests, isEmpty);
+      expect(await directory.exists(), isFalse);
+      updater.close();
+    });
+
+    test('stops accepting APK chunks when Wi-Fi is no longer confirmed', () async {
+      final bytes = _apkBytes();
+      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final update = RhmUpdateService.parseRelease(
+        _releaseForApk(bytes, checksumText),
+        currentVersion: '0.1.5',
+      )!;
+      var wifiChecks = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(signerChannel, (call) async {
+        if (call.method == 'isWifiConnected') {
+          wifiChecks++;
+          return wifiChecks == 1;
+        }
+        return true;
+      });
+      final client = MockClient((request) async {
+        if (request.url == update.checksumDownloadUri) {
+          return http.Response(checksumText, 200, request: request);
+        }
+        if (request.url == update.apkDownloadUri) {
+          return http.Response.bytes(bytes, 200, request: request);
+        }
+        fail('Unexpected request while testing Wi-Fi enforcement: ${request.url}');
+      });
+      final updater = RhmUpdateService(
+        httpClient: client,
+        downloadDirectory: directory,
+      );
+
+      await expectLater(
+        updater.downloadVerifiedApk(update, wifiOnly: true),
+        throwsA(isA<RhmUpdateException>()),
+      );
+
+      expect(wifiChecks, greaterThanOrEqualTo(2));
+      final files = await directory.list().toList();
+      expect(
+        files.any((file) => file.path.endsWith('.apk') && !file.path.endsWith('.apk.part')),
+        isFalse,
       );
       updater.close();
     });
