@@ -5,7 +5,7 @@
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
-This is the current status snapshot. Main is `10bbcea2d4edd819c0bdedf789bb126281ec619c`; PR #54 (AUD-011 project/task cursor pagination) is merged on top of PR #53. Merge commit CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) is running on this exact SHA; Python static analysis passed and Flutter/Android ARM64 packaging is in progress. The merged feature's candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed all jobs. Historical snapshots below must not override this current state.
+This is the current status snapshot. Main is `10bbcea2d4edd819c0bdedf789bb126281ec619c`; PR #54 (AUD-011 project/task cursor pagination) is merged on top of PR #53. Merge commit CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed both jobs on this exact SHA, including Python static analysis, FastAPI/SQLite, Flutter tests/analysis, Kotlin, ARM64 Debug APK build, package identity/permission checks and artifact upload. The merged feature's candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) also passed all jobs. Historical snapshots below must not override this current state.
 
 ## Current architecture
 
@@ -61,7 +61,7 @@ The following are not certified by CI and remain required on the target Android 
 
 ## Open review queue
 
-There are no open PRs in the Mobile repository at this snapshot. PR #54 was merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`; its candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed Python, FastAPI/SQLite, Flutter, Kotlin and Android ARM64 Debug package verification. The merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) is the remaining automated post-merge check.
+The active follow-ups at this snapshot are PR #56 (provider stream cancellation test-only) and PR #55 (documentation reconciliation). PR #54 was merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`; candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed full verification. Merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) also passed both jobs on the merge commit.
 
 ## Deferred by product decision
 
@@ -89,4 +89,4 @@ AUD-015 for ordinary Core ChatService remains open. The Agent-specific transacti
 - Main now exposes authenticated `GET /projects/page` and `GET /tasks/page` (including `/api/v1` aliases) with stable keyset cursors; the legacy `GET /projects` and `GET /tasks` array endpoints remain backwards-compatible.
 - PR #54 was reviewed against stable `(created_at, id)` keyset ordering, strict bounded cursors, filter/refresh race handling and the unchanged legacy array contract. Flutter screens now include typed page DTOs and explicit load-more controls.
 - Regression coverage forces tied creation timestamps to exercise the UUID tie-breaker and checks no duplicate/lost rows across multiple pages; Flutter tests cover page parsing, query parameters and load-more UI.
-- PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed all jobs, including Android ARM64 Debug APK package identity and requested permissions. Post-merge main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) is the remaining automated check at this snapshot.
+- PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) and merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) both passed all jobs, including Android ARM64 Debug APK package identity and requested-permission checks.
