@@ -646,6 +646,7 @@ class RhmUpdateService {
     if (await apk.exists()) await apk.delete();
     final verifiedApk = await partial.rename(apk.path);
     try {
+      if (wifiOnly) await _requireWifiConnection();
       await _verifySignedReleaseManifest(
         update,
         apk: verifiedApk,
