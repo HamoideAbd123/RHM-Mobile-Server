@@ -27,8 +27,8 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
     setState(() {
       _loading = true;
       _loadingMore = false;
-      _hasMore = false;
-      _nextBefore = null;
+      // Keep the current cursor while refreshing. If the refresh fails,
+      // the visible previous page must remain pageable.
       _error = null;
     });
     try {
