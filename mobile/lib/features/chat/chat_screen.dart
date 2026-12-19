@@ -36,6 +36,7 @@ import '../../workspace_screens.dart';
 import '../../rhm_primary_navigation.dart';
 import '../../rhm_theme.dart';
 import '../../voice_input_draft.dart';
+import '../../voice_recognition_disclosure.dart';
 
 part 'chat_screen_storage.dart';
 part 'chat_screen_updates.dart';
