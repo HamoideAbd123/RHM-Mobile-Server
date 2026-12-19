@@ -28,7 +28,7 @@ The pinned Core source is recorded in `mobile/android/python/RHM_CORE_SOURCE_SHA
 
 ## Verified implementation
 
-The latest main-branch code baseline is `b7e4ee5d42ff693cb45b698824c9cb352d186796`; the subsequent main commit `549f37e408d78640bef6f58be6f55b5cf446077b` is a documentation reconciliation. The application version is `0.1.14+15`. The baseline main CI run [#50470054598](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50470054598) passed Python static analysis, Flutter tests/analysis and the Android ARM64 Debug build. The latest documentation-only main run [#50474937039](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50474937039) was still running at the time of this README refresh; check the run for its final result.
+The latest main commit is `ab9d08ed6a590eea252c38457e35dcba2017e0e9`, which merged PR #53 and now validates the runtime Alembic state against the single supported Android schema revision. The application version is `0.1.14+15`. Main CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) is running on this exact commit; Python static analysis has passed, while the Flutter/Android ARM64 job is still building the ARM64 `pydantic-core` wheel.
 
 Merged implementation includes:
 
@@ -46,6 +46,11 @@ Merged implementation includes:
 - Pinned Python static analysis for Android-owned code and undefined-name checks for the pinned Core slice (PR #51).
 
 See [docs/STATUS.md](docs/STATUS.md), [the Notion specification implementation matrix](docs/NOTION_SPEC_IMPLEMENTATION_2026-12-17.md), [the roadmap](docs/ROADMAP.md) and [the comprehensive audit](docs/COMPREHENSIVE_APP_AUDIT_2026-12-17.md) for the evidence-based state and remaining acceptance gates.
+
+
+## Cursor pagination candidate — AUD-011
+
+PR candidate work adds authenticated cursor-paginated project/task page endpoints and Flutter “load more” controls without changing the legacy array endpoints. The cursor uses the stable `(created_at, id)` ordering and bounded page sizes; it does not add a migration or edit the pinned Core source. Treat it as pending until its exact-head CI completes and the PR is reviewed/merged.
 
 ## Remaining acceptance and release gates
 
