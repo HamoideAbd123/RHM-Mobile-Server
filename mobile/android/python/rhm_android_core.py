@@ -137,10 +137,14 @@ class AndroidCoreStore:
         if self.engine is None:
             return "uninitialized"
         with self.engine.connect() as connection:
-            revision = connection.execute(
-                text("SELECT version_num FROM alembic_version LIMIT 1")
-            ).scalar_one_or_none()
-        return str(revision or "unknown")
+            revisions = connection.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalars().all()
+        if len(revisions) != 1:
+            raise RuntimeError(
+                "CoreDatabaseRevisionInvalid: expected exactly one Alembic revision"
+            )
+        return str(revisions[0] or "unknown")
 
     def create_project(self, name: str, description: str | None = None) -> dict:
         with self.session() as db:
