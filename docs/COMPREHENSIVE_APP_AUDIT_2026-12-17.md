@@ -86,3 +86,12 @@ This section maps the dated static findings to verified current implementation. 
 - PR #48 — unit-tested local provider-key format hints without ambiguous multi-vendor probing; exact-head CI is running.
 
 A finding is closed only when its stated acceptance criteria pass. PR review/CI status does not replace physical Android, live-provider, backup/restore or update-in-place acceptance.
+
+
+### AUD-028 backup-schema validation follow-up — PR #49
+
+A second backup-validation issue was identified after the earlier audit reconciliation: `_inspect_database_snapshot` used `LIMIT 1` when reading `alembic_version`. That could accept a malformed/multi-head SQLite snapshot if one returned row happened to be supported. PR [#49](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/49) removes the limit, requires exactly one Alembic revision row, and adds a regression test inserting a second row into an otherwise valid snapshot. Current head `a9e83b7d77889f406abf9290d7c30363c52d6397`; host FastAPI/SQLite test has passed in exact-head CI [#50465807934](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465807934), while ARM64 and Flutter/Kotlin/APK gates remain in progress. PR #49 is open/unmerged.
+
+### Architecture documentation correction — legacy Termux material
+
+The older tail of `SECURITY.md` described a Termux RUN_COMMAND bridge, boot monitor and `specialUse` foreground service as if they were current target requirements. This conflicts with the current app: `AndroidManifest.xml.template` does not request the Termux permission, and `RhmEmbeddedPythonRuntime.kt.template` owns in-app Chaquopy startup and explicitly is not a boot service. PR #43 now replaces those stale instructions with the current embedded-runtime boundary. No claim is made that every legacy Termux script in the repository has been removed.
