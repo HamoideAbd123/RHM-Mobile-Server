@@ -1,7 +1,7 @@
 # RHM Mobile Server roadmap
 
 **Review date:** 2026-12-19  
-**Main SHA:** `10bbcea2d4edd819c0bdedf789bb126281ec619c`  
+**Main SHA:** `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9`  
 **App version:** `0.1.14+15`  
 **Product scope:** standalone Android runtime, app-private SQLite and cloud AI inference.
 
@@ -30,7 +30,7 @@
 
 ## CI baseline
 
-Current main `10bbcea2d4edd819c0bdedf789bb126281ec619c` includes merged PR #54 (AUD-011). Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) and merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) both passed all jobs, including Python, FastAPI/SQLite, Flutter, Kotlin, ARM64 Debug APK and package identity checks. Exact-head evidence for merged code hardening is listed in [STATUS.md](STATUS.md).
+Current main `bd8ab775bf4dd40d5e6a21705417d9c29cee20b9` includes merged PRs #53–#56. Exact-main CI [#50522231489](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522231489), attempt 2, passed both Python and Flutter/Android ARM64 jobs, including FastAPI/SQLite, Kotlin and Debug APK/package identity checks. Exact-head evidence for merged code hardening is listed in [STATUS.md](STATUS.md).
 
 ## P0 — target-phone acceptance
 
