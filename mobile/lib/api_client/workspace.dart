@@ -11,6 +11,20 @@ extension RhmWorkspaceApi on RhmApiClient {
     return data.map(RhmProject.fromJson).toList();
   }
 
+  Future<RhmProjectPage> listProjectsPage({
+    int limit = 50,
+    String? before,
+  }) async {
+    final query = <String, String>{'limit': '$limit'};
+    if (before != null && before.isNotEmpty) query['before'] = before;
+    final uri = _endpoint('projects/page').replace(queryParameters: query);
+    final response = await _send(http.Request('GET', uri));
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تحميل صفحة المشاريع (HTTP ${response.statusCode}).');
+    }
+    return RhmProjectPage.fromJson(_decode(response));
+  }
+
   Future<RhmProject> createProject(String name, {String? description}) async {
     final request = http.Request('POST', _endpoint('projects'))
       ..headers['content-type'] = 'application/json'
@@ -95,6 +109,24 @@ extension RhmWorkspaceApi on RhmApiClient {
     final data = _decode(response);
     if (data is! List) throw const RhmApiException('استجابة المهام غير صالحة.');
     return data.map(RhmTask.fromJson).toList();
+  }
+
+  Future<RhmTaskPage> listTasksPage({
+    String? projectName,
+    int limit = 50,
+    String? before,
+  }) async {
+    final query = <String, String>{'limit': '$limit'};
+    if (projectName != null && projectName.isNotEmpty) {
+      query['project_name'] = projectName;
+    }
+    if (before != null && before.isNotEmpty) query['before'] = before;
+    final uri = _endpoint('tasks/page').replace(queryParameters: query);
+    final response = await _send(http.Request('GET', uri));
+    if (response.statusCode != 200) {
+      throw RhmApiException('تعذر تحميل صفحة المهام (HTTP ${response.statusCode}).');
+    }
+    return RhmTaskPage.fromJson(_decode(response));
   }
 
   Future<RhmTask> createTask(
