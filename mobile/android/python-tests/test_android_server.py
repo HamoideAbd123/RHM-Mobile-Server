@@ -367,6 +367,35 @@ class AndroidServerTests(unittest.TestCase):
         config.set_main_option("sqlalchemy.url", "sqlite:///" + db_path)
         command.upgrade(config, "0002_memory_quality")
 
+        import sqlite3
+        import uuid
+        from datetime import datetime, timezone
+
+        memory_id = uuid.uuid4().hex
+        created_at = datetime.now(timezone.utc).isoformat()
+        expires_at = datetime(2030, 1, 1, tzinfo=timezone.utc).isoformat()
+        with sqlite3.connect(db_path) as connection:
+            connection.execute(
+                "INSERT INTO memories "
+                "(id, kind, content, importance, confidence, expires_at, dedupe_key, "
+                "project_id, source, metadata, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    memory_id,
+                    "semantic",
+                    "Existing high-confidence memory",
+                    0.8,
+                    0.91,
+                    expires_at,
+                    "existing-memory-dedupe",
+                    None,
+                    "user",
+                    "{}",
+                    created_at,
+                    created_at,
+                ),
+            )
+
         store = AndroidCoreStore(db_path, self.migrations_path)
         try:
             store.initialize()
@@ -389,6 +418,17 @@ class AndroidServerTests(unittest.TestCase):
                 }
             self.assertIn("conversations", tables)
             self.assertIn("conversation_messages", tables)
+            with sqlite3.connect(db_path) as connection:
+                migrated_memory = connection.execute(
+                    "SELECT content, confidence, expires_at, dedupe_key "
+                    "FROM memories WHERE id = ?",
+                    (memory_id,),
+                ).fetchone()
+                self.assertIsNotNone(migrated_memory)
+                self.assertEqual(migrated_memory[0], "Existing high-confidence memory")
+                self.assertAlmostEqual(migrated_memory[1], 0.91)
+                self.assertEqual(migrated_memory[2], expires_at)
+                self.assertEqual(migrated_memory[3], "existing-memory-dedupe")
             self.assertNotIn("devices", tables)
             self.assertNotIn("device_nonces", tables)
         finally:
