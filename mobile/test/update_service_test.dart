@@ -529,7 +529,7 @@ void main() {
 
     test('fails closed before making a request when Wi-Fi is not confirmed', () async {
       final bytes = _apkBytes();
-      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
       final update = RhmUpdateService.parseRelease(
         _releaseForApk(bytes, checksumText),
         currentVersion: '0.1.5',
@@ -567,7 +567,7 @@ void main() {
 
     test('stops accepting APK chunks when Wi-Fi is no longer confirmed', () async {
       final bytes = _apkBytes();
-      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
       final update = RhmUpdateService.parseRelease(
         _releaseForApk(bytes, checksumText),
         currentVersion: '0.1.5',
