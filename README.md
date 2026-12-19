@@ -50,7 +50,7 @@ See [docs/STATUS.md](docs/STATUS.md), [the Notion specification implementation m
 
 ## Cursor pagination candidate — AUD-011
 
-PR candidate work adds authenticated cursor-paginated project/task page endpoints and Flutter “load more” controls without changing the legacy array endpoints. The cursor uses the stable `(created_at, id)` ordering and bounded page sizes; it does not add a migration or edit the pinned Core source. Treat it as pending until its exact-head CI completes and the PR is reviewed/merged.
+PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) adds authenticated cursor-paginated project/task page endpoints and Flutter “load more” controls without changing legacy array endpoints. The cursor uses stable `(created_at, id)` ordering, strict opaque-cursor validation and bounded page sizes; no migration or pinned Core source change is required. Exact-head PR CI [#50479298137](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479298137) is pending; Python static analysis passed on the current head in push run [#50479139564](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50479139564), while the Android/Flutter job is still running. Keep PR #54 open until every exact-head CI job passes and review is complete.
 
 ## Remaining acceptance and release gates
 
