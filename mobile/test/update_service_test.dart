@@ -543,7 +543,7 @@ void main() {
 
     test('rejects an untrusted intermediate redirect before contacting that host', () async {
       final bytes = _apkBytes();
-      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
       final update = RhmUpdateService.parseRelease(
         _releaseForApk(bytes, checksumText),
         currentVersion: '0.1.5',
@@ -579,7 +579,7 @@ void main() {
 
     test('follows a redirect only when every target host is allowlisted', () async {
       final bytes = _apkBytes();
-      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
       final update = RhmUpdateService.parseRelease(
         _releaseForApk(bytes, checksumText),
         currentVersion: '0.1.5',
@@ -627,7 +627,7 @@ void main() {
 
     test('maps checksum stream socket errors to a safe updater message', () async {
       final bytes = _apkBytes();
-      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
       final update = RhmUpdateService.parseRelease(
         _releaseForApk(bytes, checksumText),
         currentVersion: '0.1.5',
@@ -714,7 +714,7 @@ void main() {
 
     test('maps mid-download socket errors and keeps the verified-size partial for resume', () async {
       final bytes = _apkBytes();
-      final checksumText = '${_checksum(bytes)}  app-release.apk\\n';
+      final checksumText = '${_checksum(bytes)}  app-release.apk\n';
       final update = RhmUpdateService.parseRelease(
         _releaseForApk(bytes, checksumText),
         currentVersion: '0.1.5',
