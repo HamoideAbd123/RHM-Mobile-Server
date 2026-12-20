@@ -10,7 +10,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import base64
 import binascii
-from datetime import datetime
+from datetime import UTC, datetime
 import uuid
 from threading import Lock
 from pathlib import Path
@@ -19,13 +19,18 @@ from urllib.parse import quote
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import and_, create_engine, desc, event, or_, select, text
+from sqlalchemy import and_, create_engine, delete, desc, event, or_, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from rhm.config import settings
 from rhm.core.audit import record_event
-from rhm.core.chat import ChatService, ConversationStreamDelta, ConversationTurn
+from rhm.core.chat import (
+    ChatService,
+    ConversationStreamDelta,
+    ConversationTurn,
+    ConversationTurnInProgress,
+)
 from rhm.core.providers import StreamCancellation
 from rhm.core.context import compile_project_context
 from rhm.core.provider_registry import (
@@ -48,7 +53,7 @@ from rhm.core.memory import (
 )
 
 
-ANDROID_SCHEMA_REVISION = "0009_android_agent_action_authorizations"
+ANDROID_SCHEMA_REVISION = "0010_android_conversation_turn_leases"
 
 class AndroidCoreStore:
     """Owns the local SQLite database used by the embedded RHM Core slice."""
@@ -82,6 +87,7 @@ class AndroidCoreStore:
             "0007_android_local_files.py",
             "0008_android_readonly_agent_runtime.py",
             "0009_android_agent_action_authorizations.py",
+            "0010_android_conversation_turn_leases.py",
         )
         env_file = migration_dir / "env.py"
         if not version_file.is_file() or not env_file.is_file() or any(
@@ -719,15 +725,39 @@ class AndroidCoreStore:
                 return self._conversation_dict(item)
 
     def delete_conversation(self, conversation_id: uuid.UUID) -> bool:
-        # Wait for an in-flight turn so deletion cannot race with ChatService.
-        with self._serialize_conversation(conversation_id):
-            with self.session() as db:
-                item = db.get(Conversation, conversation_id)
-                if item is None:
-                    return False
-                db.delete(item)
+        """Delete only when there is no unexpired turn lease for this conversation."""
+        now = datetime.now(UTC)
+        with self.session() as db:
+            result = db.execute(
+                delete(Conversation).where(
+                    Conversation.id == conversation_id,
+                    or_(
+                        Conversation.active_turn_lease_id.is_(None),
+                        Conversation.active_turn_lease_expires_at.is_(None),
+                        Conversation.active_turn_lease_expires_at <= now,
+                    ),
+                )
+            )
+            if result.rowcount == 1:
                 db.commit()
                 return True
+
+            db.rollback()
+            current = db.get(Conversation, conversation_id)
+            if current is None:
+                return False
+            expires_at = current.active_turn_lease_expires_at
+            if expires_at is not None and expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=UTC)
+            if (
+                current.active_turn_lease_id is not None
+                and expires_at is not None
+                and expires_at > now
+            ):
+                raise ConversationTurnInProgress(
+                    "A response is being generated; the conversation cannot be deleted yet."
+                )
+            return False
 
     @staticmethod
     def _encode_message_cursor(item: ConversationMessage) -> str:
@@ -832,18 +862,19 @@ class AndroidCoreStore:
         preferred_model: str | None = None,
         allow_cloud_fallback: bool = False,
     ) -> dict:
-        with self._serialize_conversation(conversation_id):
-            with self.session() as db:
-                turn = ChatService(db).conversation_chat(
-                    conversation_id,
-                    prompt,
-                    request_id,
-                    project_name=project_name,
-                    preferred_provider=preferred_provider,
-                    preferred_model=preferred_model,
-                    allow_cloud_fallback=allow_cloud_fallback,
-                )
-                return self._turn_dict(turn)
+        # Atomic SQLite lease reservation lives in Core ChatService. Do not put
+        # an in-process lock around provider I/O: competing requests must receive 409.
+        with self.session() as db:
+            turn = ChatService(db).conversation_chat(
+                conversation_id,
+                prompt,
+                request_id,
+                project_name=project_name,
+                preferred_provider=preferred_provider,
+                preferred_model=preferred_model,
+                allow_cloud_fallback=allow_cloud_fallback,
+            )
+            return self._turn_dict(turn)
 
     def stream_conversation_chat(
         self,
@@ -857,34 +888,33 @@ class AndroidCoreStore:
         allow_cloud_fallback: bool = False,
         cancellation: StreamCancellation | None = None,
     ):
-        with self._serialize_conversation(conversation_id):
-            with self.session() as db:
-                service = ChatService(db)
-                stream = service.stream_conversation_chat(
-                    conversation_id,
-                    prompt,
-                    request_id,
-                    project_name=project_name,
-                    preferred_provider=preferred_provider,
-                    preferred_model=preferred_model,
-                    allow_cloud_fallback=allow_cloud_fallback,
-                    cancellation=cancellation,
-                )
-                try:
-                    for stream_event in stream:
-                        if isinstance(stream_event, ConversationStreamDelta):
-                            yield {
-                                "event": "delta",
-                                "data": {
-                                    "delta": stream_event.content,
-                                    "provider": stream_event.provider,
-                                    "model": stream_event.model,
-                                },
-                            }
-                        elif isinstance(stream_event, ConversationTurn):
-                            yield {"event": "done", "data": self._turn_dict(stream_event)}
-                finally:
-                    stream.close()
+        with self.session() as db:
+            service = ChatService(db)
+            stream = service.stream_conversation_chat(
+                conversation_id,
+                prompt,
+                request_id,
+                project_name=project_name,
+                preferred_provider=preferred_provider,
+                preferred_model=preferred_model,
+                allow_cloud_fallback=allow_cloud_fallback,
+                cancellation=cancellation,
+            )
+            try:
+                for stream_event in stream:
+                    if isinstance(stream_event, ConversationStreamDelta):
+                        yield {
+                            "event": "delta",
+                            "data": {
+                                "delta": stream_event.content,
+                                "provider": stream_event.provider,
+                                "model": stream_event.model,
+                            },
+                        }
+                    elif isinstance(stream_event, ConversationTurn):
+                        yield {"event": "done", "data": self._turn_dict(stream_event)}
+            finally:
+                stream.close()
 
     @staticmethod
     def configure_cloud_providers(credentials: dict) -> dict:

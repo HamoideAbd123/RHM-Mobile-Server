@@ -91,7 +91,7 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 - Runtime status now requires exactly one supported `alembic_version` row: `0009_android_agent_action_authorizations`; empty, unsupported and multi-head states fail closed. The migration target, runtime status and backup validator share `ANDROID_SCHEMA_REVISION`.
 - Regression coverage exercises empty, unsupported single, multiple and recovery-to-supported states. No migration, production data or pinned Core source changed.
 
-AUD-015 for ordinary Core ChatService remains open. The Agent-specific transaction boundary change does not resolve the ordinary chat session held across provider I/O. The pinned Core source remains unchanged; this requires a separate Core-level design and concurrency/WAL-checkpoint acceptance.
+AUD-015 Core transaction-lifetime remediation is merged in Core PR #66 (`d62334e`) and passed 396 Core tests in CI #50538089545. Android still needed a separate SQLite vendor-sync because Android does not share the Core PostgreSQL migration graph; the candidate on branch `fix/android-chat-turn-leases-2026-12-20` adds Android revision 0010 and is pending exact-head CI and device acceptance.
 
 ## AUD-011 — Project and task cursor pagination (merged to main)
 
@@ -99,3 +99,13 @@ AUD-015 for ordinary Core ChatService remains open. The Agent-specific transacti
 - PR #54 was reviewed against stable `(created_at, id)` keyset ordering, strict bounded cursors, filter/refresh race handling and the unchanged legacy array contract. Flutter screens now include typed page DTOs and explicit load-more controls.
 - Regression coverage forces tied creation timestamps to exercise the UUID tie-breaker and checks no duplicate/lost rows across multiple pages; Flutter tests cover page parsing, query parameters and load-more UI.
 - PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) and merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) both passed all jobs, including Android ARM64 Debug APK package identity and requested-permission checks.
+
+
+## Android conversation lease vendor-sync — 2026-12-20
+
+- Core PR [#66](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/66) is merged as `d62334eb992f46cc29179e989c9358b4921e244b`; Core main is `e205613b1538482fd0e49e833e14c190940b5b6`. Its lease implementation passed CI [#50538089545](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50538089545): Ruff, disposable PostgreSQL 16 migration and 396 tests.
+- Android uses a separate Alembic graph. This candidate introduces Android migration `0010_android_conversation_turn_leases` after `0009_android_agent_action_authorizations`; Core migration 0008 is not copied into the Android chain.
+- The Android ChatService now has an implementation candidate for expiring per-conversation leases using conditional SQLite UPDATE statements. Provider I/O is moved outside database transactions; streaming renews leases, checks cancellation and releases only its own lease on failure/disconnect. A stale worker cannot persist after lease replacement.
+- Concurrent requests should return a conflict instead of waiting behind a process-local chat mutex. Deletion rejects an unexpired lease. Backup preflight checks the new revision and four lease columns.
+- Added regressions cover upgrade from a populated 0009 database, duplicate request rejection, expired owner fencing, active deletion protection and backup-column validation. Exact-head CI and physical-device acceptance are still required before treating these changes as verified.
+- No production database, user data, provider secret, signing key or release was modified.

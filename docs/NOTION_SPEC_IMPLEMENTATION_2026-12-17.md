@@ -83,7 +83,7 @@ No requirement is complete merely because it appears in Notion or this matrix. I
 |---|---|---|
 | Runtime SQLite schema reporting must reject an empty or multi-head Alembic state | PR [#53](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/53) makes runtime diagnostics require exactly one supported Android revision (`0009_android_agent_action_authorizations`); migration target, runtime status and backup validation use the shared `ANDROID_SCHEMA_REVISION` constant. | Merged as `ab9d08ed6a590eea252c38457e35dcba2017e0e9`; exact-head CI [#50475737608](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475737608) passed both jobs. Empty, unsupported and multi-revision states are covered. |
 
-This is consistent with the backup/restore policy requiring exactly one supported Alembic revision. It does not alter migrations or the pinned Core source. Ordinary ChatService transaction-lifetime finding AUD-015 remains open.
+This is consistent with the backup/restore policy requiring exactly one supported Alembic revision. Core ChatService transaction-lifetime finding AUD-015 is now remediated by merged Core PR #66 and passed 396 tests in CI #50538089545. Android applies the equivalent behavior using its own SQLite migration 0010, never by importing Core migration 0008.
 
 ## AUD-011 — Cursor pagination for projects and tasks (merged to main, 2026-12-19)
 
@@ -101,3 +101,13 @@ No schema migration or pinned Core source change is required. Cursor parsing fai
 - **Backup/restore UX:** PR #58 is an open candidate. It clarifies that restore replaces SQLite and the full local RHM file set while API keys remain excluded/unmodified, and adds widget tests for full-scope disclosure and passphrase bounds. It is not merged; CI is required on the final exact head.
 - **Updater security:** PR #44 has merged signed-manifest and redirect/signer-preflight protections. The source-level review is documented in [RELEASE_AND_SIGNING.md](RELEASE_AND_SIGNING.md), but independent third-party security review, confirmation of the original protected signer, a stable signed release and physical update-in-place are still required.
 - **Current main automated verification:** [CI #50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is running on exact main SHA `0e7c81de31e0c27b3053473fd0630258a638f76a`; Python static analysis passed and Flutter/Android ARM64 is building the Python wheel. CI does not replace device and production-release acceptance gates.
+
+
+## Android conversation lease vendor-sync — 2026-12-20
+
+- Core PR [#66](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/66) is merged as `d62334eb992f46cc29179e989c9358b4921e244b`; Core main is `e205613b1538482fd0e49e833e14c190940b5b6`. Its lease implementation passed CI [#50538089545](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50538089545): Ruff, disposable PostgreSQL 16 migration and 396 tests.
+- Android uses a separate Alembic graph. This candidate introduces Android migration `0010_android_conversation_turn_leases` after `0009_android_agent_action_authorizations`; Core migration 0008 is not copied into the Android chain.
+- The Android ChatService now has an implementation candidate for expiring per-conversation leases using conditional SQLite UPDATE statements. Provider I/O is moved outside database transactions; streaming renews leases, checks cancellation and releases only its own lease on failure/disconnect. A stale worker cannot persist after lease replacement.
+- Concurrent requests should return a conflict instead of waiting behind a process-local chat mutex. Deletion rejects an unexpired lease. Backup preflight checks the new revision and four lease columns.
+- Added regressions cover upgrade from a populated 0009 database, duplicate request rejection, expired owner fencing, active deletion protection and backup-column validation. Exact-head CI and physical-device acceptance are still required before treating these changes as verified.
+- No production database, user data, provider secret, signing key or release was modified.
