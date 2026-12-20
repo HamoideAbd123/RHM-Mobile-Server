@@ -1,6 +1,6 @@
 # RHM Mobile Server — verified project status
 
-**Verification date:** 2026-12-19  
+**Verification date:** 2026-12-20  
 **Verified main SHA:** `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`

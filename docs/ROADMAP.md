@@ -1,6 +1,6 @@
 # RHM Mobile Server roadmap
 
-**Review date:** 2026-12-19  
+**Review date:** 2026-12-20  
 **Main SHA:** `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`  
 **App version:** `0.1.14+15`  
 **Product scope:** standalone Android runtime, app-private SQLite and cloud AI inference.
