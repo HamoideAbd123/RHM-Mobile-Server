@@ -72,17 +72,19 @@ Current main is `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`, including PR #60's b
 - PR #57 is merged as `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed.
 - The UI describes Android on-device speech processing as a request only. The app does not bundle an offline model. Keep the Huawei/Android 10 no-network and missing-local-language tests open.
 
-## P1 — transaction-lifetime investigation (separate Core PR in review)
+## P1 — transaction-lifetime investigation (Core implementation in Draft review)
 
-- [x] Root cause isolated: the ordinary Core ChatService previously kept read transactions and, for conversation turns, a row lock across provider I/O.
-- [x] Draft Core PR [#66](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/66) introduces expiring per-conversation turn leases and compare-and-set persistence; no SQLAlchemy transaction or conversation row lock is intended to span provider calls.
-- [x] Code/test head `2cd78229b4b6d430c3c9a36d1bca1f5e7c284462`; later Core branch tip `45df1f5ed8dfe8713b025d9f1ab3086eff3bad1e` contains documentation-only reconciliation.
-- [x] Exact-head Core CI [#50536663010](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50536663010) passed Ruff, migration 0008 on disposable PostgreSQL 16, and **393 tests in 14.02 seconds**, including stale-worker lease fencing.
-- [ ] Complete independent review and approve/merge the Core PR; it remains Draft and is not deployed.
-- [ ] Reconcile migration 0008 with Mobile's independent Android migration graph (currently `0009_android_agent_action_authorizations`) and backup validator before preparing a vendor-sync PR.
-- [ ] Run Android-specific contract tests and target-phone acceptance after any separately approved vendor-sync. Do not mark Mobile AUD-015 resolved merely because Core CI passed.
+- [x] Root cause isolated: ordinary Core ChatService previously retained database transactions and a conversation row lock across provider network I/O.
+- [x] Core Draft PR [#66](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/66) implements expiring per-conversation leases; provider calls run without an open SQLAlchemy transaction, and final persistence is fenced by lease ID, request ID/hash and unexpired lease timestamp.
+- [x] Legacy assistant messages with missing provider/model metadata are exposed as `unknown` in replay and API history; stored legacy rows are not rewritten and provider calls are not repeated.
+- [x] Verified code/test head: `df4ada276f1bda70f287a29dda58932b043c81a7`. Exact-head CI [#50537911764](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50537911764) passed Ruff, migration 0008 on disposable PostgreSQL 16, and **396 tests in 14.85 seconds**.
+- [x] Latest branch tip `c3602ebf58b47e80cfebd50b432397f53218c7c8` has documentation-only follow-up. Branch-tip CI [#50538089545](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50538089545) passed Ruff, disposable PostgreSQL 16 migration, and **396 tests in 12.22 seconds**.
+- [ ] Complete independent review and approve/merge Core PR #66; it remains Draft/open and is not deployed.
+- [ ] Prepare a separate Android vendor-sync only after Core review: Mobile migration history differs from Core history. Core `0008_conversation_turn_leases` must not be copied as-is; the Android chain is currently `0009_android_agent_action_authorizations` and needs its own SQLite revision after 0009.
+- [ ] Update the Android-pinned conversation model/service, schema revision validator and backup/restore supported-revision checks together; verify clean creation, upgrade from an actual 0009 database, idempotent initialization, rollback safety and backup/restore compatibility.
+- [ ] Run Mobile Python/SQLite, Flutter, Kotlin and ARM64 CI on the vendor-sync PR, then perform target-phone concurrency, interruption, backup/restore and provider-network acceptance. Do not mark Mobile AUD-015 resolved merely because Core CI passed.
 
-The Core migration must not be applied to a personal or production database without an approved backup/restore and rollback gate.
+Core Migration 0008 has only been applied to disposable CI PostgreSQL. No personal or production database has been migrated. Mobile Core pin remains `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f` until a separately reviewed vendor-sync change is accepted.
 
 ## P2 — production updater and release
 
