@@ -729,7 +729,9 @@ class AndroidCoreStore:
         now = datetime.now(UTC)
         with self.session() as db:
             result = db.execute(
-                delete(Conversation).where(
+                delete(Conversation)
+                .execution_options(synchronize_session=False)
+                .where(
                     Conversation.id == conversation_id,
                     or_(
                         Conversation.active_turn_lease_id.is_(None),
@@ -821,9 +823,8 @@ class AndroidCoreStore:
 
     @contextmanager
     def _serialize_conversation(self, conversation_id: uuid.UUID):
-        # Core uses SELECT FOR UPDATE, which SQLite treats as a no-op. Use an
-        # in-process keyed lock to preserve one active turn per conversation
-        # without serializing unrelated conversations.
+        # Serialize metadata renames within this process. Chat turn generation
+        # uses durable SQLite leases in ChatService and does not use this lock.
         with self._conversation_locks_guard:
             entry = self._conversation_locks.get(conversation_id)
             if entry is None:

@@ -397,6 +397,7 @@ class ChatService:
         )
         reservation = self.db.execute(
             update(Conversation)
+            .execution_options(synchronize_session=False)
             .where(
                 Conversation.id == conversation_id,
                 or_(
@@ -455,6 +456,7 @@ class ChatService:
         now = datetime.now(UTC)
         result = self.db.execute(
             update(Conversation)
+            .execution_options(synchronize_session=False)
             .where(
                 Conversation.id == conversation_id,
                 Conversation.active_turn_lease_id == lease_id,
@@ -479,6 +481,7 @@ class ChatService:
     ) -> None:
         result = self.db.execute(
             update(Conversation)
+            .execution_options(synchronize_session=False)
             .where(
                 Conversation.id == conversation_id,
                 Conversation.active_turn_lease_id == lease_id,
@@ -522,6 +525,7 @@ class ChatService:
         lease_check_at = datetime.now(UTC)
         completed_lease = self.db.execute(
             update(Conversation)
+            .execution_options(synchronize_session=False)
             .where(
                 Conversation.id == conversation_id,
                 Conversation.active_turn_lease_id == lease_id,
