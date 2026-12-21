@@ -587,6 +587,7 @@ class AndroidServerTests(unittest.TestCase):
 
         memory_id = uuid.uuid4().hex
         expires_at = datetime(2030, 1, 1, tzinfo=timezone.utc).isoformat()
+        created_at = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(db_path) as connection:
             connection.execute(
                 "INSERT INTO memories "
@@ -1616,7 +1617,6 @@ class AndroidServerTests(unittest.TestCase):
         conversation = store.create_conversation("Legacy backup conversation")
         conversation_id = uuid.UUID(conversation["id"])
         message_id = uuid.uuid4()
-        created_at = datetime.now(timezone.utc).isoformat()
         database_path = store.database_path
         files_path = Path(database_path).parent / "rhm_files"
 
