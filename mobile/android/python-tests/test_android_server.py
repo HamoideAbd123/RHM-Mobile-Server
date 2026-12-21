@@ -1708,7 +1708,7 @@ class AndroidServerTests(unittest.TestCase):
             self.assertEqual(
                 connection.execute(
                     "SELECT content FROM conversation_messages WHERE id = ?",
-                    (str(message_id),),
+                    (message_id.hex,),
                 ).fetchone()[0],
                 "Preserve this message across a legacy backup restore.",
             )
