@@ -2,8 +2,8 @@
 
 **Source of truth:** Notion *RHM — Standalone Runtime & AI Provider Gateway Execution Plan (2026-12-15)* and the Master Product/UI/UX specifications.  
 **Repository:** `HamoideAbd123/RHM-Mobile-Server`  
-**Verification date:** 2026-12-19  
-**Verified main SHA:** `0e7c81de31e0c27b3053473fd0630258a638f76a`  
+**Verification date:** 2026-12-20  
+**Verified main SHA:** `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
@@ -25,7 +25,7 @@ This matrix records implementation evidence, not assumptions. “Merged” means
 | Embedded Python / Android runtime | Kotlin host, Chaquopy, embedded FastAPI and ARM64 build pipeline. | Merged; main CI #50478690740 passed. | Cold start, process death, restart, memory and thermal behavior on target phone. |
 | FastAPI local service | Embedded FastAPI/Uvicorn bound to 127.0.0.1:8765 with process-local bearer authentication. | Merged; current main CI passed. | Verify loopback-only behavior, authentication and lifecycle on phone. |
 | SQLite persistence | App-private SQLite, scoped Core adapter, Alembic migration graph through 0009_android_agent_action_authorizations. | Merged; PR #46 added seeded preservation tests for both migration branches (CI #50465254396). | Real upgrade, interruption recovery and backup/restore drill on phone. |
-| Backup/Restore | Encrypted full-app SQLite + file-blob archive; validator requires one supported Alembic revision and rejects empty/unsupported/multi-head snapshots (PR #49). | Merged; current main CI passed. | Wrong passphrase, tamper, interrupted restore, clean install and blob-integrity acceptance. |
+| Backup/Restore | Encrypted full-app SQLite + local-file blob archive; validator requires one supported Alembic revision and rejects empty/unsupported/multi-head snapshots (PR #49). PR #60 adds explicit full-restore replacement disclosure and a shared native 12–1,024-character passphrase validator with Kotlin/Flutter boundary tests. | Merged; PR #60 exact-head CI and post-merge main CI passed. | Same-phone/clean-install restore, wrong passphrase, tampering, interrupted restore, low-storage and blob-integrity acceptance remain device gates. |
 | Conversations / Chat / SSE | ChatService, history, idempotency, project scope, streaming and disconnect cancellation (PR #40). | Merged; PR #40 exact-head CI #50371635955 passed. | Real providers, network interruption, retries and cancellation timing on device. |
 | Memory | Local Memory CRUD/search integrated through pinned Core. | Merged baseline. | Provenance, edit/delete and cross-project isolation on device. |
 | Projects / Tasks / Activity | CRUD, project context, audited task updates, rename/archive/restore, task deletion and bounded redacted Activity. | Merged baseline. | Physical acceptance, history scope, filtering and audit behavior. |
@@ -57,7 +57,7 @@ This matrix records implementation evidence, not assumptions. “Merged” means
 
 ## CI evidence
 
-- Current main is `0e7c81de31e0c27b3053473fd0630258a638f76a` after PRs #53–#57 and PR #59 merged. Main CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is in progress; Python static analysis passed and Flutter/Android ARM64 is building the Python wheel.
+- Current main is `1b3c48467d57ad615145e2a1afab84bb64c4bc2b` after PR #60 merged. Post-merge CI [#50530766094](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50530766094) passed all jobs, including Python static analysis, FastAPI/SQLite, signed release tooling, Flutter unit/widget tests and analysis, Kotlin runtime tests, Android ARM64 Debug APK and package identity checks. Debug artifact ID: `17327072555`; package `com.rhm.rhm_mobile.debug`.
 - PR #22 custom-provider DNS pinning: merge-head CI [#50240995098](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50240995098) passed; all DNS answers are checked and discovery/chat/stream are pinned to a validated address, with Host/SNI preserved and redirects/proxies disabled.
 - PR #44 updater: [#50465011772](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50465011772) passed on the exact merged head.
 - PR #57 speech privacy disclosure: [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed both exact-head CI jobs; PR merged as `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`. AUD-023 device verification remains required.
@@ -100,4 +100,32 @@ No schema migration or pinned Core source change is required. Cursor parsing fai
 - **AUD-023 speech privacy disclosure:** PR #57 is merged with passing exact-head CI; the disclosure does not certify offline microphone processing and remains subject to target-device testing.
 - **Backup/restore UX:** PR #58 is an open candidate. It clarifies that restore replaces SQLite and the full local RHM file set while API keys remain excluded/unmodified, and adds widget tests for full-scope disclosure and passphrase bounds. It is not merged; CI is required on the final exact head.
 - **Updater security:** PR #44 has merged signed-manifest and redirect/signer-preflight protections. The source-level review is documented in [RELEASE_AND_SIGNING.md](RELEASE_AND_SIGNING.md), but independent third-party security review, confirmation of the original protected signer, a stable signed release and physical update-in-place are still required.
-- **Current main automated verification:** [CI #50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is running on exact main SHA `0e7c81de31e0c27b3053473fd0630258a638f76a`; Python static analysis passed and Flutter/Android ARM64 is building the Python wheel. CI does not replace device and production-release acceptance gates.
+- **Current main automated verification:** [CI #50530766094](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50530766094) passed on exact main SHA `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`. The Debug artifact is not a production release; CI does not replace target-device, live-provider, signer-continuity or update-in-place acceptance.
+
+
+## Reconciliation — PR #60 and AUD-015 Core review (2026-12-19)
+
+- Mobile main is `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`. PR [#60](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/60) is merged, and post-merge CI [#50530766094](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50530766094) passed all jobs. The workflow uploaded ARM64 Debug artifact `17327072555` for package `com.rhm.rhm_mobile.debug`; application version remains `0.1.14+15` and no production release was published.
+- PR #60 clarifies that restore replaces both the app-private SQLite database and local file tree. Records/files created after the backup are not retained; provider API keys remain excluded from backup and unchanged by restore. The Kotlin passphrase boundary is centralized at 12–1,024 characters and covered by boundary/widget tests.
+- Core AUD-015 is in separate Draft PR [#66](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/66); current branch tip is `45df1f5ed8dfe8713b025d9f1ab3086eff3bad1e`, with verified code/test head `2cd78229b4b6d430c3c9a36d1bca1f5e7c284462` followed by documentation-only commits. Exact-head Core CI [#50536663010](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50536663010) passed 393 tests and migration 0008 against disposable PostgreSQL 16, including stale-worker lease fencing. This is not merged or deployed and does not change the Mobile Core pin.
+- Before Mobile integration, Core migration 0008 must be reconciled with Mobile's independent Android migration chain and backup/restore validator; use a separate reviewed vendor-sync PR. Physical phone acceptance remains open for backup/restore, Wi-Fi/cellular/VPN, offline speech, live providers and production update-in-place.
+
+
+## Reconciliation — Core AUD-015 verification and Android migration gate (2026-12-20)
+
+- Core PR [#66](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/66) remains Draft/open, not merged or deployed. Current branch tip: `c3602ebf58b47e80cfebd50b432397f53218c7c8`; exact verified code/test head: `df4ada276f1bda70f287a29dda58932b043c81a7`.
+- Latest branch-tip CI [#50538089545](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50538089545) passed Ruff, applied Core migration 0008 on disposable PostgreSQL 16, and passed 396 tests in 12.22 seconds. Exact code/test-head CI [#50537911764](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50537911764) also passed 396 tests in 14.85 seconds.
+- Core implementation now commits conversation context reads before provider I/O, reserves an expiring per-conversation lease, renews it during streaming, and requires the lease ID/request ID/hash plus a still-unexpired lease for final persistence. Exceptions and disconnects release the owned lease; expired/stale workers cannot persist. Legacy assistant-message provider/model fields are surfaced as `unknown` when absent in replay, POST responses and history, without rewriting the old rows or calling the provider again.
+- **Android migration graph is different.** Core `0008_conversation_turn_leases` has parent `0007_device_pairing_sessions`. Android `0008_android_readonly_agent_runtime` has parent `0007_android_local_files`, and Android `0009_android_agent_action_authorizations` follows it. These are unrelated revision IDs and cannot be overlaid by copying Core 0008 into Android.
+- Mobile remains pinned to Core `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`, and its Android schema head remains `0009_android_agent_action_authorizations`. The current Android-pinned `Conversation` model has no lease fields, and the current Android `ChatService` still follows the pre-lease lifecycle.
+- A future vendor-sync should be a separate reviewed Mobile PR: create an Android-specific SQLite migration after 0009 (proposed revision name: `0010_android_conversation_turn_leases`), update the vendored model/service, and change the shared Android schema revision/backup validator only in the same controlled change. Validate clean install, upgrade from a real 0009 database, repeated initialization, conversation/message preservation, SQLite concurrency, backup/restore and rollback behavior.
+- Do not merge Core PR #66 or deploy Core migration 0008 solely based on CI. No personal/production database, Mobile source pin, signing key or release was changed by this reconciliation.
+
+
+## Reconciliation — Android Conversation Turn Lease candidate (2026-12-21)
+
+- Mobile main remains `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`; exact post-merge CI [#50530766094](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50530766094) passed. The Android lease candidate is not present in main.
+- Draft PR [#62](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/62) currently targets main at head `7692f5781aa40ef22bbc9518fb42ae64ab54d843`. It adds the separate Android SQLite revision `0010_android_conversation_turn_leases` after `0009_android_agent_action_authorizations`, without copying Core's PostgreSQL migration 0008 or changing the pinned Core source.
+- The PR's new cancellation regression checks partial-stream cancellation, release of all lease columns, non-persistence of partial turns, and retry with the original request UUID.
+- Exact-head CI [#50814214203](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50814214203) passed on `7692f5781aa40ef22bbc9518fb42ae64ab54d843`: Python/Ruff, FastAPI/SQLite integration, Flutter tests/analysis, Kotlin tests and Android ARM64 Debug APK build all succeeded. Debug APK artifact ID `17442904919`; it is a test build, not a production release.
+- Code/CI status: candidate only; not merged. Acceptance status: target-phone tests and independent review remain open. Do not mark AUD-015 complete based on candidate files or CI alone.

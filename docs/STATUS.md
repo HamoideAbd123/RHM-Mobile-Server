@@ -1,11 +1,11 @@
 # RHM Mobile Server — verified project status
 
-**Verification date:** 2026-12-19  
-**Verified main SHA:** `0e7c81de31e0c27b3053473fd0630258a638f76a`  
+**Verification date:** 2026-12-20  
+**Verified main SHA:** `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`  
 **Application version:** `0.1.14+15`  
 **Pinned Core source:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`
 
-This is the current status snapshot. Main is `0e7c81de31e0c27b3053473fd0630258a638f76a`; PRs #53–#57 and Wi-Fi-only updater PR #59 are merged. PR #57 exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) and PR #59 exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) passed both jobs. Main post-merge CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is running on this exact SHA: Python static analysis passed and the Flutter/Android ARM64 job is building the Android Python wheel. Historical snapshots below must not override this current state.
+This is the current status snapshot. Main is `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`; PR #60 is merged after PRs #53–#57 and #59. Post-merge exact-head CI [#50530766094](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50530766094) passed both jobs, including Python static analysis, FastAPI/SQLite integration, signed release tooling, Flutter tests and analysis, Kotlin tests, ARM64 Debug APK build and package identity verification. The Debug APK artifact is ID `17327072555` (`com.rhm.rhm_mobile.debug`); it is not a production build. Application version remains `0.1.14+15`, and no production tag or release was created. Historical snapshots below must not override this current state.
 
 ## Current architecture
 
@@ -29,7 +29,7 @@ RHM Mobile is a standalone Android application with Flutter UI, Kotlin lifecycle
 
 ## CI evidence
 
-- **Current main after PRs #53–#57 and PR #59:** CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is in progress on exact SHA `0e7c81de31e0c27b3053473fd0630258a638f76a`; Python static analysis passed, and the Flutter/Android job is building the ARM64 Python wheel.
+- **Current main after PR #60:** exact SHA `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`; post-merge CI [#50530766094](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50530766094) passed both jobs, including Flutter, Kotlin, Python, FastAPI/SQLite, release-signing checks and Android ARM64 Debug APK/package identity verification. Artifact ID: `17327072555` (Debug only).
 - **Speech privacy disclosure:** PR #57 merged as `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed. AUD-023 device acceptance remains open.
 - **PR #53 / runtime revision gate:** exact-head CI [#50475737608](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50475737608) passed both jobs and PR #53 was merged as main commit `ab9d08ed6a590eea252c38457e35dcba2017e0e9`.
 - **Current main:** CI [#50478690740](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50478690740) passed Python static analysis and Flutter/Android ARM64 Debug packaging on exact main SHA `ab9d08ed6a590eea252c38457e35dcba2017e0e9`.
@@ -70,7 +70,7 @@ The following are not certified by CI and remain required on the target Android 
 
 ## Open review queue
 
-Active review queue: backup/restore disclosure and native passphrase-boundary changes are being carried onto current main in a replacement pull request; the original PR #58 branch is superseded because it conflicted after PR #57/PR #59 merges and will not be force-merged. PR [#59](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/59) is merged as `0e7c81de31e0c27b3053473fd0630258a638f76a`; it adds the opt-in Wi-Fi-only APK guard and has passing exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911). Real-device Wi-Fi-to-cellular/VPN testing remains open.
+Immediately after PR #60, no Mobile pull requests were open. This documentation reconciliation is now proposed as Draft PR [#61](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/61); it is not merged. PR [#60](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/60) is merged as `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`; it documents that restore replaces the SQLite database and local file tree, that post-backup RHM changes are not retained, and that secure provider API keys are excluded and remain unchanged. Native passphrase validation is centralized at 12–1,024 characters. The Wi-Fi-only updater's real-device Wi-Fi/cellular/VPN acceptance remains open.
 
 ## Deferred by product decision
 
@@ -91,7 +91,9 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 - Runtime status now requires exactly one supported `alembic_version` row: `0009_android_agent_action_authorizations`; empty, unsupported and multi-head states fail closed. The migration target, runtime status and backup validator share `ANDROID_SCHEMA_REVISION`.
 - Regression coverage exercises empty, unsupported single, multiple and recovery-to-supported states. No migration, production data or pinned Core source changed.
 
-AUD-015 for ordinary Core ChatService remains open. The Agent-specific transaction boundary change does not resolve the ordinary chat session held across provider I/O. The pinned Core source remains unchanged; this requires a separate Core-level design and concurrency/WAL-checkpoint acceptance.
+AUD-015 is being addressed in separate Core Draft PR [#66](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/66). Current Core PR branch tip is `c3602ebf58b47e80cfebd50b432397f53218c7c8` (documentation-only follow-up after verified code/test head `df4ada276f1bda70f287a29dda58932b043c81a7`). Latest branch-tip CI [#50538089545](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50538089545) passed Ruff, migration 0008 on disposable PostgreSQL 16, and **396 tests in 12.22 seconds**; exact code/test-head CI [#50537911764](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50537911764) also passed **396 tests in 14.85 seconds**. The Core fix adds expiring per-conversation leases, expiry-checked compare-and-set persistence, disconnect/error cleanup, and explicit `unknown` provenance for legacy assistant messages. PR #66 remains Draft/open and is not merged or deployed.
+
+Mobile integration is still blocked on a separate migration/vendor-sync review. Mobile stays pinned to Core `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`; its SQLite chain is `0009_android_agent_action_authorizations`. Core migration `0008_conversation_turn_leases` descends from Core `0007_device_pairing_sessions`, whereas Android's `0008_android_readonly_agent_runtime` and `0009_android_agent_action_authorizations` are different revisions. Do not copy Core migration 0008 into the Android tree or change the pin directly. The future vendor-sync must add an Android-specific migration after 0009, update the vendored conversation model/service, and validate upgrades from clean install and real 0009 data plus backup/restore.
 
 ## AUD-011 — Project and task cursor pagination (merged to main)
 
@@ -99,3 +101,12 @@ AUD-015 for ordinary Core ChatService remains open. The Agent-specific transacti
 - PR #54 was reviewed against stable `(created_at, id)` keyset ordering, strict bounded cursors, filter/refresh race handling and the unchanged legacy array contract. Flutter screens now include typed page DTOs and explicit load-more controls.
 - Regression coverage forces tied creation timestamps to exercise the UUID tie-breaker and checks no duplicate/lost rows across multiple pages; Flutter tests cover page parsing, query parameters and load-more UI.
 - PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. Candidate-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) and merge-head main CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) both passed all jobs, including Android ARM64 Debug APK package identity and requested-permission checks.
+
+
+## Reconciliation — Android conversation leases and cancellation regression (2026-12-21)
+
+- **Verified Mobile main remains:** `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`; post-merge CI [#50530766094](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50530766094) passed both jobs. The Android lease vendor-sync is not in main.
+- **Candidate:** [PR #62](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/62) remains Draft/open against main. Its current head is `7692f5781aa40ef22bbc9518fb42ae64ab54d843`. The branch adds Android-specific migration `0010_android_conversation_turn_leases` after `0009_android_agent_action_authorizations`; it does not import Core migration 0008 or change the pinned Core source.
+- **New cancellation regression:** `test_cancelled_stream_releases_turn_lease_and_allows_same_request_retry` cancels after a partial stream delta, verifies all lease fields are cleared and no partial messages are persisted, then retries with the same request UUID and verifies one complete user/assistant turn.
+- **Exact-head validation:** PR CI [#50814214203](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50814214203) completed successfully on `7692f5781aa40ef22bbc9518fb42ae64ab54d843`; both jobs passed, including Python/Ruff, FastAPI/SQLite lease and cancellation regressions, Flutter tests/analysis, Kotlin tests, Android ARM64 Debug APK build, package identity checks and artifact upload. Debug APK artifact ID `17442904919` (89,086,446 bytes); it is a test artifact, not a production release.
+- **Review/device boundary:** PR #62 has no recorded independent review yet and remains Draft. The real 0009-device upgrade, concurrent sends, process interruption, SSE disconnect on the phone, Backup/Restore and live-provider checks remain unverified. Do not merge or call AUD-015 complete before these gates.

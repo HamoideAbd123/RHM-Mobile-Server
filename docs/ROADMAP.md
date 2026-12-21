@@ -1,7 +1,7 @@
 # RHM Mobile Server roadmap
 
-**Review date:** 2026-12-19  
-**Main SHA:** `0e7c81de31e0c27b3053473fd0630258a638f76a`  
+**Review date:** 2026-12-20  
+**Main SHA:** `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`  
 **App version:** `0.1.14+15`  
 **Product scope:** standalone Android runtime, app-private SQLite and cloud AI inference.
 
@@ -30,7 +30,7 @@
 
 ## CI baseline
 
-Current main `0e7c81de31e0c27b3053473fd0630258a638f76a` includes merged PRs #53–#57 and PR #59's opt-in Wi-Fi-only APK download guard. PR #59 exact-head CI [#50527603911](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50527603911) passed both jobs. Post-merge main CI [#50528896689](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50528896689) is running (Python passed; ARM64 Python wheel build in progress). Exact-head evidence for merged hardening is listed in [STATUS.md](STATUS.md).
+Current main is `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`, including PR #60's backup/restore disclosure and native passphrase validation. Post-merge CI [#50530766094](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50530766094) passed Python, FastAPI/SQLite, release signing, Flutter tests/analysis, Kotlin tests and Android ARM64 Debug APK/package checks. The Debug artifact is ID `17327072555`; this does not constitute a production APK or release. Exact evidence is listed in [STATUS.md](STATUS.md).
 
 ## P0 — target-phone acceptance
 
@@ -72,12 +72,19 @@ Current main `0e7c81de31e0c27b3053473fd0630258a638f76a` includes merged PRs #53�
 - PR #57 is merged as `1f3a08d5c4bef4be5a049401b21f24ee750ddfac`; exact-head CI [#50522942459](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50522942459) passed.
 - The UI describes Android on-device speech processing as a request only. The app does not bundle an offline model. Keep the Huawei/Android 10 no-network and missing-local-language tests open.
 
-## P1 — transaction-lifetime investigation
+## P1 — transaction-lifetime investigation (Core implementation in Draft review)
 
-- [ ] Review the ordinary pinned Core ChatService transaction/session scope across provider network I/O.
-- [ ] Design a safe transaction boundary and preserve conversation ordering/idempotency under SQLite concurrency.
-- [ ] Add regression tests for disconnect, timeout, concurrent sends, WAL/checkpoint behavior and process interruption before changing the pinned Core integration.
-- [ ] Do not treat PR #47's Agent-specific boundary as a fix for ordinary ChatService.
+- [x] Root cause isolated: ordinary Core ChatService previously retained database transactions and a conversation row lock across provider network I/O.
+- [x] Core Draft PR [#66](https://github.com/HamoideAbd123/rhm-personal-ai-core/pull/66) implements expiring per-conversation leases; provider calls run without an open SQLAlchemy transaction, and final persistence is fenced by lease ID, request ID/hash and unexpired lease timestamp.
+- [x] Legacy assistant messages with missing provider/model metadata are exposed as `unknown` in replay and API history; stored legacy rows are not rewritten and provider calls are not repeated.
+- [x] Verified code/test head: `df4ada276f1bda70f287a29dda58932b043c81a7`. Exact-head CI [#50537911764](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50537911764) passed Ruff, migration 0008 on disposable PostgreSQL 16, and **396 tests in 14.85 seconds**.
+- [x] Latest branch tip `c3602ebf58b47e80cfebd50b432397f53218c7c8` has documentation-only follow-up. Branch-tip CI [#50538089545](https://github.com/HamoideAbd123/rhm-personal-ai-core/actions/runs/50538089545) passed Ruff, disposable PostgreSQL 16 migration, and **396 tests in 12.22 seconds**.
+- [ ] Complete independent review and approve/merge Core PR #66; it remains Draft/open and is not deployed.
+- [ ] Prepare a separate Android vendor-sync only after Core review: Mobile migration history differs from Core history. Core `0008_conversation_turn_leases` must not be copied as-is; the Android chain is currently `0009_android_agent_action_authorizations` and needs its own SQLite revision after 0009.
+- [ ] Update the Android-pinned conversation model/service, schema revision validator and backup/restore supported-revision checks together; verify clean creation, upgrade from an actual 0009 database, idempotent initialization, rollback safety and backup/restore compatibility.
+- [ ] Run Mobile Python/SQLite, Flutter, Kotlin and ARM64 CI on the vendor-sync PR, then perform target-phone concurrency, interruption, backup/restore and provider-network acceptance. Do not mark Mobile AUD-015 resolved merely because Core CI passed.
+
+Core Migration 0008 has only been applied to disposable CI PostgreSQL. No personal or production database has been migrated. Mobile Core pin remains `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f` until a separately reviewed vendor-sync change is accepted.
 
 ## P2 — production updater and release
 
@@ -107,3 +114,12 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 - Exact-head CI [#50483856256](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50483856256) passed Python static analysis, FastAPI/Core SQLite, ARM64 Python wheel, Flutter tests, Flutter analysis, Kotlin tests, Android ARM64 Debug APK build, package identity/permission verification and artifact upload.
 - The Arabic fixture issue was a test harness encoding defect: package:http's string `Response` encoded JSON fixtures as Latin-1; the fixtures now use UTF-8 bytes. No production API behavior was changed to mask the failed tests.
 - PR [#54](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/54) was squash-merged as `10bbcea2d4edd819c0bdedf789bb126281ec619c`. The capability is in main; merge-head CI [#50486422384](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50486422384) passed all jobs. Device pagination/refresh/filter acceptance remains open.
+
+
+## AUD-015 — Android SQLite conversation lease candidate (2026-12-21)
+
+- Core's transaction-boundary change is separate from the Android runtime. Mobile still pins Core `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f` and uses its own SQLite migration graph.
+- Draft PR [#62](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/62) proposes revision `0010_android_conversation_turn_leases` after Android revision `0009_android_agent_action_authorizations`. It is not merged; main remains at the prior supported revision until review and approval.
+- Candidate head `7692f5781aa40ef22bbc9518fb42ae64ab54d843` adds an explicit cancellation regression that proves lease cleanup, absence of partial persistence, and successful retry with the same request UUID.
+- Exact-head CI [#50814214203](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50814214203) passed on `7692f5781aa40ef22bbc9518fb42ae64ab54d843`: Python/Ruff, FastAPI/SQLite integration, Flutter tests/analysis, Kotlin tests and Android ARM64 Debug APK build all succeeded. This is automated verification only; independent review and Huawei/Android 10 acceptance remain open.
+- Required before merge: independent code review; complete exact-head CI; physical Huawei/Android 10 upgrade from a populated 0009 database; concurrent sends; stream cancellation/process interruption; Backup/Restore; and real cloud-provider traffic. Keep PR in Draft until those gates are satisfied.
