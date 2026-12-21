@@ -1604,6 +1604,132 @@ class AndroidServerTests(unittest.TestCase):
         self.assertFalse(rollback.exists())
         self.app.state.core_store.initialize()
 
+    def test_legacy_0009_application_backup_restores_and_migrates_to_0010(self):
+        from alembic import command
+        from alembic.config import Config
+        import json
+        import sqlite3
+        import uuid
+        from datetime import datetime, timezone
+
+        store = self.app.state.core_store
+        project = store.create_project("Legacy backup project")
+        conversation = store.create_conversation("Legacy backup conversation")
+        conversation_id = uuid.UUID(conversation["id"])
+        message_id = uuid.uuid4()
+        created_at = datetime.now(timezone.utc).isoformat()
+        database_path = store.database_path
+        files_path = Path(database_path).parent / "rhm_files"
+
+        with store.session() as db:
+            from rhm.models.conversation import ConversationMessage
+
+            db.add(
+                ConversationMessage(
+                    id=message_id,
+                    conversation_id=conversation_id,
+                    role="user",
+                    content="Preserve this message across a legacy backup restore.",
+                    created_at=datetime.now(timezone.utc),
+                )
+            )
+            db.commit()
+
+        # Build a genuine previous-release snapshot from the current populated DB.
+        store.close()
+        legacy_database = Path(self.temp_dir.name) / "legacy-0009.sqlite"
+        source = sqlite3.connect(database_path)
+        target = sqlite3.connect(legacy_database)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+            source.close()
+
+        config = Config()
+        config.set_main_option("script_location", self.migrations_path)
+        config.set_main_option(
+            "sqlalchemy.url",
+            "sqlite:///" + legacy_database.as_posix(),
+        )
+        command.downgrade(config, "0009_android_agent_action_authorizations")
+
+        with sqlite3.connect(legacy_database) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT version_num FROM alembic_version"
+                ).fetchone()[0],
+                "0009_android_agent_action_authorizations",
+            )
+            legacy_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(conversations)")
+            }
+            self.assertNotIn("active_turn_lease_id", legacy_columns)
+
+        legacy_files = Path(self.temp_dir.name) / "legacy-files"
+        legacy_files.mkdir(mode=0o700)
+        archive_path = Path(self.temp_dir.name) / "legacy-0009.rhmbak-bundle"
+        metadata = json.loads(
+            export_application_backup(
+                legacy_database,
+                legacy_files,
+                archive_path,
+            )
+        )
+        self.assertEqual(
+            metadata["schema_revision"],
+            "0009_android_agent_action_authorizations",
+        )
+
+        restored = json.loads(
+            restore_application_backup(
+                archive_path,
+                database_path,
+                files_path,
+            )
+        )
+        self.assertTrue(restored["restored"])
+        self.assertEqual(
+            restored["schema_revision"],
+            "0009_android_agent_action_authorizations",
+        )
+
+        # The normal Android startup migration path upgrades the restored backup.
+        store.initialize()
+        self.assertEqual(
+            store.schema_revision,
+            "0010_android_conversation_turn_leases",
+        )
+        self.assertIn(
+            project["name"],
+            {item["name"] for item in store.list_projects()},
+        )
+        with sqlite3.connect(database_path) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT content FROM conversation_messages WHERE id = ?",
+                    (str(message_id),),
+                ).fetchone()[0],
+                "Preserve this message across a legacy backup restore.",
+            )
+            upgraded_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(conversations)")
+            }
+            self.assertTrue(
+                {
+                    "active_turn_lease_id",
+                    "active_turn_request_id",
+                    "active_turn_request_hash",
+                    "active_turn_lease_expires_at",
+                }.issubset(upgraded_columns)
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT version_num FROM alembic_version"
+                ).fetchone()[0],
+                "0010_android_conversation_turn_leases",
+            )
+
     def test_complete_application_backup_restores_sqlite_and_local_file_blobs(self):
         import json
         import uuid
