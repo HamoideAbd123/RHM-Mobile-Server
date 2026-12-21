@@ -68,7 +68,7 @@ class AndroidServerTests(unittest.TestCase):
         self.assertGreater(metadata["size"], 0)
         self.assertEqual(
             metadata["schema_revision"],
-            "0009_android_agent_action_authorizations",
+            "0010_android_conversation_turn_leases",
         )
         self.assertEqual(len(metadata["sha256"]), 64)
 
@@ -150,7 +150,7 @@ class AndroidServerTests(unittest.TestCase):
 
     def test_runtime_schema_revision_rejects_empty_unsupported_and_multiple_revisions(self):
         store = self.app.state.core_store
-        expected_revision = "0009_android_agent_action_authorizations"
+        expected_revision = "0010_android_conversation_turn_leases"
         unsupported_revision = "0002_memory_quality"
 
         with store.engine.begin() as connection:
@@ -447,7 +447,7 @@ class AndroidServerTests(unittest.TestCase):
                     headers={"Authorization": f"Bearer {TOKEN}"},
                 )
                 self.assertEqual(accepted.status_code, 200)
-                self.assertEqual(accepted.json()["core_schema_revision"], "0009_android_agent_action_authorizations")
+                self.assertEqual(accepted.json()["core_schema_revision"], "0010_android_conversation_turn_leases")
         finally:
             server.stop()
 
@@ -586,8 +586,8 @@ class AndroidServerTests(unittest.TestCase):
         from datetime import datetime, timezone
 
         memory_id = uuid.uuid4().hex
-        created_at = datetime.now(timezone.utc).isoformat()
         expires_at = datetime(2030, 1, 1, tzinfo=timezone.utc).isoformat()
+        created_at = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(db_path) as connection:
             connection.execute(
                 "INSERT INTO memories "
@@ -613,7 +613,7 @@ class AndroidServerTests(unittest.TestCase):
         store = AndroidCoreStore(db_path, self.migrations_path)
         try:
             store.initialize()
-            self.assertEqual(store.schema_revision, "0009_android_agent_action_authorizations")
+            self.assertEqual(store.schema_revision, "0010_android_conversation_turn_leases")
             store.initialize()
             with store.engine.connect() as connection:
                 self.assertEqual(
@@ -708,7 +708,7 @@ class AndroidServerTests(unittest.TestCase):
             store.initialize()
             self.assertEqual(
                 store.schema_revision,
-                "0009_android_agent_action_authorizations",
+                "0010_android_conversation_turn_leases",
             )
             with store.engine.connect() as connection:
                 memory_columns = {
@@ -729,7 +729,7 @@ class AndroidServerTests(unittest.TestCase):
                     connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version"
                     ).scalar_one(),
-                    "0009_android_agent_action_authorizations",
+                    "0010_android_conversation_turn_leases",
                 )
             self.assertTrue(
                 {"confidence", "expires_at", "dedupe_key"}.issubset(memory_columns)
@@ -877,6 +877,321 @@ class AndroidServerTests(unittest.TestCase):
         self.assertEqual(missing.json()["items"], [])
         self.assertNotEqual(first["id"], second["id"])
 
+
+    def test_android_0009_database_upgrades_to_0010_and_preserves_chat_history(self):
+        from alembic import command
+        from alembic.config import Config
+        import sqlite3
+        import uuid
+        from datetime import datetime, timezone
+        from rhm_android_core import ANDROID_SCHEMA_REVISION, AndroidCoreStore
+
+        db_path = str(Path(self.temp_dir.name) / "android-0009-upgrade.sqlite")
+        config = Config()
+        config.set_main_option("script_location", self.migrations_path)
+        config.set_main_option("sqlalchemy.url", "sqlite:///" + db_path)
+        command.upgrade(config, "0009_android_agent_action_authorizations")
+
+        conversation_id = uuid.uuid4().hex
+        message_id = uuid.uuid4().hex
+        created_at = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(db_path) as connection:
+            connection.execute(
+                "INSERT INTO conversations (id, title, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?)",
+                (conversation_id, "Existing 0009 conversation", created_at, created_at),
+            )
+            connection.execute(
+                "INSERT INTO conversation_messages "
+                "(id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
+                (message_id, conversation_id, "user", "Keep this message", created_at),
+            )
+
+        store = AndroidCoreStore(db_path, self.migrations_path)
+        try:
+            store.initialize()
+            self.assertEqual(ANDROID_SCHEMA_REVISION, "0010_android_conversation_turn_leases")
+            self.assertEqual(store.schema_revision, ANDROID_SCHEMA_REVISION)
+            store.initialize()
+            with sqlite3.connect(db_path) as connection:
+                columns = {
+                    row[1] for row in connection.execute("PRAGMA table_info(conversations)")
+                }
+                self.assertTrue(
+                    {
+                        "active_turn_lease_id",
+                        "active_turn_request_id",
+                        "active_turn_request_hash",
+                        "active_turn_lease_expires_at",
+                    }.issubset(columns)
+                )
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT title FROM conversations WHERE id = ?", (conversation_id,)
+                    ).fetchone()[0],
+                    "Existing 0009 conversation",
+                )
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT content FROM conversation_messages WHERE id = ?", (message_id,)
+                    ).fetchone()[0],
+                    "Keep this message",
+                )
+                self.assertEqual(
+                    connection.execute("SELECT version_num FROM alembic_version").fetchone()[0],
+                    "0010_android_conversation_turn_leases",
+                )
+        finally:
+            store.close()
+
+    def test_android_active_turn_lease_blocks_duplicate_generation_and_delete(self):
+        import uuid
+        from datetime import UTC, datetime, timedelta
+        from rhm.models.conversation import Conversation
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        conversation = self.client.post(
+            "/conversations", headers=headers, json={"title": "Lease protects conversation"}
+        ).json()
+        conversation_id = uuid.UUID(conversation["id"])
+        store = self.app.state.core_store
+        with store.session() as db:
+            item = db.get(Conversation, conversation_id)
+            self.assertIsNotNone(item)
+            item.active_turn_lease_id = uuid.uuid4()
+            item.active_turn_request_id = uuid.uuid4()
+            item.active_turn_request_hash = "a" * 64
+            item.active_turn_lease_expires_at = datetime.now(UTC) + timedelta(minutes=5)
+            db.commit()
+
+        response = self.client.post(
+            f"/conversations/{conversation['id']}/messages",
+            headers=headers,
+            json={"prompt": "Do not generate concurrently", "request_id": str(uuid.uuid4())},
+        )
+        self.assertEqual(response.status_code, 409)
+
+        deleted = self.client.request(
+            "DELETE",
+            f"/conversations/{conversation['id']}",
+            headers=headers,
+            json={"confirm": True},
+        )
+        self.assertEqual(deleted.status_code, 409)
+        history = self.client.get(
+            f"/conversations/{conversation['id']}/messages", headers=headers
+        )
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual(history.json()["items"], [])
+
+    def test_cancelled_stream_releases_turn_lease_and_allows_same_request_retry(self):
+        import uuid
+
+        from sqlalchemy import select
+
+        from rhm.core.chat import ChatService, ConversationStreamDelta, ConversationTurn
+        from rhm.core.providers import StreamCancelled, StreamCancellation
+        from rhm.models.conversation import Conversation, ConversationMessage
+
+        store = self.app.state.core_store
+        conversation = store.create_conversation("Cancelled stream lease cleanup")
+        conversation_id = uuid.UUID(conversation["id"])
+        request_id = uuid.uuid4()
+        cancellation = StreamCancellation()
+
+        class FakeRouter:
+            def fallback_routes(self, request):
+                return [
+                    SimpleNamespace(
+                        provider="gemini",
+                        model="lease-cancel-test",
+                        reason="test provider",
+                    )
+                ]
+
+        class CancelledProvider:
+            def stream_chat(self, messages, model, *, cancellation=None):
+                yield "partial output"
+                cancellation.raise_if_cancelled()
+                yield "must never be emitted"
+
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=CancelledProvider()
+        ):
+            with store.session() as db:
+                stream = ChatService(db).stream_conversation_chat(
+                    conversation_id,
+                    "Retry this cancelled request",
+                    request_id,
+                    cancellation=cancellation,
+                )
+                first = next(stream)
+                self.assertIsInstance(first, ConversationStreamDelta)
+                self.assertEqual(first.content, "partial output")
+                cancellation.cancel()
+                with self.assertRaises(StreamCancelled):
+                    next(stream)
+                stream.close()
+
+        with store.session() as db:
+            saved = db.get(Conversation, conversation_id)
+            self.assertIsNotNone(saved)
+            self.assertIsNone(saved.active_turn_lease_id)
+            self.assertIsNone(saved.active_turn_request_id)
+            self.assertIsNone(saved.active_turn_request_hash)
+            self.assertIsNone(saved.active_turn_lease_expires_at)
+            messages = list(
+                db.scalars(
+                    select(ConversationMessage).where(
+                        ConversationMessage.conversation_id == conversation_id
+                    )
+                )
+            )
+            self.assertEqual(messages, [])
+
+        class RetryProvider:
+            def stream_chat(self, messages, model, *, cancellation=None):
+                yield "retry completed"
+
+        retry_cancellation = StreamCancellation()
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=RetryProvider()
+        ):
+            with store.session() as db:
+                retry_events = list(
+                    ChatService(db).stream_conversation_chat(
+                        conversation_id,
+                        "Retry this cancelled request",
+                        request_id,
+                        cancellation=retry_cancellation,
+                    )
+                )
+
+        self.assertIsInstance(retry_events[-1], ConversationTurn)
+        self.assertEqual(
+            retry_events[-1].assistant_message.content,
+            "retry completed",
+        )
+        self.assertFalse(retry_events[-1].replayed)
+        with store.session() as db:
+            saved = db.get(Conversation, conversation_id)
+            self.assertIsNotNone(saved)
+            self.assertIsNone(saved.active_turn_lease_id)
+            messages = list(
+                db.scalars(
+                    select(ConversationMessage)
+                    .where(ConversationMessage.conversation_id == conversation_id)
+                    .order_by(ConversationMessage.created_at, ConversationMessage.id)
+                )
+            )
+            self.assertEqual([item.role for item in messages], ["user", "assistant"])
+            self.assertTrue(all(item.request_id == request_id for item in messages))
+            self.assertEqual(messages[-1].content, "retry completed")
+
+    def test_sqlite_turn_lease_reclaims_expired_owner_and_fences_stale_worker(self):
+        import uuid
+        from datetime import UTC, datetime, timedelta
+        from threading import Event, Thread
+        from sqlalchemy import select
+        from rhm.core.chat import ChatService, ConversationTurnInProgress, ConversationTurnLeaseLost
+        from rhm.models.conversation import Conversation, ConversationMessage
+
+        store = self.app.state.core_store
+        conversation = store.create_conversation("Concurrent lease regression")
+        conversation_id = uuid.UUID(conversation["id"])
+        old_request_id, new_request_id = uuid.uuid4(), uuid.uuid4()
+        provider_started = Event()
+        allow_old_provider_to_finish = Event()
+        old_worker_errors = []
+        old_worker_results = []
+        old_session = {}
+
+        class ControlledProvider:
+            def chat(self, messages, model):
+                prompt = messages[-1].content
+                if prompt == "older worker response":
+                    if old_session["db"].in_transaction():
+                        raise AssertionError("SQLite transaction remained open during provider I/O")
+                    provider_started.set()
+                    if not allow_old_provider_to_finish.wait(timeout=10):
+                        raise AssertionError("Timed out waiting to release the old provider")
+                    content = "stale response must not be persisted"
+                else:
+                    content = "replacement worker response"
+                return SimpleNamespace(provider="gemini", model=model, content=content)
+
+        class FakeRouter:
+            def fallback_routes(self, request):
+                return [SimpleNamespace(provider="gemini", model="lease-test", reason="test")]
+
+        provider = ControlledProvider()
+
+        def old_worker():
+            try:
+                with store.session() as db:
+                    old_session["db"] = db
+                    old_worker_results.append(
+                        ChatService(db).conversation_chat(
+                            conversation_id, "older worker response", old_request_id
+                        )
+                    )
+            except Exception as exc:
+                old_worker_errors.append(exc)
+
+        try:
+            with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+                "rhm.core.chat.build_provider", return_value=provider
+            ):
+                worker = Thread(target=old_worker, daemon=True)
+                worker.start()
+                self.assertTrue(provider_started.wait(timeout=5))
+
+                with store.session() as db:
+                    with self.assertRaises(ConversationTurnInProgress):
+                        ChatService(db).conversation_chat(
+                            conversation_id,
+                            "competing request while lease is valid",
+                            uuid.uuid4(),
+                        )
+
+                with store.session() as db:
+                    item = db.get(Conversation, conversation_id)
+                    self.assertIsNotNone(item)
+                    item.active_turn_lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+                    db.commit()
+
+                with store.session() as db:
+                    replacement = ChatService(db).conversation_chat(
+                        conversation_id, "replacement worker response", new_request_id
+                    )
+                self.assertEqual(
+                    replacement.assistant_message.content, "replacement worker response"
+                )
+
+                allow_old_provider_to_finish.set()
+                worker.join(timeout=10)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(old_worker_results, [])
+                self.assertEqual(len(old_worker_errors), 1)
+                self.assertIsInstance(old_worker_errors[0], ConversationTurnLeaseLost)
+
+            with store.session() as db:
+                saved = db.get(Conversation, conversation_id)
+                self.assertIsNotNone(saved)
+                self.assertIsNone(saved.active_turn_lease_id)
+                messages = list(
+                    db.scalars(
+                        select(ConversationMessage)
+                        .where(ConversationMessage.conversation_id == conversation_id)
+                        .order_by(ConversationMessage.created_at, ConversationMessage.id)
+                    )
+                )
+                self.assertEqual(len(messages), 2)
+                self.assertTrue(all(item.request_id == new_request_id for item in messages))
+                self.assertEqual(messages[1].content, "replacement worker response")
+        finally:
+            allow_old_provider_to_finish.set()
+            store.delete_conversation(conversation_id)
 
     def test_chat_service_persists_idempotent_turn_and_rejects_scope_changes(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
@@ -1101,7 +1416,7 @@ class AndroidServerTests(unittest.TestCase):
 
     def test_embedded_server_restart_closes_store_left_by_dead_worker(self):
         class FakeStore:
-            schema_revision = "0009_android_agent_action_authorizations"
+            schema_revision = "0010_android_conversation_turn_leases"
             closed = False
 
             def close(self):
@@ -1289,6 +1604,131 @@ class AndroidServerTests(unittest.TestCase):
         self.assertFalse(rollback.exists())
         self.app.state.core_store.initialize()
 
+    def test_legacy_0009_application_backup_restores_and_migrates_to_0010(self):
+        from alembic import command
+        from alembic.config import Config
+        import json
+        import sqlite3
+        import uuid
+        from datetime import datetime, timezone
+
+        store = self.app.state.core_store
+        project = store.create_project("Legacy backup project")
+        conversation = store.create_conversation("Legacy backup conversation")
+        conversation_id = uuid.UUID(conversation["id"])
+        message_id = uuid.uuid4()
+        database_path = store.database_path
+        files_path = Path(database_path).parent / "rhm_files"
+
+        with store.session() as db:
+            from rhm.models.conversation import ConversationMessage
+
+            db.add(
+                ConversationMessage(
+                    id=message_id,
+                    conversation_id=conversation_id,
+                    role="user",
+                    content="Preserve this message across a legacy backup restore.",
+                    created_at=datetime.now(timezone.utc),
+                )
+            )
+            db.commit()
+
+        # Build a genuine previous-release snapshot from the current populated DB.
+        store.close()
+        legacy_database = Path(self.temp_dir.name) / "legacy-0009.sqlite"
+        source = sqlite3.connect(database_path)
+        target = sqlite3.connect(legacy_database)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+            source.close()
+
+        config = Config()
+        config.set_main_option("script_location", self.migrations_path)
+        config.set_main_option(
+            "sqlalchemy.url",
+            "sqlite:///" + legacy_database.as_posix(),
+        )
+        command.downgrade(config, "0009_android_agent_action_authorizations")
+
+        with sqlite3.connect(legacy_database) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT version_num FROM alembic_version"
+                ).fetchone()[0],
+                "0009_android_agent_action_authorizations",
+            )
+            legacy_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(conversations)")
+            }
+            self.assertNotIn("active_turn_lease_id", legacy_columns)
+
+        legacy_files = Path(self.temp_dir.name) / "legacy-files"
+        legacy_files.mkdir(mode=0o700)
+        archive_path = Path(self.temp_dir.name) / "legacy-0009.rhmbak-bundle"
+        metadata = json.loads(
+            export_application_backup(
+                legacy_database,
+                legacy_files,
+                archive_path,
+            )
+        )
+        self.assertEqual(
+            metadata["schema_revision"],
+            "0009_android_agent_action_authorizations",
+        )
+
+        restored = json.loads(
+            restore_application_backup(
+                archive_path,
+                database_path,
+                files_path,
+            )
+        )
+        self.assertTrue(restored["restored"])
+        self.assertEqual(
+            restored["schema_revision"],
+            "0009_android_agent_action_authorizations",
+        )
+
+        # The normal Android startup migration path upgrades the restored backup.
+        store.initialize()
+        self.assertEqual(
+            store.schema_revision,
+            "0010_android_conversation_turn_leases",
+        )
+        self.assertIn(
+            project["name"],
+            {item["name"] for item in store.list_projects()},
+        )
+        with sqlite3.connect(database_path) as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT content FROM conversation_messages WHERE id = ?",
+                    (message_id.hex,),
+                ).fetchone()[0],
+                "Preserve this message across a legacy backup restore.",
+            )
+            upgraded_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(conversations)")
+            }
+            self.assertTrue(
+                {
+                    "active_turn_lease_id",
+                    "active_turn_request_id",
+                    "active_turn_request_hash",
+                    "active_turn_lease_expires_at",
+                }.issubset(upgraded_columns)
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT version_num FROM alembic_version"
+                ).fetchone()[0],
+                "0010_android_conversation_turn_leases",
+            )
+
     def test_complete_application_backup_restores_sqlite_and_local_file_blobs(self):
         import json
         import uuid
@@ -1343,7 +1783,7 @@ class AndroidServerTests(unittest.TestCase):
         self.assertEqual(file_metadata["name"], "notes.md")
         self.assertEqual(file_path.read_bytes(), b"Original local file content.")
 
-    def test_schema_0009_backup_requires_one_use_agent_action_authorizations(self):
+    def test_schema_0010_backup_requires_one_use_agent_action_authorizations(self):
         import sqlite3
 
         database_path = self.app.state.core_store.database_path
@@ -1360,6 +1800,19 @@ class AndroidServerTests(unittest.TestCase):
             connection.close()
 
         with self.assertRaisesRegex(ValueError, "missing required RHM tables"):
+            _inspect_database_snapshot(snapshot_path)
+
+    def test_schema_0010_backup_rejects_missing_conversation_lease_columns(self):
+        import sqlite3
+
+        database_path = self.app.state.core_store.database_path
+        snapshot_path = Path(self.temp_dir.name) / "missing-conversation-lease-column.sqlite"
+        export_database_snapshot(database_path, snapshot_path)
+        with sqlite3.connect(snapshot_path) as connection:
+            connection.execute("ALTER TABLE conversations DROP COLUMN active_turn_request_hash")
+            connection.commit()
+
+        with self.assertRaisesRegex(ValueError, "missing required RHM conversation columns"):
             _inspect_database_snapshot(snapshot_path)
 
     def test_application_backup_preflight_rejects_zip_bombs_and_compression(self):

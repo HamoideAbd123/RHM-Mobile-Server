@@ -37,7 +37,11 @@ from rhm_android_agent_executor import (
     AndroidReadOnlyAgentExecutor,
 )
 from rhm_android_files import AndroidLocalFileStore, MAX_FILE_BYTES
-from rhm.core.chat import ConversationScopeConflict, IdempotencyConflict
+from rhm.core.chat import (
+    ConversationScopeConflict,
+    ConversationTurnInProgress,
+    IdempotencyConflict,
+)
 from rhm.core.providers import StreamCancelled, StreamCancellation
 
 SERVER_HOST = "127.0.0.1"
@@ -45,7 +49,13 @@ SERVER_PORT = 8765
 STARTUP_TIMEOUT_SECONDS = 20.0
 STOP_TIMEOUT_SECONDS = 8.0
 MAX_DATABASE_SNAPSHOT_BYTES = 128 * 1024 * 1024
-SUPPORTED_DATABASE_REVISIONS = {ANDROID_SCHEMA_REVISION}
+# Backups from the immediately previous Android release must remain restorable.
+# Startup applies the Android-owned migration from 0009 to the current 0010 head.
+LEGACY_ANDROID_SCHEMA_REVISION = "0009_android_agent_action_authorizations"
+SUPPORTED_DATABASE_REVISIONS = {
+    LEGACY_ANDROID_SCHEMA_REVISION,
+    ANDROID_SCHEMA_REVISION,
+}
 
 
 def _is_loopback(host: str | None) -> bool:
@@ -112,6 +122,21 @@ def _inspect_database_snapshot(path: str | os.PathLike[str]) -> dict:
             }
             if not required_tables.issubset(existing_tables):
                 raise ValueError("Database backup is missing required RHM tables")
+            conversation_columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(conversations)")
+            }
+            if revision_value == ANDROID_SCHEMA_REVISION:
+                required_conversation_columns = {
+                    "active_turn_lease_id",
+                    "active_turn_request_id",
+                    "active_turn_request_hash",
+                    "active_turn_lease_expires_at",
+                }
+                if not required_conversation_columns.issubset(conversation_columns):
+                    raise ValueError(
+                        "Database backup is missing required RHM conversation columns"
+                    )
         finally:
             connection.close()
     except sqlite3.DatabaseError:
@@ -1605,7 +1630,14 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     def delete_conversation(conversation_id: UUID, payload: ConfirmIn):
         if not payload.confirm:
             raise HTTPException(status_code=400, detail="Explicit confirmation required")
-        if not store.delete_conversation(conversation_id):
+        try:
+            deleted = store.delete_conversation(conversation_id)
+        except ConversationTurnInProgress:
+            raise HTTPException(
+                status_code=409,
+                detail="A response is being generated for this conversation.",
+            ) from None
+        if not deleted:
             raise HTTPException(status_code=404, detail="Conversation not found")
         return {"deleted": True, "id": str(conversation_id)}
 
