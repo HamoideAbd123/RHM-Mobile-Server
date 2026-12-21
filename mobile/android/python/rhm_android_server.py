@@ -49,7 +49,13 @@ SERVER_PORT = 8765
 STARTUP_TIMEOUT_SECONDS = 20.0
 STOP_TIMEOUT_SECONDS = 8.0
 MAX_DATABASE_SNAPSHOT_BYTES = 128 * 1024 * 1024
-SUPPORTED_DATABASE_REVISIONS = {ANDROID_SCHEMA_REVISION}
+# Backups from the immediately previous Android release must remain restorable.
+# Startup applies the Android-owned migration from 0009 to the current 0010 head.
+LEGACY_ANDROID_SCHEMA_REVISION = "0009_android_agent_action_authorizations"
+SUPPORTED_DATABASE_REVISIONS = {
+    LEGACY_ANDROID_SCHEMA_REVISION,
+    ANDROID_SCHEMA_REVISION,
+}
 
 
 def _is_loopback(host: str | None) -> bool:
@@ -120,14 +126,17 @@ def _inspect_database_snapshot(path: str | os.PathLike[str]) -> dict:
                 row[1]
                 for row in connection.execute("PRAGMA table_info(conversations)")
             }
-            required_conversation_columns = {
-                "active_turn_lease_id",
-                "active_turn_request_id",
-                "active_turn_request_hash",
-                "active_turn_lease_expires_at",
-            }
-            if not required_conversation_columns.issubset(conversation_columns):
-                raise ValueError("Database backup is missing required RHM conversation columns")
+            if revision_value == ANDROID_SCHEMA_REVISION:
+                required_conversation_columns = {
+                    "active_turn_lease_id",
+                    "active_turn_request_id",
+                    "active_turn_request_hash",
+                    "active_turn_lease_expires_at",
+                }
+                if not required_conversation_columns.issubset(conversation_columns):
+                    raise ValueError(
+                        "Database backup is missing required RHM conversation columns"
+                    )
         finally:
             connection.close()
     except sqlite3.DatabaseError:
