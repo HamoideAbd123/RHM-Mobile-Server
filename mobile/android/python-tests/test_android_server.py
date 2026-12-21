@@ -984,6 +984,110 @@ class AndroidServerTests(unittest.TestCase):
         self.assertEqual(history.status_code, 200)
         self.assertEqual(history.json()["items"], [])
 
+    def test_cancelled_stream_releases_turn_lease_and_allows_same_request_retry(self):
+        import uuid
+
+        from sqlalchemy import select
+
+        from rhm.core.chat import ChatService, ConversationStreamDelta, ConversationTurn
+        from rhm.core.providers import StreamCancelled, StreamCancellation
+        from rhm.models.conversation import Conversation, ConversationMessage
+
+        store = self.app.state.core_store
+        conversation = store.create_conversation("Cancelled stream lease cleanup")
+        conversation_id = uuid.UUID(conversation["id"])
+        request_id = uuid.uuid4()
+        cancellation = StreamCancellation()
+
+        class FakeRouter:
+            def fallback_routes(self, request):
+                return [
+                    SimpleNamespace(
+                        provider="gemini",
+                        model="lease-cancel-test",
+                        reason="test provider",
+                    )
+                ]
+
+        class CancelledProvider:
+            def stream_chat(self, messages, model, *, cancellation=None):
+                yield "partial output"
+                cancellation.raise_if_cancelled()
+                yield "must never be emitted"
+
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=CancelledProvider()
+        ):
+            with store.session() as db:
+                stream = ChatService(db).stream_conversation_chat(
+                    conversation_id,
+                    "Retry this cancelled request",
+                    request_id,
+                    cancellation=cancellation,
+                )
+                first = next(stream)
+                self.assertIsInstance(first, ConversationStreamDelta)
+                self.assertEqual(first.content, "partial output")
+                cancellation.cancel()
+                with self.assertRaises(StreamCancelled):
+                    next(stream)
+                stream.close()
+
+        with store.session() as db:
+            saved = db.get(Conversation, conversation_id)
+            self.assertIsNotNone(saved)
+            self.assertIsNone(saved.active_turn_lease_id)
+            self.assertIsNone(saved.active_turn_request_id)
+            self.assertIsNone(saved.active_turn_request_hash)
+            self.assertIsNone(saved.active_turn_lease_expires_at)
+            messages = list(
+                db.scalars(
+                    select(ConversationMessage).where(
+                        ConversationMessage.conversation_id == conversation_id
+                    )
+                )
+            )
+            self.assertEqual(messages, [])
+
+        class RetryProvider:
+            def stream_chat(self, messages, model, *, cancellation=None):
+                yield "retry completed"
+
+        retry_cancellation = StreamCancellation()
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=RetryProvider()
+        ):
+            with store.session() as db:
+                retry_events = list(
+                    ChatService(db).stream_conversation_chat(
+                        conversation_id,
+                        "Retry this cancelled request",
+                        request_id,
+                        cancellation=retry_cancellation,
+                    )
+                )
+
+        self.assertIsInstance(retry_events[-1], ConversationTurn)
+        self.assertEqual(
+            retry_events[-1].assistant_message.content,
+            "retry completed",
+        )
+        self.assertFalse(retry_events[-1].replayed)
+        with store.session() as db:
+            saved = db.get(Conversation, conversation_id)
+            self.assertIsNotNone(saved)
+            self.assertIsNone(saved.active_turn_lease_id)
+            messages = list(
+                db.scalars(
+                    select(ConversationMessage)
+                    .where(ConversationMessage.conversation_id == conversation_id)
+                    .order_by(ConversationMessage.created_at, ConversationMessage.id)
+                )
+            )
+            self.assertEqual([item.role for item in messages], ["user", "assistant"])
+            self.assertTrue(all(item.request_id == request_id for item in messages))
+            self.assertEqual(messages[-1].content, "retry completed")
+
     def test_sqlite_turn_lease_reclaims_expired_owner_and_fences_stale_worker(self):
         import uuid
         from datetime import UTC, datetime, timedelta
