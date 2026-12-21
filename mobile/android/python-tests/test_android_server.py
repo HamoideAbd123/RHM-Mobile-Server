@@ -586,7 +586,6 @@ class AndroidServerTests(unittest.TestCase):
         from datetime import datetime, timezone
 
         memory_id = uuid.uuid4().hex
-        created_at = datetime.now(timezone.utc).isoformat()
         expires_at = datetime(2030, 1, 1, tzinfo=timezone.utc).isoformat()
         with sqlite3.connect(db_path) as connection:
             connection.execute(
