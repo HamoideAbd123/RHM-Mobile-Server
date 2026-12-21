@@ -111,3 +111,4 @@ No schema migration or pinned Core source change is required. Cursor parsing fai
 - Concurrent requests should return a conflict instead of waiting behind a process-local chat mutex. Deletion rejects an unexpired lease. Backup preflight checks the new revision and four lease columns.
 - Added regressions cover upgrade from a populated 0009 database, duplicate request rejection, expired owner fencing, active deletion protection and backup-column validation. Exact-head CI and physical-device acceptance are still required before treating these changes as verified.
 - No production database, user data, provider secret, signing key or release was modified.
+undefined

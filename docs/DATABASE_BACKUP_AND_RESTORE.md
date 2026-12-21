@@ -82,3 +82,16 @@ The backup/restore implementation is merged. PR #46 adds seeded regression cover
 ## Native passphrase validation
 
 The same native Kotlin validator is used by the private MethodChannel and the backup/restore runtime. It accepts lengths from 12 through 1,024 characters inclusive and rejects values outside that range before starting file or database work. The Flutter layer provides distinct user messages for both boundaries. A Kotlin unit test covers lengths 11, 12, 1,024 and 1,025 so the UI/native limits cannot drift silently.
+
+
+## Android schema 0010 backup compatibility candidate — PR #62 (Draft)
+
+The current `main` release remains on `0009_android_agent_action_authorizations` until PR #62 is reviewed and merged. The proposed Android lease revision `0010_android_conversation_turn_leases` must preserve backups created by that immediately preceding release.
+
+- The candidate validator accepts exactly the current 0010 schema and the immediately previous 0009 schema.
+- A 0010 snapshot must contain all four conversation lease columns. A 0009 snapshot is checked against the previous schema/table contract and does not need lease columns that did not exist in that release.
+- Restoring a valid 0009 application archive replaces the database/file tree atomically; on the next normal Android runtime initialization, the Android-owned Alembic chain upgrades the restored database from 0009 to 0010.
+- Empty, unknown, older-than-0009 and multi-head schemas remain rejected. Core/PostgreSQL migrations are not part of this Android migration chain.
+- Regression coverage: `test_legacy_0009_application_backup_restores_and_migrates_to_0010` builds a populated 0009 application archive from a disposable test database, restores it and verifies project/conversation data after migration to 0010.
+
+This is candidate behavior in Draft PR #62, not yet in `main`. Its exact-head CI and physical-device acceptance must pass before release.

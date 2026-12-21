@@ -109,3 +109,12 @@ AUD-015 Core transaction-lifetime remediation is merged in Core PR #66 (`d62334e
 - Concurrent requests should return a conflict instead of waiting behind a process-local chat mutex. Deletion rejects an unexpired lease. Backup preflight checks the new revision and four lease columns.
 - Added regressions cover upgrade from a populated 0009 database, duplicate request rejection, expired owner fencing, active deletion protection and backup-column validation. Exact-head CI and physical-device acceptance are still required before treating these changes as verified.
 - No production database, user data, provider secret, signing key or release was modified.
+
+
+## AUD-015 / Backup compatibility — Android schema 0010 candidate (2026-12-21)
+
+- Draft PR [#62](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/62) adds the Android SQLite revision `0010_android_conversation_turn_leases` after 0009.
+- Review identified that requiring only 0010 backups would reject valid backups created by the previous 0009 release. The candidate now accepts the current 0010 schema and the immediately previous 0009 schema only. Lease columns are required for 0010; restored 0009 backups are upgraded on normal AndroidCoreStore initialization.
+- Added full-application archive regression `test_legacy_0009_application_backup_restores_and_migrates_to_0010`, proving project and conversation-message preservation after restore and upgrade.
+- Current candidate head: `59d1740f00462248ae600ed0941f1ef20f51217c`. Exact-head CI [#50818563510](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50818563510): Ruff passed and FastAPI/SQLite integration passed; Flutter/Kotlin/ARM64 packaging remained in progress at the time of this update.
+- The PR remains Draft/open and unmerged. Physical Huawei/Android 10 restore acceptance and independent review remain open.

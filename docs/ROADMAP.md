@@ -117,3 +117,12 @@ Desktop runtime, multi-device synchronization, Tailscale, PostgreSQL continuity,
 - Concurrent requests should return a conflict instead of waiting behind a process-local chat mutex. Deletion rejects an unexpired lease. Backup preflight checks the new revision and four lease columns.
 - Added regressions cover upgrade from a populated 0009 database, duplicate request rejection, expired owner fencing, active deletion protection and backup-column validation. Exact-head CI and physical-device acceptance are still required before treating these changes as verified.
 - No production database, user data, provider secret, signing key or release was modified.
+
+
+## Backup compatibility — Android schema 0010 candidate (2026-12-21)
+
+- Main currently remains on schema 0009 until Draft PR [#62](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/62) is approved and merged.
+- The candidate accepts exactly 0009 (the previous release) and 0010 (the proposed current schema). 0010 backups require all lease columns; 0009 backups are validated under their prior contract and upgraded to 0010 on normal runtime initialization after restore.
+- Unknown/older schemas, missing required tables, empty Alembic state and multi-head snapshots continue to be rejected.
+- New end-to-end regression: `test_legacy_0009_application_backup_restores_and_migrates_to_0010`.
+- Candidate head `59d1740f00462248ae600ed0941f1ef20f51217c`; CI [#50818563510](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50818563510) had passed Ruff and FastAPI/SQLite tests, with Android ARM64 work still running when this entry was prepared.
