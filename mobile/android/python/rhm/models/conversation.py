@@ -19,6 +19,12 @@ class Conversation(Base):
     title: Mapped[str] = mapped_column(String(120), default="New conversation")
     project_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     project_scope_initialized: Mapped[bool] = mapped_column(Boolean, default=False)
+    active_turn_lease_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    active_turn_request_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    active_turn_request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    active_turn_lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=now_utc, onupdate=now_utc
