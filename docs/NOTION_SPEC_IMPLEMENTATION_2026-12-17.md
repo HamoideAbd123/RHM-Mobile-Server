@@ -120,3 +120,12 @@ No schema migration or pinned Core source change is required. Cursor parsing fai
 - Mobile remains pinned to Core `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`, and its Android schema head remains `0009_android_agent_action_authorizations`. The current Android-pinned `Conversation` model has no lease fields, and the current Android `ChatService` still follows the pre-lease lifecycle.
 - A future vendor-sync should be a separate reviewed Mobile PR: create an Android-specific SQLite migration after 0009 (proposed revision name: `0010_android_conversation_turn_leases`), update the vendored model/service, and change the shared Android schema revision/backup validator only in the same controlled change. Validate clean install, upgrade from a real 0009 database, repeated initialization, conversation/message preservation, SQLite concurrency, backup/restore and rollback behavior.
 - Do not merge Core PR #66 or deploy Core migration 0008 solely based on CI. No personal/production database, Mobile source pin, signing key or release was changed by this reconciliation.
+
+
+## Reconciliation — Android Conversation Turn Lease candidate (2026-12-21)
+
+- Mobile main remains `1b3c48467d57ad615145e2a1afab84bb64c4bc2b`; exact post-merge CI [#50530766094](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50530766094) passed. The Android lease candidate is not present in main.
+- Draft PR [#62](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/62) currently targets main at head `7692f5781aa40ef22bbc9518fb42ae64ab54d843`. It adds the separate Android SQLite revision `0010_android_conversation_turn_leases` after `0009_android_agent_action_authorizations`, without copying Core's PostgreSQL migration 0008 or changing the pinned Core source.
+- The PR's new cancellation regression checks partial-stream cancellation, release of all lease columns, non-persistence of partial turns, and retry with the original request UUID.
+- Exact-head CI [#50814214203](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50814214203) is pending at the time of this record. Ruff/static analysis passed, but the remaining FastAPI/SQLite, Flutter, Kotlin and ARM64 build results are not yet verified for this head.
+- Code/CI status: candidate only; not merged. Acceptance status: target-phone tests and independent review remain open. Do not mark AUD-015 complete based on candidate files or CI alone.
