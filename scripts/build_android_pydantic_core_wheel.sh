@@ -73,6 +73,30 @@ tar -xzf "${SDIST}" -C "${TEMP_DIR}"
 SOURCE_DIR="${TEMP_DIR}/pydantic_core-2.50.2"
 test -f "${SOURCE_DIR}/pyproject.toml"
 
+# Keep the known-good host Maturin builder. Do not install it through the target
+# Android interpreter: that would create an Android executable which Linux CI
+# cannot run. The exact pin was verified by the successful ARM64 wheel build.
+OLD_MATURIN_REQUIREMENT="maturin>=1.15.0,<2"
+PINNED_MATURIN_REQUIREMENT="maturin==1.16.0"
+python3 - "${SOURCE_DIR}/pyproject.toml" "${OLD_MATURIN_REQUIREMENT}" "${PINNED_MATURIN_REQUIREMENT}" <<'PY'
+from pathlib import Path
+import sys
+
+pyproject = Path(sys.argv[1])
+old_requirement, pinned_requirement = sys.argv[2:]
+content = pyproject.read_text(encoding="utf-8")
+matches = content.count(old_requirement)
+if matches != 1:
+    raise SystemExit(
+        f"Expected exactly one {old_requirement!r} build requirement; found {matches}"
+    )
+pyproject.write_text(
+    content.replace(old_requirement, pinned_requirement, 1),
+    encoding="utf-8",
+)
+print(f"Pinned Android build backend to {pinned_requirement}")
+PY
+
 (
   cd "${SOURCE_DIR}"
   CIBW_ARCHS_ANDROID="arm64_v8a" \
@@ -80,7 +104,6 @@ test -f "${SOURCE_DIR}/pyproject.toml"
   CIBW_BUILD_FRONTEND="build" \
   CIBW_BUILD_VERBOSITY_ANDROID="1" \
   CIBW_XBUILD_TOOLS="cargo rustc rustup" \
-  CIBW_BEFORE_BUILD="python -m pip install --disable-pip-version-check --force-reinstall 'maturin==1.16.0'" \
   ANDROID_API_LEVEL="24" \
     "${PYTHON}" -m cibuildwheel \
       --platform android \
