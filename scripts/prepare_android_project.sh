@@ -36,6 +36,27 @@ mkdir -p "${ANDROID_APP}/src/main/res/xml"
 cp "${MOBILE_DIR}/android/AndroidManifest.xml.template" "${ANDROID_APP}/src/main/AndroidManifest.xml"
 cp "${MOBILE_DIR}/android/network_security_config.xml.template" "${ANDROID_APP}/src/main/res/xml/network_security_config.xml"
 
+# Copy the checked-in launcher resources after Flutter generates its Android host.
+# API 26+ resolves the adaptive icon; API 33+ adds its monochrome themed layer.
+LAUNCHER_RESOURCE_SOURCE="${MOBILE_DIR}/android/res"
+if [[ ! -d "${LAUNCHER_RESOURCE_SOURCE}" ]]; then
+  echo "Missing checked-in Android launcher resources: ${LAUNCHER_RESOURCE_SOURCE}" >&2
+  exit 1
+fi
+cp -a "${LAUNCHER_RESOURCE_SOURCE}/." "${ANDROID_APP}/src/main/res/"
+
+for launcher_resource in \
+  mipmap-anydpi/ic_launcher.xml \
+  mipmap-anydpi-v26/ic_launcher.xml \
+  mipmap-anydpi-v33/ic_launcher.xml \
+  drawable-nodpi/rhm_launcher_foreground.webp \
+  drawable/rhm_launcher_monochrome.xml; do
+  if [[ ! -s "${ANDROID_APP}/src/main/res/${launcher_resource}" ]]; then
+    echo "Android launcher resource was not staged: ${launcher_resource}" >&2
+    exit 1
+  fi
+done
+
 # This target is an app-hosted, foreground-use runtime. Reject accidental
 # reintroduction of Termux integration, boot receivers, or a second server service.
 if grep -Eq 'com[.]termux|RhmRuntimeService|RhmBootReceiver|RECEIVE_BOOT_COMPLETED|FOREGROUND_SERVICE' \
