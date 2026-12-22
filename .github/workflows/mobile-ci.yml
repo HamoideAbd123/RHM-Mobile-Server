@@ -124,6 +124,9 @@ jobs:
       - name: Test production release workflow guards
         run: python3 scripts/tests/test_release_workflow_guards.py
 
+      - name: Test Android adaptive, monochrome and fallback launcher resources
+        run: python3 scripts/tests/test_android_launcher_icon_resources.py
+
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 

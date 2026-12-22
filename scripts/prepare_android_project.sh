@@ -25,6 +25,19 @@ mkdir -p "$(dirname -- "${ANDROID_PROJECT}")"
 flutter create --platforms=android --org com.rhm --project-name rhm_mobile "${ANDROID_PROJECT}"
 
 cp "${MOBILE_DIR}/pubspec.yaml" "${ANDROID_PROJECT}/pubspec.yaml"
+
+# Flutter resolves asset paths relative to the generated project root. The
+# source mobile tree is separate, so stage registered assets into that root.
+FLUTTER_ASSET_SOURCE="${MOBILE_DIR}/assets"
+FLUTTER_ASSET_DEST="${ANDROID_PROJECT}/assets"
+if grep -Eq '^[[:space:]]*-[[:space:]]+assets/' "${MOBILE_DIR}/pubspec.yaml"; then
+  if [[ ! -d "${FLUTTER_ASSET_SOURCE}" ]]; then
+    echo "pubspec.yaml registers Flutter assets but ${FLUTTER_ASSET_SOURCE} is missing." >&2
+    exit 1
+  fi
+  mkdir -p "${FLUTTER_ASSET_DEST}"
+  cp -a "${FLUTTER_ASSET_SOURCE}/." "${FLUTTER_ASSET_DEST}/"
+fi
 cp "${MOBILE_DIR}/analysis_options.yaml" "${ANDROID_PROJECT}/analysis_options.yaml"
 mkdir -p "${ANDROID_PROJECT}/lib" "${ANDROID_PROJECT}/test"
 cp -a "${MOBILE_DIR}/lib/." "${ANDROID_PROJECT}/lib/"
@@ -35,6 +48,27 @@ ANDROID_APP="${ANDROID_PROJECT}/android/app"
 mkdir -p "${ANDROID_APP}/src/main/res/xml"
 cp "${MOBILE_DIR}/android/AndroidManifest.xml.template" "${ANDROID_APP}/src/main/AndroidManifest.xml"
 cp "${MOBILE_DIR}/android/network_security_config.xml.template" "${ANDROID_APP}/src/main/res/xml/network_security_config.xml"
+
+# Copy the checked-in launcher resources after Flutter generates its Android host.
+# API 26+ resolves the adaptive icon; API 33+ adds its monochrome themed layer.
+LAUNCHER_RESOURCE_SOURCE="${MOBILE_DIR}/android/res"
+if [[ ! -d "${LAUNCHER_RESOURCE_SOURCE}" ]]; then
+  echo "Missing checked-in Android launcher resources: ${LAUNCHER_RESOURCE_SOURCE}" >&2
+  exit 1
+fi
+cp -a "${LAUNCHER_RESOURCE_SOURCE}/." "${ANDROID_APP}/src/main/res/"
+
+for launcher_resource in \
+  mipmap-anydpi/ic_launcher.xml \
+  mipmap-anydpi-v26/ic_launcher.xml \
+  mipmap-anydpi-v33/ic_launcher.xml \
+  drawable-nodpi/rhm_launcher_foreground.webp \
+  drawable/rhm_launcher_monochrome.xml; do
+  if [[ ! -s "${ANDROID_APP}/src/main/res/${launcher_resource}" ]]; then
+    echo "Android launcher resource was not staged: ${launcher_resource}" >&2
+    exit 1
+  fi
+done
 
 # This target is an app-hosted, foreground-use runtime. Reject accidental
 # reintroduction of Termux integration, boot receivers, or a second server service.
