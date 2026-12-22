@@ -250,15 +250,16 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
             )
 
         self.assertEqual(token_hex.call_count, 2)
-        self.assertIn(
-            "<<<RHM_UNTRUSTED_PROJECT_CONTEXT:" + ("b" * 32) + ":BEGIN>>>",
-            prompt,
-        )
+        start_marker = "<<<RHM_UNTRUSTED_PROJECT_CONTEXT:" + ("b" * 32) + ":BEGIN>>>"
+        end_marker = "<<<RHM_UNTRUSTED_PROJECT_CONTEXT:" + ("b" * 32) + ":END>>>"
+        self.assertEqual(prompt.count(start_marker), 1)
+        self.assertEqual(prompt.count(end_marker), 1)
         self.assertNotIn(
             "<<<RHM_UNTRUSTED_PROJECT_CONTEXT:" + collision + ":BEGIN>>>",
             prompt,
         )
-        self.assertIn(collision, prompt)
+        data_block = prompt.split(start_marker, 1)[1].split(end_marker, 1)[0]
+        self.assertIn(collision, data_block)
 
 
     def test_tool_gateway_denial_is_audited_when_agent_execution_fails(self):
