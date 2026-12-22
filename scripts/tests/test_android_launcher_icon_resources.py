@@ -59,10 +59,12 @@ class AndroidLauncherIconTests(unittest.TestCase):
         self.assertEqual(app.attrib[f"{{{ANDROID}}}icon"], "@mipmap/ic_launcher")
         self.assertEqual(app.attrib[f"{{{ANDROID}}}roundIcon"], "@mipmap/ic_launcher")
 
-    def test_pydantic_core_wheel_forces_android_rust_target(self) -> None:
+    def test_pydantic_core_build_pins_the_verified_maturin_backend(self) -> None:
         build_script = (ROOT / "scripts" / "build_android_pydantic_core_wheel.sh").read_text(encoding="utf-8")
         self.assertIn('CIBW_ARCHS_ANDROID="arm64_v8a"', build_script)
-        self.assertIn('MATURIN_PEP517_ARGS="--target aarch64-linux-android"', build_script)
+        self.assertIn("CIBW_BEFORE_BUILD=", build_script)
+        self.assertIn("maturin==1.16.0", build_script)
+        self.assertNotIn("MATURIN_PEP517_ARGS", build_script)
 
     def test_project_preparation_copies_and_checks_launcher_resources(self) -> None:
         script = (ROOT / "scripts" / "prepare_android_project.sh").read_text(encoding="utf-8")
