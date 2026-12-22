@@ -1,8 +1,8 @@
 # RHM Android architecture
 
-**Verified baseline:** standalone embedded Android runtime and app feature integration in `main` (2026-12-19, commit `b7e4ee5d42ff693cb45b698824c9cb352d186796`).  
+**Verified baseline:** standalone embedded Android runtime and app feature integration in `main` (2026-12-21, commit `3c15e41366051e6b33237d977c5d1ce70cdeace5`).  
 **Core source pin:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`.  
-**Expanded Notion-spec work:** `feature/notion-spec-completion-2026-12-17` / PR #22 is merged; PR #26 adds bounded read-only Agent execution; PR #40 adds Chat cancellation and push-to-talk.
+**Expanded Notion-spec work:** PR #22 is merged; PR #26 adds bounded read-only Agent execution; PR #40 adds Chat cancellation and push-to-talk; PR #63 adds SQLite-backed Android conversation-turn leases and cancellation-safe persistence.
 
 ## 1. Product boundary
 
@@ -76,9 +76,9 @@ The merged Android implementation includes pinned Core domain contracts for Agen
 - Android-local migrations extend the pinned Core graph with:
   - `0006_android_agent_foundation`: owner-scoped Agent profiles, project grants, planned runs, approvals and DAG task plans.
   - `0007_android_local_files`: owner-scoped local file metadata, project relation, opaque storage key, size and SHA-256.
-- The original `0007_android_local_files` checkpoint is historical. Agent execution adds later migration revisions, including the one-use action-authorization table. Keep the schema revision synchronized with the current vendored migration graph and backup validator.
-- Core chat uses per-conversation in-process locks because SQLite does not provide PostgreSQL row-level `SELECT FOR UPDATE`.
-- Mutations are short transactions; provider/network I/O is not performed while holding a SQLite write transaction.
+- The original `0007_android_local_files` checkpoint is historical. Agent execution adds later migration revisions, including the one-use action-authorization table. PR #63 adds `0010_android_conversation_turn_leases` after `0009_android_agent_action_authorizations`; the runtime schema revision and backup validator must both require the current single head.
+- Core chat uses per-conversation SQLite-backed expiring leases (migration `0010`) rather than relying on PostgreSQL row-level `SELECT FOR UPDATE`; lease expiry, renewal, ownership and release are checked with conditional updates.
+- Mutations are short transactions; provider/network I/O is not performed while holding a SQLite write transaction. Cancellation and provider failures release the lease, while persistence is rejected if the worker no longer owns a valid lease.
 
 All new mobile-specific tables are added by migrations; no table is created opportunistically at runtime. New migration heads must be tested against both a clean database and an existing database at the previous revision.
 
@@ -88,6 +88,7 @@ The embedded API supports:
 - Conversation create/list/rename/delete with explicit delete confirmation.
 - Cursor-paginated chronological message history.
 - Core ChatService message generation, durable user/assistant messages, request idempotency and project-scope validation.
+- Per-conversation turn leases prevent overlapping generations; expired/replaced leases cannot persist stale results, and interrupted streaming can be retried with the same request ID after cleanup.
 - SSE deltas and persisted completion.
 - Core Memory create/list/search/get/update/delete, including expiry and project scoping.
 

@@ -1,8 +1,8 @@
 # Android read-only Agent runtime v1
 
-**State:** feature-branch candidate; not merged to `main` and not in a published APK.  
+**State:** merged baseline on Mobile `main` (PR [#26](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/26)); latest verified main is `3c15e41366051e6b33237d977c5d1ce70cdeace5`. The current workflow still requires target-device acceptance; a CI Debug APK is not a production release.  
 **Core source pin:** `fc9b9ff907aca634e378c3e2f8f7a69d4bc2024f`.  
-**SQLite revision:** `0009_android_agent_action_authorizations`.
+**SQLite revision:** `0010_android_conversation_turn_leases` (Android-specific migration after `0009_android_agent_action_authorizations`; it does not reuse the separate Core migration graph).
 
 ## Scope
 
@@ -37,7 +37,7 @@ A user creates an Agent profile, grants it `project.read` and `project.context` 
 ## SQLite and source pin
 
 - Migration `0008_android_readonly_agent_runtime` normalizes legacy `read_project` profile/grant identifiers to the fixed `project.context` tool name.
-- `AndroidCoreStore.initialize()` now requires and upgrades through revision 0009. Revision 0008 normalizes the tool identifier; revision 0009 persists one-use run-scoped action authorization.
+- `AndroidCoreStore.initialize()` upgrades through Android revision `0010_android_conversation_turn_leases`. Revision 0008 normalizes the tool identifier; revision 0009 persists one-use run-scoped action authorization; revision 0010 adds SQLite-backed conversation turn leases. The Core/PostgreSQL migration graph remains separate.
 - The source-preparation check explicitly verifies the pinned Core `tool_gateway.py`, `tool_registry.py` and Android read-only `service.py` facade.
 - Backup validation accepts the new supported schema revision and retains the existing encrypted backup policy. Provider keys and process bearer tokens remain excluded.
 
@@ -56,6 +56,7 @@ A user creates an Agent profile, grants it `project.read` and `project.context` 
 - Action-envelope argument binding, expiration, signature and replay checks.
 - Provider request timeout is bounded and normalized separately from network errors.
 - The Agent provider request excludes unscoped global memories while retaining memories attached to the explicitly granted project.
+- An adversarial prompt-boundary regression test confirms that hostile project-context text remains inside the explicitly delimited untrusted JSON section and does not replace the fixed read-only policy.
 - Flutter confirms the exact read-only scope before POSTing execution and displays the persisted result.
 
 ## Explicitly deferred
