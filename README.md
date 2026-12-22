@@ -2,6 +2,10 @@
 
 RHM is a standalone Android application with an embedded local runtime: Flutter UI, Kotlin lifecycle and secure platform bridges, Chaquopy-hosted CPython, loopback FastAPI, app-private SQLite and file blobs, and cloud AI providers.
 
+## UI design system
+
+RHM's UI design contract is documented in [`DESIGN.md`](DESIGN.md). The upstream [Awesome DESIGN.md collection](https://github.com/VoltAgent/awesome-design-md) is a design research reference; RHM retains its own visual identity and Flutter theme as the implementation source of truth. See [`docs/DESIGN_SYSTEM_REFERENCE.md`](docs/DESIGN_SYSTEM_REFERENCE.md) for attribution, licensing notes, and the adoption workflow.
+
 ## Accepted Android architecture
 
 ```text
