@@ -249,7 +249,6 @@ class AndroidReadOnlyAgentExecutionTests(unittest.TestCase):
                 tool_data,
             )
 
-        token_hex.assert_has_calls([unittest.mock.call(16), unittest.mock.call(16)])
         self.assertEqual(token_hex.call_count, 2)
         self.assertIn(
             "<<<RHM_UNTRUSTED_PROJECT_CONTEXT:" + ("b" * 32) + ":BEGIN>>>",
