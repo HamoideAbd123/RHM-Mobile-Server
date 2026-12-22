@@ -81,6 +81,7 @@ test -f "${SOURCE_DIR}/pyproject.toml"
   CIBW_BUILD_VERBOSITY_ANDROID="1" \
   CIBW_XBUILD_TOOLS="cargo rustc rustup" \
   ANDROID_API_LEVEL="24" \
+  MATURIN_PEP517_ARGS="--target aarch64-linux-android" \
     "${PYTHON}" -m cibuildwheel \
       --platform android \
       --output-dir "${WHEEL_DIR}" \
