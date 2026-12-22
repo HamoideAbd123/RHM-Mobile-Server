@@ -25,6 +25,19 @@ mkdir -p "$(dirname -- "${ANDROID_PROJECT}")"
 flutter create --platforms=android --org com.rhm --project-name rhm_mobile "${ANDROID_PROJECT}"
 
 cp "${MOBILE_DIR}/pubspec.yaml" "${ANDROID_PROJECT}/pubspec.yaml"
+
+# Flutter resolves asset paths relative to the generated project root. The
+# source mobile tree is separate, so stage registered assets into that root.
+FLUTTER_ASSET_SOURCE="${MOBILE_DIR}/assets"
+FLUTTER_ASSET_DEST="${ANDROID_PROJECT}/assets"
+if grep -Eq '^[[:space:]]*-[[:space:]]+assets/' "${MOBILE_DIR}/pubspec.yaml"; then
+  if [[ ! -d "${FLUTTER_ASSET_SOURCE}" ]]; then
+    echo "pubspec.yaml registers Flutter assets but ${FLUTTER_ASSET_SOURCE} is missing." >&2
+    exit 1
+  fi
+  mkdir -p "${FLUTTER_ASSET_DEST}"
+  cp -a "${FLUTTER_ASSET_SOURCE}/." "${FLUTTER_ASSET_DEST}/"
+fi
 cp "${MOBILE_DIR}/analysis_options.yaml" "${ANDROID_PROJECT}/analysis_options.yaml"
 mkdir -p "${ANDROID_PROJECT}/lib" "${ANDROID_PROJECT}/test"
 cp -a "${MOBILE_DIR}/lib/." "${ANDROID_PROJECT}/lib/"
