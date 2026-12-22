@@ -7,7 +7,7 @@
 
 This status snapshot is verified against Mobile `main` at `3c15e41366051e6b33237d977c5d1ce70cdeace5`. PR [#63](https://github.com/HamoideAbd123/RHM-Mobile-Server/pull/63) merged on 2026-12-21 and added the Android-specific SQLite conversation-turn lease migration (`0010_android_conversation_turn_leases`) plus lease-aware chat persistence and cancellation/retry coverage. Exact-main CI [#50887574446](https://github.com/HamoideAbd123/RHM-Mobile-Server/actions/runs/50887574446) passed both jobs: pinned Ruff checks, FastAPI/SQLite integration and migration tests, signed-release tooling, Flutter tests and analysis, Kotlin unit tests, Android ARM64 Debug APK build, package/permission verification and artifact upload. The CI APK is a Debug test artifact, not a production release. Application version remains `0.1.14+15`; no production tag or release was created. Physical-device and live-provider acceptance remain separate gates.
 
-# Current architecture
+## Current architecture
 
 RHM Mobile is a standalone Android application with Flutter UI, Kotlin lifecycle/platform integration, in-process Chaquopy CPython, embedded FastAPI bound to `127.0.0.1:8765`, app-private SQLite and local file blobs. AI inference uses cloud providers only. The Android target does not require Termux/PRoot/Debian, PostgreSQL, a LAN listener, local Ollama or a guaranteed 24/7 background daemon. The separate RHM Core repository and its source pin are unchanged.
 
