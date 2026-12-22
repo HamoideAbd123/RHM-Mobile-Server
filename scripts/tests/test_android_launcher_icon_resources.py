@@ -59,12 +59,20 @@ class AndroidLauncherIconTests(unittest.TestCase):
         self.assertEqual(app.attrib[f"{{{ANDROID}}}icon"], "@mipmap/ic_launcher")
         self.assertEqual(app.attrib[f"{{{ANDROID}}}roundIcon"], "@mipmap/ic_launcher")
 
-    def test_pydantic_core_build_pins_the_verified_maturin_backend(self) -> None:
+    def test_pydantic_core_build_pins_the_verified_host_maturin_backend(self) -> None:
         build_script = (ROOT / "scripts" / "build_android_pydantic_core_wheel.sh").read_text(encoding="utf-8")
         self.assertIn('CIBW_ARCHS_ANDROID="arm64_v8a"', build_script)
-        self.assertIn("CIBW_BEFORE_BUILD=", build_script)
-        self.assertIn("maturin==1.16.0", build_script)
+        self.assertIn('OLD_MATURIN_REQUIREMENT="maturin>=1.15.0,<2"', build_script)
+        self.assertIn('PINNED_MATURIN_REQUIREMENT="maturin==1.16.0"', build_script)
+        self.assertIn("content.replace(old_requirement, pinned_requirement, 1)", build_script)
+        self.assertNotIn("CIBW_BEFORE_BUILD=", build_script)
         self.assertNotIn("MATURIN_PEP517_ARGS", build_script)
+
+    def test_project_preparation_stages_registered_flutter_assets(self) -> None:
+        script = (ROOT / "scripts" / "prepare_android_project.sh").read_text(encoding="utf-8")
+        self.assertIn('FLUTTER_ASSET_SOURCE="${MOBILE_DIR}/assets"', script)
+        self.assertIn('FLUTTER_ASSET_DEST="${ANDROID_PROJECT}/assets"', script)
+        self.assertIn('cp -a "${FLUTTER_ASSET_SOURCE}/." "${FLUTTER_ASSET_DEST}/"', script)
 
     def test_project_preparation_copies_and_checks_launcher_resources(self) -> None:
         script = (ROOT / "scripts" / "prepare_android_project.sh").read_text(encoding="utf-8")
