@@ -91,6 +91,22 @@ class RhmEmbeddedPythonProbe {
     };
   }
 
+  static Future<bool> configureProviderRoutingPolicy(
+    bool cloudFallbackEnabled,
+  ) async {
+    final result = await _channel.invokeMethod<bool>(
+      'configureProviderRoutingPolicy',
+      cloudFallbackEnabled,
+    );
+    if (result == null || result != cloudFallbackEnabled) {
+      throw PlatformException(
+        code: 'provider_routing_policy_failed',
+        message: 'Unable to configure provider routing policy in the local runtime.',
+      );
+    }
+    return result;
+  }
+
   static Future<int> configureDynamicProviders(
     List<Map<String, String>> profiles,
   ) async {
