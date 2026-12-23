@@ -133,8 +133,9 @@ extension _ChatScreenConnection on _ChatScreenState {
     await RhmEmbeddedPythonProbe.configureDynamicProviders(profiles);
   }
 
-  Future<void> _setCloudFallbackEnabled(bool enabled) async {
+  Future<bool> _setCloudFallbackEnabled(bool enabled) async {
     final previous = _cloudFallbackEnabled;
+    if (previous == enabled) return true;
     _setState(() => _cloudFallbackEnabled = enabled);
     try {
       await _ChatScreenState._storage.write(
@@ -144,6 +145,7 @@ extension _ChatScreenConnection on _ChatScreenState {
       if (defaultTargetPlatform == TargetPlatform.android && _connectionReady) {
         await RhmEmbeddedPythonProbe.configureProviderRoutingPolicy(enabled);
       }
+      return true;
     } catch (_) {
       _setState(() {
         _cloudFallbackEnabled = previous;
@@ -157,6 +159,7 @@ extension _ChatScreenConnection on _ChatScreenState {
       } catch (_) {
         // Keep the in-memory value safe; it is reapplied after the next startup.
       }
+      return false;
     }
   }
 
