@@ -1139,7 +1139,7 @@ extension _ChatScreenConnection on _ChatScreenState {
                   autocorrect: false,
                   decoration: const InputDecoration(
                     labelText: 'عنوان خادم RHM',
-                    hintText: 'http://127.0.0.1:8000',
+                    hintText: 'http://127.0.0.1:8765',
                   ),
                 ),
                 TextField(
@@ -1153,7 +1153,7 @@ extension _ChatScreenConnection on _ChatScreenState {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'للاتصال على هذا الهاتف استخدم http://127.0.0.1:8000. يمكنك إبقاء طريقة الرمز القديمة أو اختيار الربط الآمن بموافقة المالك للحصول على اعتماد خاص بهذا الجهاز.',
+                  'للاتصال على هذا الهاتف استخدم http://127.0.0.1:8765. يمكنك إبقاء طريقة الرمز القديمة أو اختيار الربط الآمن بموافقة المالك للحصول على اعتماد خاص بهذا الجهاز.',
                 ),
                 if (_error != null)
                   Padding(

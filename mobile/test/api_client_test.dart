@@ -74,7 +74,7 @@ void main() {
   });
 
   test('uses the same-phone localhost URL as its default', () {
-    expect(RhmApiClient.defaultServerUrl, 'http://127.0.0.1:8000');
+    expect(RhmApiClient.defaultServerUrl, 'http://127.0.0.1:8765');
     final client = RhmApiClient(
       serverUrl: RhmApiClient.defaultServerUrl,
       token: token,

@@ -16,7 +16,7 @@ part 'api_client/workspace.dart';
 part 'api_client/device_pairing.dart';
 
 class RhmApiClient {
-  static const defaultServerUrl = 'http://127.0.0.1:8000';
+  static const defaultServerUrl = 'http://127.0.0.1:8765';
 
   RhmApiClient({
     required String serverUrl,

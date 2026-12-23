@@ -253,7 +253,7 @@ class RhmRuntimeService : Service() {
     private fun localFastApiHealth(): String {
         var connection: HttpURLConnection? = null
         return try {
-            connection = URL("http://127.0.0.1:8000/health").openConnection() as HttpURLConnection
+            connection = URL("http://127.0.0.1:8765/health").openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.connectTimeout = 1800
             connection.readTimeout = 1800
