@@ -197,6 +197,17 @@ for backup, restore, lifecycle interruption, provider credentials, stream
 cancellation, and update-in-place behavior. No live provider key is required
 for the automated regression tests.
 
+
+### Follow-up correction: serialize UI actions before confirmation dialogs
+
+A final review found that several mutation guards were acquired only after an input or
+confirmation dialog closed. A rapid second tap could therefore open another dialog
+before the first action became locked. The project, task, memory, and conversation
+create/edit/delete flows now acquire their existing screen-level guard before showing
+the dialog and release it in `finally`, including cancellation and request failure.
+This keeps the guard active from the first user action through dialog dismissal and
+server completion. Exact-head CI is required to validate this follow-up change.
+
 ## 8. Security and architecture review
 
 - No bearer token or provider key was added to source, logs, SQLite, or UI output.
