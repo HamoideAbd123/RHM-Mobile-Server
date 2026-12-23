@@ -29,10 +29,10 @@ permissions:
 
 concurrency:
   # A push and pull_request event can target the same feature-branch commit.
-  # Share one group per branch so their memory- and download-heavy ARM64 builds
-  # do not run concurrently and trigger Maven rate limiting.
+  # Keep one active build per branch and let the newest pending run execute;
+  # cancelling an in-progress Android build can leave the current PR unverified.
   group: rhm-mobile-ci-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   python-quality:
