@@ -85,3 +85,7 @@ See [`.github/workflows/mobile-ci.yml`](.github/workflows/mobile-ci.yml) and rep
 - [Backup and restore](docs/DATABASE_BACKUP_AND_RESTORE.md)
 - [Automatic Android updates](docs/ANDROID_AUTO_UPDATES.md)
 - [Release and signing](docs/RELEASE_AND_SIGNING.md)
+
+## Development phase register
+
+The Android delivery phases, verified implementation, outstanding device acceptance, signing and release gates are maintained in [docs/DEVELOPMENT_PHASES.md](docs/DEVELOPMENT_PHASES.md). Keep it synchronized with [docs/STATUS.md](docs/STATUS.md), [docs/ROADMAP.md](docs/ROADMAP.md), and the Notion execution plan.

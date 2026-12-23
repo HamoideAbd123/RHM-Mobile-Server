@@ -21,21 +21,21 @@
 |---|---|---|
 | Projects | `GET/POST /projects`, `GET/POST /api/v1/projects` | Merged baseline: list and create. |
 | Project cursor page | `GET /projects/page`, `GET /api/v1/projects/page` | Merged in PR #54: stable keyset pagination by `created_at DESC, id DESC`; `limit` 1–100 and opaque `before` cursor. Requires local bearer authentication. Legacy list response remains an array. |
-| Project context | `GET /projects/{project_name}/context` and versioned alias | Proposed: invokes Core's project-context compiler. |
-| Project update | `PATCH /projects/{project_id}` and versioned alias | Proposed: rename, description update/clear and active/archive status. Rename updates existing conversation project scopes. |
+| Project context | `GET /projects/{project_name}/context` and versioned alias | Implemented in Android: invokes Core's project-context compiler. |
+| Project update | `PATCH /projects/{project_id}` and versioned alias | Implemented in Android: rename, description update/clear and active/archive status. Rename updates existing conversation project scopes. |
 | Tasks | `GET/POST /tasks`, `GET/POST /api/v1/tasks` | Merged baseline: list and create. |
 | Task cursor page | `GET /tasks/page`, `GET /api/v1/tasks/page` | Merged in PR #54: stable keyset pagination by `created_at DESC, id DESC`, optional `project_name` filter, `limit` 1–100 and opaque `before` cursor. Requires local bearer authentication. Legacy list response remains an array. |
-| Task update | `PATCH /tasks/{task_id}` and versioned alias | Proposed: title, description (including explicit null), status and priority. |
-| Task delete | `DELETE /tasks/{task_id}` and versioned alias | Proposed: JSON body requires `{"confirm": true}`. |
+| Task update | `PATCH /tasks/{task_id}` and versioned alias | Implemented in Android: title, description (including explicit null), status and priority. |
+| Task delete | `DELETE /tasks/{task_id}` and versioned alias | Implemented in Android: JSON body requires `{"confirm": true}`. |
 | Memory | `GET/POST /memories`, `GET /memories/search`, `GET/PATCH/DELETE /memories/{memory_id}` and versioned aliases | Merged baseline; delete requires explicit confirmation. |
 | Conversations | `GET/POST /conversations`, `PATCH/DELETE /conversations/{conversation_id}` and versioned aliases | Merged baseline; delete requires explicit confirmation. |
 | Message history | `GET /conversations/{conversation_id}/messages` and versioned alias | Cursor-paginated chronological history. |
 | Chat | `POST /conversations/{conversation_id}/messages` and versioned alias | Core ChatService; idempotent request ID, immutable project scope and persisted user/assistant messages. |
-| Chat stream | `POST /conversations/{conversation_id}/messages/stream` and versioned alias | Server-sent event deltas and persisted completion. Provider failures produce an `event: error` with a safe localized detail; authentication, quota/rate limit, timeout, network, provider outage and invalid protocol responses are distinguished without exposing keys or provider payloads. |
+| Chat stream | `POST /conversations/{conversation_id}/messages/stream` and versioned alias | Server-sent event deltas and persisted completion. Provider failures return a safe localized `event: error`; authentication, quota/rate limits, timeouts, network failures, provider outages and invalid protocol responses are distinguished without exposing keys or provider payloads. |
 | Provider discovery | `GET /providers`, `GET /api/v1/providers` | Gemini, DeepSeek, OpenAI and configured custom OpenAI-compatible providers. |
-| Activity feed | `GET /activity`, `GET /api/v1/activity` | Proposed: bounded pagination and optional `event_type` / `entity_type` filters; sensitive payload fields are redacted. |
+| Activity feed | `GET /activity`, `GET /api/v1/activity` | Implemented in Android: bounded pagination and optional `event_type` / `entity_type` filters; sensitive payload fields are redacted. |
 
-## Local files — proposed
+## Local files
 
 | Method | Path | Purpose |
 |---|---|---|
