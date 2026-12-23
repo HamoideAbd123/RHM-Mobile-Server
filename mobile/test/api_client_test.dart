@@ -441,7 +441,7 @@ void main() {
           'project_name': 'RHM',
           'preferred_provider': 'openai',
           'preferred_model': 'gpt-test',
-          'allow_cloud_fallback': false,
+          'allow_cloud_fallback': true,
         });
         return http.Response(
           [
@@ -468,6 +468,7 @@ void main() {
       projectName: 'RHM',
       preferredProvider: 'openai',
       preferredModel: 'gpt-test',
+      allowCloudFallback: true,
       onDelta: chunks.add,
     );
 
