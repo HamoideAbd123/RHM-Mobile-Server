@@ -29,6 +29,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
             preferredModel: _preferredModel,
             locale: _locale,
             offlineRecognition: _offlineRecognition,
+            cloudFallbackEnabled: _cloudFallbackEnabled,
             themeMode: widget.themeMode,
             onThemeModeChanged: widget.onThemeModeChanged,
             onOpenConnectionSettings: _showConnectionSettings,
@@ -72,6 +73,7 @@ extension _ChatScreenNavigation on _ChatScreenState {
               _setState(() => _offlineRecognition = value);
               _persistAppPreferences();
             },
+            onCloudFallbackChanged: _setCloudFallbackEnabled,
           ),
         ),
       );
