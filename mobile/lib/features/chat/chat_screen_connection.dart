@@ -1467,9 +1467,17 @@ extension _ChatScreenConnection on _ChatScreenState {
       if (!mounted) return;
       _setState(() {
         _providers = values;
-        final matches = values.where((p) => p.provider == _preferredProvider && p.configured && p.models.isNotEmpty);
-        if (matches.isEmpty) { _preferredProvider = null; _preferredModel = null; }
-        else if (_preferredModel != null && !matches.first.models.contains(_preferredModel)) {
+        // Keep the explicit provider selection while its catalog is temporarily
+        // unavailable (timeout/network/auth error). Clearing it here would silently
+        // turn the next chat into automatic routing and bypass the user's choice.
+        final matches = values.where(
+          (provider) => provider.provider == _preferredProvider && provider.configured,
+        );
+        if (matches.isEmpty) {
+          _preferredProvider = null;
+          _preferredModel = null;
+        } else if (_preferredModel != null &&
+            !matches.first.models.contains(_preferredModel)) {
           _preferredModel = null;
         }
       });
