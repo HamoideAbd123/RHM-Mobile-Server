@@ -95,6 +95,27 @@ object RhmEmbeddedPythonRuntime {
         )
     }
 
+    fun configureProviderRoutingPolicy(
+        context: Context,
+        cloudFallbackEnabled: Boolean
+    ): Boolean {
+        val payload = JSONObject()
+            .put("cloud_fallback_enabled", cloudFallbackEnabled)
+            .toString()
+        val raw = python(context)
+            .getModule("rhm_android_server")
+            .callAttr("configure_provider_routing_policy_json", payload)
+            .toString()
+        val configured = JSONObject(raw).optBoolean(
+            "cloud_fallback_enabled",
+            !cloudFallbackEnabled
+        )
+        check(configured == cloudFallbackEnabled) {
+            "Provider routing policy was not accepted"
+        }
+        return configured
+    }
+
     fun configureDynamicProviders(
         context: Context,
         profiles: List<Map<String, String>>
