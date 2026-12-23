@@ -115,7 +115,11 @@ void main() {
       of: find.text('السماح بمزوّد بديل عند التعذّر'),
       matching: find.byType(SwitchListTile),
     );
-    await tester.ensureVisible(fallbackSwitch);
+    await tester.scrollUntilVisible(
+      fallbackSwitch,
+      180,
+      scrollable: settingsScrollable,
+    );
     await tester.pumpAndSettle();
     await tester.tap(fallbackSwitch);
     await tester.pumpAndSettle();
