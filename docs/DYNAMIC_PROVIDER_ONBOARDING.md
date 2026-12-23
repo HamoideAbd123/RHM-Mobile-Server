@@ -126,6 +126,10 @@ The Android model picker displays provider-declared display names, context/outpu
 - A selected provider/model failure is surfaced as an error by default; RHM does not switch to another billable service without opt-in.
 - Explicit provider fallback is now supported only when both the individual chat request and the app setting `rhm_cloud_fallback_enabled` are true; otherwise exactly one provider/model route is returned.
 
+- Android provider catalog discovery uses a bounded mobile-friendly HTTP timeout (5s connect / 10s read / 5s write / 5s pool). Only successful catalogs are cached for 30 seconds; timeout, authentication and network failures are not cached for the full TTL so a repaired connection or rotated key can be retried immediately.
+- Android Settings exposes an explicit “allow alternate cloud provider” switch. It is off by default, is stored through secure storage, and is applied to the running Python process through the private Kotlin bridge. Each chat request separately records the same opt-in so a retry after process death preserves the original routing/idempotency contract.
+- When the selected provider is unavailable during discovery, the router may use available alternatives only when both the saved app policy and the individual request explicitly enable fallback. It never silently changes provider by default.
+
 
 ## Local API-key format hints — 2026-12-19
 
