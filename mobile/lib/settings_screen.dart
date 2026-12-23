@@ -64,9 +64,10 @@ class RhmSettingsScreen extends StatelessWidget {
     final available = <RhmProviderInfo>[];
     final seenProviders = <String>{};
     for (final provider in providers) {
-      if (provider.configured &&
-          provider.models.isNotEmpty &&
-          seenProviders.add(provider.provider)) {
+      if (provider.configured && seenProviders.add(provider.provider)) {
+        // A provider can be configured while its model catalog is temporarily
+        // unavailable. Keep it selectable so the UI reflects the stored
+        // preference instead of suggesting that routing switched to automatic.
         available.add(provider);
       }
     }
@@ -165,7 +166,11 @@ class RhmSettingsScreen extends StatelessWidget {
                       ...available.map(
                         (provider) => DropdownMenuItem<String>(
                           value: provider.provider,
-                          child: Text(provider.displayName ?? provider.provider),
+                          child: Text(
+                            provider.models.isEmpty
+                                ? '${provider.displayName ?? provider.provider} · غير متاح مؤقتاً'
+                                : provider.displayName ?? provider.provider,
+                          ),
                         ),
                       ),
                     ],
