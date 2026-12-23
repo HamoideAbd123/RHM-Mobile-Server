@@ -394,6 +394,7 @@ extension _ChatScreenConversations on _ChatScreenState {
           provider: _preferredProvider,
           model: _preferredModel,
           projectName: _selectedProjectName,
+          allowCloudFallback: _cloudFallbackEnabled,
         );
       }
 
@@ -401,6 +402,9 @@ extension _ChatScreenConversations on _ChatScreenState {
       final existingLastUserMessage = _messages.isNotEmpty &&
           _messages.last.isUser &&
           _messages.last.text == text;
+      final allowCloudFallbackForTurn = isRetry
+          ? _pendingAllowCloudFallback
+          : _cloudFallbackEnabled;
       final restoredCompletedTurn = isRetry &&
           _messages.length >= 2 &&
           _messages[_messages.length - 2].isUser &&
@@ -422,6 +426,7 @@ extension _ChatScreenConversations on _ChatScreenState {
         projectName: isRetry ? _pendingProjectName : _selectedProjectName,
         preferredProvider: isRetry ? _pendingProvider : _preferredProvider,
         preferredModel: isRetry ? _pendingModel : _preferredModel,
+        allowCloudFallback: allowCloudFallbackForTurn,
         cancellation: streamCancellation,
         onDelta: (delta) {
           streamedAssistantText += delta;
