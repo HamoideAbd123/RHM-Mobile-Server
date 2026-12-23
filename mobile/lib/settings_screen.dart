@@ -127,7 +127,8 @@ class RhmSettingsScreen extends StatelessWidget {
               leading: Icon(
                 connectionReady ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
                 color: connectionReady
-                    ? Theme.of(context).extension<RhmUiTokens>()!.success
+                    ? Theme.of(context).extension<RhmUiTokens>()?.success ??
+                        Theme.of(context).colorScheme.primary
                     : Theme.of(context).colorScheme.onSurfaceVariant,
               ),
               title: Text(connectionReady ? 'الخادم متصل' : 'الخادم غير متصل'),
