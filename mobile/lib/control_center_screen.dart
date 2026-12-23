@@ -397,7 +397,7 @@ class _RhmControlCenterScreenState extends State<RhmControlCenterScreen> {
                         icon: Icons.dns_outlined,
                         title: 'خادم RHM',
                         value: _connected ? 'متصل' : 'غير متصل',
-                        subtitle: 'API · 127.0.0.1:8000',
+                        subtitle: 'API · 127.0.0.1:8765',
                       ),
                       _metric(
                         icon: Icons.psychology_outlined,
