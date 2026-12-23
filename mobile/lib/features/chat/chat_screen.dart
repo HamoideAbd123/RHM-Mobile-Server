@@ -88,6 +88,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   static const _dynamicProviderKeyPrefix = 'rhm_dynamic_provider_key_';
   static const _voiceLocalePreferenceKey = 'rhm_voice_locale';
   static const _offlineRecognitionPreferenceKey = 'rhm_offline_recognition';
+  static const _cloudFallbackPreferenceKey = 'rhm_cloud_fallback_enabled';
   static const _conversationKey = 'rhm_active_conversation_id';
   static const _pendingRequestIdKey = 'rhm_pending_request_id';
   static const _pendingPromptKey = 'rhm_pending_prompt';
@@ -95,6 +96,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   static const _pendingProviderKey = 'rhm_pending_provider';
   static const _pendingModelKey = 'rhm_pending_model';
   static const _pendingProjectKey = 'rhm_pending_project';
+  static const _pendingCloudFallbackKey = 'rhm_pending_cloud_fallback';
   static const _composerDraftKey = 'rhm_composer_draft';
   static const _composerDraftProjectKey = 'rhm_composer_draft_project';
   static final _storage = FlutterSecureStorage(
@@ -127,6 +129,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String? _pendingProvider;
   String? _pendingModel;
   String? _pendingProjectName;
+  bool _pendingAllowCloudFallback = false;
   String? _composerDraftProjectName;
 
   RhmApiClient? _api;
@@ -137,6 +140,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _busy = false;
   RhmStreamCancellation? _activeStreamCancellation;
   bool _offlineRecognition = false;
+  bool _cloudFallbackEnabled = false;
   bool _voiceReplyPending = false;
   bool _voiceInitializing = false;
   bool _voiceListening = false;

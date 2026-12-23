@@ -12,6 +12,16 @@ import httpx
 from rhm.config import settings
 
 
+# Provider model-list discovery runs over mobile networks. Keep a bounded
+# connection timeout while allowing slower response bodies than the old 2s cap.
+_PROVIDER_CATALOG_TIMEOUT = httpx.Timeout(
+    connect=5.0,
+    read=10.0,
+    write=5.0,
+    pool=5.0,
+)
+
+
 
 @dataclass(frozen=True)
 class ProviderStatus:
@@ -527,7 +537,7 @@ def discover_openai_compatible(provider: str) -> ProviderStatus:
         )
 
     try:
-        with httpx.Client(timeout=2.0, follow_redirects=False, trust_env=False) as client:
+        with httpx.Client(timeout=_PROVIDER_CATALOG_TIMEOUT, follow_redirects=False, trust_env=False) as client:
             response = client.get(
                 f"{base_url}/models",
                 headers=request_headers,
@@ -618,15 +628,19 @@ def _cached_catalog_status(
             return _copy_status(cached[1])
 
     status = discover_openai_compatible(provider)
-    expires_at = monotonic() + _CATALOG_CACHE_TTL_SECONDS
-    with _catalog_cache_lock:
-        expired = [
-            key for key, (expiry, _) in _catalog_cache.items()
-            if expiry <= now
-        ]
-        for key in expired:
-            _catalog_cache.pop(key, None)
-        _catalog_cache[cache_key] = (expires_at, status)
+    # Cache only a valid catalog. Timeouts, authentication failures and network
+    # errors must be retryable immediately after the user repairs connectivity
+    # or rotates a credential; caching them for the full TTL made recovery slow.
+    if status.status in {"available", "no_models"}:
+        expires_at = monotonic() + _CATALOG_CACHE_TTL_SECONDS
+        with _catalog_cache_lock:
+            expired = [
+                key for key, (expiry, _) in _catalog_cache.items()
+                if expiry <= now
+            ]
+            for key in expired:
+                _catalog_cache.pop(key, None)
+            _catalog_cache[cache_key] = (expires_at, status)
 
     return _copy_status(status)
 

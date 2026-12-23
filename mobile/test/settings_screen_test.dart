@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rhm_mobile/api_client.dart';
 import 'package:rhm_mobile/settings_screen.dart';
 import 'package:rhm_mobile/voice_recognition_disclosure.dart';
 
@@ -11,6 +12,7 @@ void main() {
     var appUpdateSettingsOpened = false;
     var backupSettingsOpened = false;
     ThemeMode? selectedThemeMode;
+    var fallbackEnabled = false;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -22,6 +24,7 @@ void main() {
           preferredModel: null,
           locale: 'ar-SA',
           offlineRecognition: false,
+          cloudFallbackEnabled: false,
           themeMode: ThemeMode.dark,
           onOpenConnectionSettings: () => connectionOpened = true,
           onConfigureCloudProviders: () {},
@@ -34,6 +37,10 @@ void main() {
           onModelChanged: (_) {},
           onLocaleChanged: (_) {},
           onOfflineRecognitionChanged: (_) {},
+          onCloudFallbackChanged: (value) async {
+            fallbackEnabled = value;
+            return true;
+          },
           onThemeModeChanged: (value) => selectedThemeMode = value,
         ),
       ),
@@ -103,5 +110,50 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('النسخ الاحتياطي والاستعادة'));
     expect(backupSettingsOpened, isTrue);
+
+    final fallbackSwitch = find.ancestor(
+      of: find.text('السماح بمزوّد بديل عند التعذّر'),
+      matching: find.byType(SwitchListTile),
+    );
+    await tester.ensureVisible(fallbackSwitch);
+    await tester.pumpAndSettle();
+    await tester.tap(fallbackSwitch);
+    await tester.pumpAndSettle();
+    expect(fallbackEnabled, isTrue);
+  });
+
+  testWidgets('keeps a configured provider visible while its model catalog is unavailable', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RhmSettingsScreen(
+          serverUrl: 'http://127.0.0.1:8765',
+          connectionReady: true,
+          providers: const [
+            RhmProviderInfo('gemini', 'timeout', true, []),
+          ],
+          preferredProvider: 'gemini',
+          preferredModel: null,
+          locale: 'ar-SA',
+          offlineRecognition: false,
+          cloudFallbackEnabled: false,
+          themeMode: ThemeMode.dark,
+          onOpenConnectionSettings: () {},
+          onOpenAndroidRuntime: () {},
+          onOpenVoiceDiagnostics: () {},
+          onOpenAudioLibrary: () {},
+          onOpenAppUpdates: () {},
+          onOpenDatabaseBackup: () {},
+          onProviderChanged: (_) {},
+          onModelChanged: (_) {},
+          onLocaleChanged: (_) {},
+          onOfflineRecognitionChanged: (_) {},
+          onCloudFallbackChanged: (_) async => true,
+          onThemeModeChanged: (_) {},
+          onConfigureCloudProviders: () {},
+        ),
+      ),
+    );
+
+    expect(find.text('gemini · غير متاح مؤقتاً'), findsOneWidget);
   });
 }

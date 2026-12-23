@@ -102,6 +102,7 @@ extension RhmConversationsApi on RhmApiClient {
     String? projectName,
     String? preferredProvider,
     String? preferredModel,
+    bool allowCloudFallback = false,
   }) async {
     if (prompt.trim().isEmpty) {
       throw const RhmApiException('اكتب رسالة قبل الإرسال.');
@@ -117,7 +118,7 @@ extension RhmConversationsApi on RhmApiClient {
         'project_name': projectName,
         'preferred_provider': preferredProvider,
         'preferred_model': preferredModel,
-        'allow_cloud_fallback': false,
+        'allow_cloud_fallback': allowCloudFallback,
       });
     // Local models can need several minutes on low-memory Android devices.
     // Keep this longer than the backend's Ollama read timeout so the client
@@ -143,6 +144,7 @@ extension RhmConversationsApi on RhmApiClient {
     String? projectName,
     String? preferredProvider,
     String? preferredModel,
+    bool allowCloudFallback = false,
     void Function(String delta)? onDelta,
     RhmStreamCancellation? cancellation,
   }) async {
@@ -166,7 +168,7 @@ extension RhmConversationsApi on RhmApiClient {
         'project_name': projectName,
         'preferred_provider': preferredProvider,
         'preferred_model': preferredModel,
-        'allow_cloud_fallback': false,
+        'allow_cloud_fallback': allowCloudFallback,
       });
 
     final timeout = const Duration(minutes: 9);

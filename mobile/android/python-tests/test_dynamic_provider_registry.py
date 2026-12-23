@@ -23,7 +23,11 @@ from rhm.core.providers import (
     build_provider,
 )
 from rhm.core.router import ModelRequest, ModelRouter
-from rhm_android_server import _RUNTIME, configure_dynamic_providers_json
+from rhm_android_server import (
+    _RUNTIME,
+    configure_dynamic_providers_json,
+    configure_provider_routing_policy_json,
+)
 
 
 PROFILE = {
@@ -93,6 +97,108 @@ class DynamicProviderRegistryTests(unittest.TestCase):
             [(route.provider, route.model) for route in routes],
             [("gemini", "gemini-chat-primary")],
         )
+
+    def test_catalog_discovery_uses_mobile_friendly_bounded_timeout(self):
+        configure_dynamic_providers([PROFILE])
+        response = SimpleNamespace(
+            json=lambda: {"data": [{"id": "acme-chat-latest"}]},
+        )
+        response.raise_for_status = lambda: None
+        client = _MockCatalogClient(response)
+        with patch(
+            "rhm.core.provider_registry.httpx.Client",
+            return_value=client,
+        ) as client_factory:
+            status = discover_openai_compatible("custom_acme")
+
+        self.assertEqual(status.status, "available")
+        timeout = client_factory.call_args.kwargs["timeout"]
+        self.assertEqual(timeout.connect, 5.0)
+        self.assertEqual(timeout.read, 10.0)
+        self.assertEqual(timeout.write, 5.0)
+        self.assertEqual(timeout.pool, 5.0)
+
+    def test_provider_catalog_errors_are_not_cached_for_the_full_ttl(self):
+        configure_dynamic_providers([PROFILE])
+        client = _MockCatalogClient(MagicMock())
+        client.get.side_effect = httpx.ConnectError("offline")
+        with patch(
+            "rhm.core.provider_registry.httpx.Client",
+            return_value=client,
+        ):
+            first = provider_registry_module._cached_dynamic_provider_discovery(
+                "custom_acme"
+            )
+            second = provider_registry_module._cached_dynamic_provider_discovery(
+                "custom_acme"
+            )
+
+        self.assertEqual(first.status, "unavailable")
+        self.assertEqual(second.status, "unavailable")
+        self.assertEqual(client.get.call_count, 2)
+
+    def test_explicit_provider_fallback_requires_both_opt_ins_and_handles_discovery_failure(self):
+        statuses = [
+            ProviderStatus("gemini", "cloud", "timeout", True, [], "timeout"),
+            ProviderStatus("openai", "cloud", "available", True, ["gpt-primary"]),
+            ProviderStatus("deepseek", "cloud", "available", True, ["deepseek-primary"]),
+        ]
+        request = ModelRequest(
+            task_type="chat",
+            prompt="hello",
+            preferred_provider="gemini",
+            allow_cloud_fallback=True,
+        )
+        with patch(
+            "rhm.core.router.settings.rhm_provider_priority",
+            "gemini,openai,deepseek",
+        ), patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", False):
+            with self.assertRaisesRegex(ValueError, "gemini credentials"):
+                ModelRouter().fallback_routes(request, statuses=statuses)
+
+        with patch(
+            "rhm.core.router.settings.rhm_provider_priority",
+            "gemini,openai,deepseek",
+        ), patch("rhm.core.router.settings.rhm_cloud_fallback_enabled", True):
+            routes = ModelRouter().fallback_routes(request, statuses=statuses)
+
+        self.assertEqual(
+            [(route.provider, route.model) for route in routes],
+            [("openai", "gpt-primary"), ("deepseek", "deepseek-primary")],
+        )
+
+    def test_provider_routing_policy_bridge_accepts_only_boolean_opt_in(self):
+        original = _RUNTIME.store
+
+        class FakeStore:
+            def configure_provider_routing_policy(self, policy):
+                self.policy = policy
+                return {"cloud_fallback_enabled": policy["cloud_fallback_enabled"]}
+
+        fake = FakeStore()
+        _RUNTIME.store = fake
+        try:
+            enabled = configure_provider_routing_policy_json(
+                json.dumps({"cloud_fallback_enabled": True})
+            )
+            disabled = configure_provider_routing_policy_json(
+                json.dumps({"cloud_fallback_enabled": False})
+            )
+            self.assertEqual(
+                json.loads(enabled),
+                {"cloud_fallback_enabled": True},
+            )
+            self.assertEqual(
+                json.loads(disabled),
+                {"cloud_fallback_enabled": False},
+            )
+            self.assertEqual(fake.policy, {"cloud_fallback_enabled": False})
+            with self.assertRaisesRegex(ValueError, "InvalidProviderRoutingPolicy"):
+                configure_provider_routing_policy_json(
+                    json.dumps({"cloud_fallback_enabled": "true"})
+                )
+        finally:
+            _RUNTIME.store = original
 
     def test_android_provider_discovery_and_routing_are_cloud_only(self):
         cloud_statuses = {
@@ -668,7 +774,11 @@ class DynamicProviderRegistryTests(unittest.TestCase):
         ) as client_factory:
             status = discover_openai_compatible("custom_acme")
 
-        client_factory.assert_called_once_with(timeout=2.0, follow_redirects=False, trust_env=False)
+        client_factory.assert_called_once_with(
+            timeout=provider_registry_module._PROVIDER_CATALOG_TIMEOUT,
+            follow_redirects=False,
+            trust_env=False,
+        )
         request_args, request_kwargs = client.get.call_args
         self.assertEqual(request_args[0], "https://8.8.8.8/v1/models")
         self.assertEqual(request_kwargs["headers"]["Host"], "api.acme.example")
@@ -789,7 +899,11 @@ class DynamicProviderRegistryTests(unittest.TestCase):
         self.assertEqual(first.models, ["acme-chat-latest"])
         self.assertEqual(second.models, ["acme-chat-latest"])
         self.assertEqual(client.get.call_count, 1)
-        client_factory.assert_called_once_with(timeout=2.0, follow_redirects=False, trust_env=False)
+        client_factory.assert_called_once_with(
+            timeout=provider_registry_module._PROVIDER_CATALOG_TIMEOUT,
+            follow_redirects=False,
+            trust_env=False,
+        )
 
     def test_dynamic_registry_replaces_profiles_and_clears_credentials(self):
         configure_dynamic_providers([PROFILE])

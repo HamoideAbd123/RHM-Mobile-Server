@@ -125,9 +125,42 @@ extension _ChatScreenConnection on _ChatScreenState {
       'deepseek': values[1] ?? '',
       'openai': values[2] ?? '',
     });
+    await RhmEmbeddedPythonProbe.configureProviderRoutingPolicy(
+      _cloudFallbackEnabled,
+    );
     final metadata = await _readDynamicProviderMetadata();
     final profiles = await _runtimeDynamicProviderProfiles(metadata);
     await RhmEmbeddedPythonProbe.configureDynamicProviders(profiles);
+  }
+
+  Future<bool> _setCloudFallbackEnabled(bool enabled) async {
+    final previous = _cloudFallbackEnabled;
+    if (previous == enabled) return true;
+    _setState(() => _cloudFallbackEnabled = enabled);
+    try {
+      await _ChatScreenState._storage.write(
+        key: _ChatScreenState._cloudFallbackPreferenceKey,
+        value: enabled ? 'true' : 'false',
+      );
+      if (defaultTargetPlatform == TargetPlatform.android && _connectionReady) {
+        await RhmEmbeddedPythonProbe.configureProviderRoutingPolicy(enabled);
+      }
+      return true;
+    } catch (_) {
+      _setState(() {
+        _cloudFallbackEnabled = previous;
+        _error = 'تعذر تطبيق إعداد المزوّد البديل. أُعيد الإعداد السابق.';
+      });
+      try {
+        await _ChatScreenState._storage.write(
+          key: _ChatScreenState._cloudFallbackPreferenceKey,
+          value: previous ? 'true' : 'false',
+        );
+      } catch (_) {
+        // Keep the in-memory value safe; it is reapplied after the next startup.
+      }
+      return false;
+    }
   }
 
   String _providerValidationMessage(RhmProviderInfo? provider) {
@@ -1434,9 +1467,17 @@ extension _ChatScreenConnection on _ChatScreenState {
       if (!mounted) return;
       _setState(() {
         _providers = values;
-        final matches = values.where((p) => p.provider == _preferredProvider && p.configured && p.models.isNotEmpty);
-        if (matches.isEmpty) { _preferredProvider = null; _preferredModel = null; }
-        else if (_preferredModel != null && !matches.first.models.contains(_preferredModel)) {
+        // Keep the explicit provider selection while its catalog is temporarily
+        // unavailable (timeout/network/auth error). Clearing it here would silently
+        // turn the next chat into automatic routing and bypass the user's choice.
+        final matches = values.where(
+          (provider) => provider.provider == _preferredProvider && provider.configured,
+        );
+        if (matches.isEmpty) {
+          _preferredProvider = null;
+          _preferredModel = null;
+        } else if (_preferredModel != null &&
+            !matches.first.models.contains(_preferredModel)) {
           _preferredModel = null;
         }
       });

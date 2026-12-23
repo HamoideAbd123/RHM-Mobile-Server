@@ -945,6 +945,19 @@ class AndroidCoreStore:
         return register_dynamic_providers(profiles)
 
     @staticmethod
+    def configure_provider_routing_policy(policy: dict) -> dict:
+        """Apply the explicit, process-local Android provider routing policy."""
+        if (
+            not isinstance(policy, dict)
+            or set(policy) != {"cloud_fallback_enabled"}
+            or type(policy["cloud_fallback_enabled"]) is not bool
+        ):
+            raise ValueError("Provider routing policy is invalid")
+        enabled = policy["cloud_fallback_enabled"]
+        settings.rhm_cloud_fallback_enabled = enabled
+        return {"cloud_fallback_enabled": enabled}
+
+    @staticmethod
     def list_providers() -> list[dict]:
         return [status.as_dict() for status in discover_providers()]
 

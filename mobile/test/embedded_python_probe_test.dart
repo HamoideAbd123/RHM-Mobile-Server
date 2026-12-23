@@ -82,6 +82,20 @@ void main() {
     expect(configured.toString(), isNot(contains(key)));
   });
 
+  test('configures an explicit cloud fallback policy through the private bridge', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'configureProviderRoutingPolicy');
+      expect(call.arguments, isTrue);
+      return true;
+    });
+
+    final configured =
+        await RhmEmbeddedPythonProbe.configureProviderRoutingPolicy(true);
+
+    expect(configured, isTrue);
+  });
+
   test('passes custom provider credentials through the private bridge without echoing them', () async {
     const key = 'test-custom-provider-secret-that-must-not-return';
     final profile = <String, String>{

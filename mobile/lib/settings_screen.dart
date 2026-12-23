@@ -15,6 +15,7 @@ class RhmSettingsScreen extends StatelessWidget {
     required this.preferredModel,
     required this.locale,
     required this.offlineRecognition,
+    required this.cloudFallbackEnabled,
     required this.themeMode,
     required this.onOpenConnectionSettings,
     required this.onOpenAndroidRuntime,
@@ -26,6 +27,7 @@ class RhmSettingsScreen extends StatelessWidget {
     required this.onModelChanged,
     required this.onLocaleChanged,
     required this.onOfflineRecognitionChanged,
+    required this.onCloudFallbackChanged,
     required this.onThemeModeChanged,
     this.onRefreshProviders,
     required this.onConfigureCloudProviders,
@@ -38,6 +40,7 @@ class RhmSettingsScreen extends StatelessWidget {
   final String? preferredModel;
   final String locale;
   final bool offlineRecognition;
+  final bool cloudFallbackEnabled;
   final ThemeMode themeMode;
   final VoidCallback onOpenConnectionSettings;
   final VoidCallback onOpenAndroidRuntime;
@@ -51,17 +54,20 @@ class RhmSettingsScreen extends StatelessWidget {
   final ValueChanged<String?> onModelChanged;
   final ValueChanged<String> onLocaleChanged;
   final ValueChanged<bool> onOfflineRecognitionChanged;
+  final Future<bool> Function(bool enabled) onCloudFallbackChanged;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
   @override
   Widget build(BuildContext context) {
     var selectedThemeMode = themeMode;
+    var selectedCloudFallbackEnabled = cloudFallbackEnabled;
     final available = <RhmProviderInfo>[];
     final seenProviders = <String>{};
     for (final provider in providers) {
-      if (provider.configured &&
-          provider.models.isNotEmpty &&
-          seenProviders.add(provider.provider)) {
+      if (provider.configured && seenProviders.add(provider.provider)) {
+        // A provider can be configured while its model catalog is temporarily
+        // unavailable. Keep it selectable so the UI reflects the stored
+        // preference instead of suggesting that routing switched to automatic.
         available.add(provider);
       }
     }
@@ -160,7 +166,11 @@ class RhmSettingsScreen extends StatelessWidget {
                       ...available.map(
                         (provider) => DropdownMenuItem<String>(
                           value: provider.provider,
-                          child: Text(provider.displayName ?? provider.provider),
+                          child: Text(
+                            provider.models.isEmpty
+                                ? '${provider.displayName ?? provider.provider} · غير متاح مؤقتاً'
+                                : provider.displayName ?? provider.provider,
+                          ),
                         ),
                       ),
                     ],
@@ -193,6 +203,32 @@ class RhmSettingsScreen extends StatelessWidget {
                       ),
                     ],
                     onChanged: connectionReady && selectedProvider != null ? onModelChanged : null,
+                  ),
+                  const Divider(height: 20),
+                  StatefulBuilder(
+                    builder: (context, setFallbackState) => SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('السماح بمزوّد بديل عند التعذّر'),
+                      subtitle: const Text(
+                        'عند تعطل المزوّد المختار، يمكن إرسال الطلب إلى مزوّد سحابي آخر محفوظ. قد تترتب تكلفة إضافية. هذا الخيار متوقف افتراضياً.',
+                      ),
+                      value: selectedCloudFallbackEnabled,
+                      onChanged: (value) async {
+                        final applied = await onCloudFallbackChanged(value);
+                        if (!context.mounted) return;
+                        setFallbackState(() {
+                          selectedCloudFallbackEnabled =
+                              applied ? value : cloudFallbackEnabled;
+                        });
+                        if (!applied) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('لم يتم تطبيق إعداد المزوّد البديل. احتُفظ بالإعداد السابق.'),
+                            ),
+                          );
+                        }
+                      },
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Align(
