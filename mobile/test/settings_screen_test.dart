@@ -11,6 +11,7 @@ void main() {
     var appUpdateSettingsOpened = false;
     var backupSettingsOpened = false;
     ThemeMode? selectedThemeMode;
+    var fallbackEnabled = false;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -22,6 +23,7 @@ void main() {
           preferredModel: null,
           locale: 'ar-SA',
           offlineRecognition: false,
+          cloudFallbackEnabled: false,
           themeMode: ThemeMode.dark,
           onOpenConnectionSettings: () => connectionOpened = true,
           onConfigureCloudProviders: () {},
@@ -34,6 +36,10 @@ void main() {
           onModelChanged: (_) {},
           onLocaleChanged: (_) {},
           onOfflineRecognitionChanged: (_) {},
+          onCloudFallbackChanged: (value) async {
+            fallbackEnabled = value;
+            return true;
+          },
           onThemeModeChanged: (value) => selectedThemeMode = value,
         ),
       ),
@@ -103,5 +109,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('النسخ الاحتياطي والاستعادة'));
     expect(backupSettingsOpened, isTrue);
+
+    final fallbackSwitch = find.ancestor(
+      of: find.text('السماح بمزوّد بديل عند التعذّر'),
+      matching: find.byType(SwitchListTile),
+    );
+    await tester.ensureVisible(fallbackSwitch);
+    await tester.pumpAndSettle();
+    await tester.tap(fallbackSwitch);
+    await tester.pumpAndSettle();
+    expect(fallbackEnabled, isTrue);
   });
 }
