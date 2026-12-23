@@ -215,3 +215,8 @@ server completion. Exact-head CI is required to validate this follow-up change.
 - No local model, Ollama, PostgreSQL, 24/7 service, or LAN binding was introduced.
 - No migration graph or Core source pin was changed.
 - No production signing identity or application package ID was changed.
+
+
+### Consolidation follow-up — PR #71 loopback/API remediation
+
+PR #71 was merged into `main` as `a848971d4f311c5e556b185a7719e72e78ce7028`. Its loopback port corrections (`127.0.0.1:8765`), API-client default, control-center and connection-dialog hints, runtime health template, and API contract status corrections are included in this consolidated branch. The exact consolidated branch head must pass the full Mobile CI workflow before PR #70 is merged or a test APK is distributed.
