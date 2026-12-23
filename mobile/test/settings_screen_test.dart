@@ -120,4 +120,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(fallbackEnabled, isTrue);
   });
+
+  testWidgets('keeps a configured provider visible while its model catalog is unavailable', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RhmSettingsScreen(
+          serverUrl: 'http://127.0.0.1:8765',
+          connectionReady: true,
+          providers: const [
+            RhmProviderInfo('gemini', 'timeout', true, []),
+          ],
+          preferredProvider: 'gemini',
+          preferredModel: null,
+          locale: 'ar-SA',
+          offlineRecognition: false,
+          cloudFallbackEnabled: false,
+          themeMode: ThemeMode.dark,
+          onOpenConnectionSettings: () {},
+          onOpenAndroidRuntime: () {},
+          onOpenVoiceDiagnostics: () {},
+          onOpenAudioLibrary: () {},
+          onOpenAppUpdates: () {},
+          onOpenDatabaseBackup: () {},
+          onProviderChanged: (_) {},
+          onModelChanged: (_) {},
+          onLocaleChanged: (_) {},
+          onOfflineRecognitionChanged: (_) {},
+          onCloudFallbackChanged: (_) async => true,
+          onThemeModeChanged: (_) {},
+          onConfigureCloudProviders: () {},
+        ),
+      ),
+    );
+
+    expect(find.text('gemini · غير متاح مؤقتاً'), findsOneWidget);
+  });
 }
