@@ -1388,7 +1388,7 @@ class AndroidServerTests(unittest.TestCase):
             "مفتاح API غير صالح أو لا يملك صلاحية استخدام النموذج.",
             response.text,
         )
-        self.assertNotIn("test-provider-secret", response.text)
+        self.assertNotIn("test-key-value-123", response.text)
 
     def test_chat_stream_preserves_provider_category_after_partial_output(self):
         from rhm.core.providers import ProviderError
