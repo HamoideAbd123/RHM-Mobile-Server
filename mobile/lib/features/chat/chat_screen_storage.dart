@@ -9,17 +9,20 @@ extension _ChatScreenStorage on _ChatScreenState {
         _ChatScreenState._storage.read(key: _ChatScreenState._modelPreferenceKey),
         _ChatScreenState._storage.read(key: _ChatScreenState._voiceLocalePreferenceKey),
         _ChatScreenState._storage.read(key: _ChatScreenState._offlineRecognitionPreferenceKey),
+        _ChatScreenState._storage.read(key: _ChatScreenState._cloudFallbackPreferenceKey),
       ]);
       final provider = values[0];
       final model = values[1];
       final locale = values[2];
       final offline = values[3];
+      final cloudFallback = values[4];
       if (!mounted) return;
       _setState(() {
         _preferredProvider = provider;
         _preferredModel = model;
         if (locale == 'ar-SA' || locale == 'en-US') _locale = locale!;
         _offlineRecognition = offline == 'true';
+        _cloudFallbackEnabled = cloudFallback == 'true';
       });
     } catch (_) {
       if (mounted) {
@@ -114,6 +117,10 @@ extension _ChatScreenStorage on _ChatScreenState {
         key: _ChatScreenState._offlineRecognitionPreferenceKey,
         value: _offlineRecognition ? 'true' : 'false',
       );
+      await _ChatScreenState._storage.write(
+        key: _ChatScreenState._cloudFallbackPreferenceKey,
+        value: _cloudFallbackEnabled ? 'true' : 'false',
+      );
     } catch (_) {
       if (mounted) _setState(() => _error = 'تعذر حفظ تفضيلات التطبيق في التخزين الآمن.');
     }
@@ -127,6 +134,7 @@ extension _ChatScreenStorage on _ChatScreenState {
       final provider = await _ChatScreenState._storage.read(key: _ChatScreenState._pendingProviderKey) ?? 'auto';
       final model = await _ChatScreenState._storage.read(key: _ChatScreenState._pendingModelKey) ?? 'auto';
       final projectName = await _ChatScreenState._storage.read(key: _ChatScreenState._pendingProjectKey) ?? 'none';
+      final cloudFallback = await _ChatScreenState._storage.read(key: _ChatScreenState._pendingCloudFallbackKey) ?? 'false';
       if (!mounted) return;
       if (requestId == null || prompt == null || conversationId == null) {
         if (requestId != null || prompt != null || conversationId != null) {
@@ -154,6 +162,7 @@ extension _ChatScreenStorage on _ChatScreenState {
         _pendingProvider = provider == 'auto' ? null : provider;
         _pendingModel = model == 'auto' ? null : model;
         _pendingProjectName = projectName == 'none' ? null : projectName;
+        _pendingAllowCloudFallback = cloudFallback == 'true';
         _selectedProjectName = _pendingProjectName;
         _prompt.value = TextEditingValue(
           text: prompt,
@@ -173,6 +182,7 @@ extension _ChatScreenStorage on _ChatScreenState {
     required String? provider,
     required String? model,
     required String? projectName,
+    required bool allowCloudFallback,
   }) async {
     try {
       await _ChatScreenState._storage.write(key: _ChatScreenState._pendingRequestIdKey, value: requestId);
@@ -181,12 +191,17 @@ extension _ChatScreenStorage on _ChatScreenState {
       await _ChatScreenState._storage.write(key: _ChatScreenState._pendingProviderKey, value: provider ?? 'auto');
       await _ChatScreenState._storage.write(key: _ChatScreenState._pendingModelKey, value: model ?? 'auto');
       await _ChatScreenState._storage.write(key: _ChatScreenState._pendingProjectKey, value: projectName ?? 'none');
+      await _ChatScreenState._storage.write(
+        key: _ChatScreenState._pendingCloudFallbackKey,
+        value: allowCloudFallback ? 'true' : 'false',
+      );
       _pendingRequestId = requestId;
       _pendingPrompt = prompt;
       _pendingConversationId = conversationId;
       _pendingProvider = provider;
       _pendingModel = model;
       _pendingProjectName = projectName;
+      _pendingAllowCloudFallback = allowCloudFallback;
     } catch (_) {
       await _clearPendingTurn();
       rethrow;
@@ -200,6 +215,7 @@ extension _ChatScreenStorage on _ChatScreenState {
     _pendingProvider = null;
     _pendingModel = null;
     _pendingProjectName = null;
+    _pendingAllowCloudFallback = false;
     const keys = <String>[
       _ChatScreenState._pendingRequestIdKey,
       _ChatScreenState._pendingPromptKey,
@@ -207,6 +223,7 @@ extension _ChatScreenStorage on _ChatScreenState {
       _ChatScreenState._pendingProviderKey,
       _ChatScreenState._pendingModelKey,
       _ChatScreenState._pendingProjectKey,
+      _ChatScreenState._pendingCloudFallbackKey,
     ];
     for (final key in keys) {
       try {
