@@ -70,6 +70,17 @@ class ModelRouter:
                 provider, model, statuses, f"explicit {provider} selection"
             )
             if not routes:
+                # An explicitly selected provider may be temporarily unavailable
+                # during discovery. Only move to another billable provider when
+                # both the request and app policy have opted in above.
+                if cloud_fallback:
+                    alternatives = [
+                        route
+                        for route in self._enabled_cloud_fallbacks(statuses)
+                        if route.provider != provider
+                    ]
+                    if alternatives:
+                        return alternatives
                 raise ValueError(
                     f"{provider} credentials or a discoverable chat model are not configured."
                 )
