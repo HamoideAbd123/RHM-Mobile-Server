@@ -43,57 +43,61 @@ class _RhmMemoriesScreenState extends State<RhmMemoriesScreen> {
 
   Future<void> _create() async {
     if (_mutating) return;
+    setState(() => _mutating = true);
     final content = TextEditingController();
     String kind = 'semantic';
     String? projectName;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, update) => AlertDialog(
-        title: const Text('حفظ معلومة في الذاكرة'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: content, autofocus: true, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'المعلومة')),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            initialValue: kind,
-            decoration: const InputDecoration(labelText: 'النوع'),
-            items: const [
-              DropdownMenuItem(value: 'semantic', child: Text('معرفة')),
-              DropdownMenuItem(value: 'episodic', child: Text('حدث')),
-              DropdownMenuItem(value: 'procedural', child: Text('إجراء')),
-              DropdownMenuItem(value: 'preference', child: Text('تفضيل')),
-              DropdownMenuItem(value: 'fact', child: Text('حقيقة')),
-            ],
-            onChanged: (v) => update(() => kind = v ?? 'semantic'),
-          ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            initialValue: projectName,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'ربط بمشروع (اختياري)'),
-            items: [
-              const DropdownMenuItem<String>(value: null, child: Text('ذاكرة عامة')),
-              ..._projects.map((project) => DropdownMenuItem<String>(
-                value: project.name,
-                child: Text(project.name, overflow: TextOverflow.ellipsis),
-              )),
-            ],
-            onChanged: (value) => update(() => projectName = value),
-          ),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
-        ],
-      )),
-    );
-    if (ok != true || content.text.trim().isEmpty) { content.dispose(); return; }
-    if (!mounted) { content.dispose(); return; }
-    setState(() => _mutating = true);
     try {
-      await widget.api.createMemory(content.text.trim(), kind: kind, projectName: projectName);
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, update) => AlertDialog(
+          title: const Text('حفظ معلومة في الذاكرة'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: content, autofocus: true, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'المعلومة')),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: kind,
+              decoration: const InputDecoration(labelText: 'النوع'),
+              items: const [
+                DropdownMenuItem(value: 'semantic', child: Text('معرفة')),
+                DropdownMenuItem(value: 'episodic', child: Text('حدث')),
+                DropdownMenuItem(value: 'procedural', child: Text('إجراء')),
+                DropdownMenuItem(value: 'preference', child: Text('تفضيل')),
+                DropdownMenuItem(value: 'fact', child: Text('حقيقة')),
+              ],
+              onChanged: (v) => update(() => kind = v ?? 'semantic'),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: projectName,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'ربط بمشروع (اختياري)'),
+              items: [
+                const DropdownMenuItem<String>(value: null, child: Text('ذاكرة عامة')),
+                ..._projects.map((project) => DropdownMenuItem<String>(
+                  value: project.name,
+                  child: Text(project.name, overflow: TextOverflow.ellipsis),
+                )),
+              ],
+              onChanged: (value) => update(() => projectName = value),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+          ],
+        )),
+      );
+      if (!mounted || ok != true || content.text.trim().isEmpty) return;
+      await widget.api.createMemory(
+        content.text.trim(),
+        kind: kind,
+        projectName: projectName,
+      );
       await _load(query: _query.text);
-    } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
-    finally {
+    } catch (e) {
+      if (mounted) setState(() => _error = workspaceErrorText(e));
+    } finally {
       content.dispose();
       if (mounted) setState(() => _mutating = false);
     }
@@ -101,35 +105,33 @@ class _RhmMemoriesScreenState extends State<RhmMemoriesScreen> {
 
   Future<void> _edit(RhmMemory memory) async {
     if (_mutating) return;
-    final content = TextEditingController(text: memory.content);
-    final value = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('تعديل الذاكرة'),
-        content: TextField(
-          controller: content,
-          autofocus: true,
-          minLines: 2,
-          maxLines: 5,
-          decoration: const InputDecoration(labelText: 'المعلومة المحفوظة'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, content.text.trim()),
-            child: const Text('حفظ التعديل'),
-          ),
-        ],
-      ),
-    );
-    content.dispose();
-    if (value == null || value.isEmpty || value == memory.content) return;
-    if (!mounted) return;
     setState(() => _mutating = true);
+    final content = TextEditingController(text: memory.content);
     try {
+      final value = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('تعديل الذاكرة'),
+          content: TextField(
+            controller: content,
+            autofocus: true,
+            minLines: 2,
+            maxLines: 5,
+            decoration: const InputDecoration(labelText: 'المعلومة المحفوظة'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, content.text.trim()),
+              child: const Text('حفظ التعديل'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || value == null || value.isEmpty || value == memory.content) return;
       final updated = await widget.api.updateMemory(memory.id, content: value);
       if (mounted) {
         setState(() {
@@ -138,32 +140,33 @@ class _RhmMemoriesScreenState extends State<RhmMemoriesScreen> {
       }
     } catch (e) {
       if (mounted) setState(() => _error = workspaceErrorText(e));
-    }
-    finally {
+    } finally {
+      content.dispose();
       if (mounted) setState(() => _mutating = false);
     }
   }
 
   Future<void> _delete(RhmMemory memory) async {
     if (_mutating) return;
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('حذف هذه الذاكرة؟'),
-        content: const Text('سيتم حذف المعلومة من ذاكرة RHM الدائمة.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
     setState(() => _mutating = true);
     try {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('حذف هذه الذاكرة؟'),
+          content: const Text('سيتم حذف المعلومة من ذاكرة RHM الدائمة.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+          ],
+        ),
+      );
+      if (!mounted || yes != true) return;
       await widget.api.deleteMemory(memory.id);
       if (mounted) setState(() => _items.removeWhere((x) => x.id == memory.id));
-    } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
-    finally {
+    } catch (e) {
+      if (mounted) setState(() => _error = workspaceErrorText(e));
+    } finally {
       if (mounted) setState(() => _mutating = false);
     }
   }

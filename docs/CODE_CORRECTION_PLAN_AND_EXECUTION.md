@@ -118,7 +118,7 @@ secure-storage writes. Partial state must not become a retry candidate.
 ### PY-001: Stream response teardown could leave a blocked socket read unreliable
 
 **Files:** `mobile/android/python/rhm/core/providers.py`,
-`mobile/android/python/python-tests/test_dynamic_provider_registry.py`
+`mobile/android/python-tests/test_dynamic_provider_registry.py`
 
 **Finding:** The real-socket cancellation regression was intermittently failing
 because response teardown depended on `response.close()` alone to wake a
@@ -147,74 +147,66 @@ application ID, provider secret, or bearer token was changed.
 
 ## 5. Validation performed
 
-### Python integration
+### Local host verification
 
-Command:
-
-```text
-PYTHONPATH=mobile/android/python python -m unittest discover -s mobile/android/python-tests -v
-```
-
-Result:
+The initial host-side Python run completed before the three PR-specific provider
+regression tests were added:
 
 - 116 tests run.
 - 116 tests passed.
 
-The suite was run after the socket teardown and test changes.
+Both pinned Ruff gates passed. Release workflow guard, signed-manifest, and
+JKS/PKCS12 signer test groups also passed. `git diff --check` and the local
+credential-pattern scan passed.
 
-### Pinned Python lint
+### GitHub Actions validation
 
-Commands:
+The PR CI workflow completed successfully on the provider-recovery branch.
+The workflow validated the integrated PR source and reported:
 
-```text
-ruff check --select E4,E7,E9,F mobile/android/python/rhm_android_*.py mobile/android/python/rhm_android_migrations mobile/android/python-tests scripts/*.py scripts/tests/*.py
-ruff check --select F821,F823 mobile/android/python/rhm
-```
+- Python integration suite: 119 tests passed.
+- Both pinned Ruff checks passed.
+- Flutter unit and widget tests passed.
+- Flutter static analysis passed.
+- Kotlin runtime registry unit tests passed.
+- Android ARM64 debug APK build and package identity verification passed.
+- The test APK and Android ARM64 Python wheel artifacts were uploaded.
+- Core Android source verification and Android release-signing configuration
+  checks passed.
 
-Result:
-
-- Both pinned Ruff gates passed.
-
-### Release script tests
-
-The following groups passed:
-
-- Release workflow guards: 3 tests.
-- Signed release manifest creation: 5 tests.
-- JKS/PKCS12 signed-manifest signer: 1 test.
-
-### Diff
-
-`git diff --check` passed. Temporary Python `__pycache__` directories produced
-by test execution were removed before handoff.
+The CI-produced Android test artifact is
+`rhm-mobile-android-arm64-debug`. This is a debug/test build, not a signed
+production release.
 
 ## 6. Validation not performed
 
-The following could not be run in this environment:
+The following still require a real supported Android device or live service:
 
-- Flutter test suite.
-- Flutter static analysis.
-- Kotlin unit tests.
-- Android ARM64 APK build.
-- Physical-device behavior.
-- Real provider credential and network behavior.
-- Huawei/Android 10 process, permission, cancellation, and restore acceptance.
+- Physical-device behavior, including Huawei/Android 10 lifecycle and permission
+  handling.
+- A real provider credential and network-backed chat request.
+- Backup/restore and update-in-place acceptance on the target device.
 
-No passing CI, APK, production release, or physical-device result is inferred
-from host verification.
+CI success proves the automated checks and build completed; it does not claim
+that live provider access or physical-device acceptance has occurred.
 
 ## 7. Remaining implementation work
 
-The current source changes should receive Flutter regression coverage for:
+Before calling this change fully device-accepted, retain the target-device gates
+for backup, restore, lifecycle interruption, provider credentials, stream
+cancellation, and update-in-place behavior. No live provider key is required
+for the automated regression tests.
 
-1. Double-tap create/update/delete suppression.
-2. Failure preservation of project/task/memory data.
-3. Conversation create/rename/delete overlap.
-4. Partial secure-storage pending-turn recovery.
-5. Repeated provider stream cancellation.
 
-Before release, also retain the repository's target-device gates for backup,
-restore, lifecycle interruption, provider credentials, and update in place.
+### Follow-up correction: serialize UI actions before confirmation dialogs
+
+A final review found that several mutation guards were acquired only after an input or
+confirmation dialog closed. A rapid second tap could therefore open another dialog
+before the first action became locked. The project, task, memory, and conversation
+create/edit/delete flows now acquire their existing screen-level guard before showing
+the dialog and release it in `finally`, including cancellation and request failure.
+This keeps the guard active from the first user action through dialog dismissal and
+server completion. Exact-head CI is required to validate this follow-up change.
 
 ## 8. Security and architecture review
 
@@ -223,4 +215,3 @@ restore, lifecycle interruption, provider credentials, and update in place.
 - No local model, Ollama, PostgreSQL, 24/7 service, or LAN binding was introduced.
 - No migration graph or Core source pin was changed.
 - No production signing identity or application package ID was changed.
-- No Git, branch, PR, tag, or release operation was performed.

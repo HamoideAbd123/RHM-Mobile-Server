@@ -82,31 +82,34 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
 
   Future<void> _create() async {
     if (_creating) return;
+    setState(() => _creating = true);
     final name = TextEditingController();
     final description = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('إنشاء مشروع'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم المشروع')),
-          const SizedBox(height: 8),
-          TextField(controller: description, maxLines: 2, decoration: const InputDecoration(labelText: 'الوصف (اختياري)')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
-        ],
-      ),
-    );
-    if (ok != true || name.text.trim().isEmpty) { name.dispose(); description.dispose(); return; }
-    if (!mounted) { name.dispose(); description.dispose(); return; }
-    setState(() => _creating = true);
     try {
-      await widget.api.createProject(name.text.trim(), description: description.text.trim().isEmpty ? null : description.text.trim());
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('إنشاء مشروع'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم المشروع')),
+            const SizedBox(height: 8),
+            TextField(controller: description, maxLines: 2, decoration: const InputDecoration(labelText: 'الوصف (اختياري)')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+          ],
+        ),
+      );
+      if (!mounted || ok != true || name.text.trim().isEmpty) return;
+      await widget.api.createProject(
+        name.text.trim(),
+        description: description.text.trim().isEmpty ? null : description.text.trim(),
+      );
       await _load();
-    } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
-    finally {
+    } catch (e) {
+      if (mounted) setState(() => _error = workspaceErrorText(e));
+    } finally {
       name.dispose();
       description.dispose();
       if (mounted) setState(() => _creating = false);

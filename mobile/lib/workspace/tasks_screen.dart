@@ -91,53 +91,58 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
 
   Future<void> _create() async {
     if (_mutating) return;
+    setState(() => _mutating = true);
     final title = TextEditingController();
     final description = TextEditingController();
     String? projectName;
     String priority = 'normal';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, update) => AlertDialog(
-        title: const Text('إنشاء مهمة'),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: title, autofocus: true, decoration: const InputDecoration(labelText: 'عنوان المهمة')),
-          const SizedBox(height: 8),
-          TextField(controller: description, maxLines: 2, decoration: const InputDecoration(labelText: 'الوصف')),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            initialValue: projectName,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'المشروع'),
-            items: [const DropdownMenuItem<String>(value: null, child: Text('مهمة عامة')), ..._projects.map((p) => DropdownMenuItem(value: p.name, child: Text(p.name)))],
-            onChanged: (v) => update(() => projectName = v),
-          ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            initialValue: priority,
-            decoration: const InputDecoration(labelText: 'الأولوية'),
-            items: const [
-              DropdownMenuItem(value: 'low', child: Text('منخفضة')),
-              DropdownMenuItem(value: 'normal', child: Text('عادية')),
-              DropdownMenuItem(value: 'high', child: Text('عالية')),
-              DropdownMenuItem(value: 'urgent', child: Text('عاجلة')),
-            ],
-            onChanged: (v) => update(() => priority = v ?? 'normal'),
-          ),
-        ])),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إنشاء')),
-        ],
-      )),
-    );
-    if (ok != true || title.text.trim().isEmpty) { title.dispose(); description.dispose(); return; }
-    if (!mounted) { title.dispose(); description.dispose(); return; }
-    setState(() => _mutating = true);
     try {
-      await widget.api.createTask(title.text.trim(), projectName: projectName, description: description.text.trim().isEmpty ? null : description.text.trim(), priority: priority);
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, update) => AlertDialog(
+          title: const Text('إنشاء مهمة'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: title, autofocus: true, decoration: const InputDecoration(labelText: 'عنوان المهمة')),
+            const SizedBox(height: 8),
+            TextField(controller: description, maxLines: 2, decoration: const InputDecoration(labelText: 'الوصف')),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: projectName,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'المشروع'),
+              items: [const DropdownMenuItem<String>(value: null, child: Text('مهمة عامة')), ..._projects.map((p) => DropdownMenuItem(value: p.name, child: Text(p.name)))],
+              onChanged: (v) => update(() => projectName = v),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: priority,
+              decoration: const InputDecoration(labelText: 'الأولوية'),
+              items: const [
+                DropdownMenuItem(value: 'low', child: Text('منخفضة')),
+                DropdownMenuItem(value: 'normal', child: Text('عادية')),
+                DropdownMenuItem(value: 'high', child: Text('عالية')),
+                DropdownMenuItem(value: 'urgent', child: Text('عاجلة')),
+              ],
+              onChanged: (v) => update(() => priority = v ?? 'normal'),
+            ),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إنشاء')),
+          ],
+        )),
+      );
+      if (!mounted || ok != true || title.text.trim().isEmpty) return;
+      await widget.api.createTask(
+        title.text.trim(),
+        projectName: projectName,
+        description: description.text.trim().isEmpty ? null : description.text.trim(),
+        priority: priority,
+      );
       await _load();
-    } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
-    finally {
+    } catch (e) {
+      if (mounted) setState(() => _error = workspaceErrorText(e));
+    } finally {
       title.dispose();
       description.dispose();
       if (mounted) setState(() => _mutating = false);
@@ -158,77 +163,67 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
 
   Future<void> _edit(RhmTask task) async {
     if (_mutating) return;
+    setState(() => _mutating = true);
     final title = TextEditingController(text: task.title);
     final description = TextEditingController(text: task.description ?? '');
     var priority = task.priority;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, updateDialog) => AlertDialog(
-          title: const Text('تعديل المهمة'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: title,
-                  autofocus: true,
-                  maxLength: 300,
-                  decoration: const InputDecoration(labelText: 'عنوان المهمة'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: description,
-                  maxLines: 3,
-                  maxLength: 10000,
-                  decoration: const InputDecoration(labelText: 'الوصف'),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: priority,
-                  decoration: const InputDecoration(labelText: 'الأولوية'),
-                  items: const [
-                    DropdownMenuItem(value: 'low', child: Text('منخفضة')),
-                    DropdownMenuItem(value: 'normal', child: Text('عادية')),
-                    DropdownMenuItem(value: 'high', child: Text('عالية')),
-                    DropdownMenuItem(value: 'urgent', child: Text('عاجلة')),
-                  ],
-                  onChanged: (value) => updateDialog(
-                    () => priority = value ?? 'normal',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (title.text.trim().isEmpty) return;
-                Navigator.pop(dialogContext, true);
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted) {
-      title.dispose();
-      description.dispose();
-      return;
-    }
-    if (accepted != true || title.text.trim().isEmpty) {
-      title.dispose();
-      description.dispose();
-      return;
-    }
-
-    setState(() => _mutating = true);
     try {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, updateDialog) => AlertDialog(
+            title: const Text('تعديل المهمة'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: title,
+                    autofocus: true,
+                    maxLength: 300,
+                    decoration: const InputDecoration(labelText: 'عنوان المهمة'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: description,
+                    maxLines: 3,
+                    maxLength: 10000,
+                    decoration: const InputDecoration(labelText: 'الوصف'),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: priority,
+                    decoration: const InputDecoration(labelText: 'الأولوية'),
+                    items: const [
+                      DropdownMenuItem(value: 'low', child: Text('منخفضة')),
+                      DropdownMenuItem(value: 'normal', child: Text('عادية')),
+                      DropdownMenuItem(value: 'high', child: Text('عالية')),
+                      DropdownMenuItem(value: 'urgent', child: Text('عاجلة')),
+                    ],
+                    onChanged: (value) => updateDialog(
+                      () => priority = value ?? 'normal',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (title.text.trim().isEmpty) return;
+                  Navigator.pop(dialogContext, true);
+                },
+                child: const Text('حفظ'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || accepted != true || title.text.trim().isEmpty) return;
       final updated = await widget.api.updateTask(
         task.id,
         title: title.text.trim(),
@@ -257,26 +252,26 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
 
   Future<void> _delete(RhmTask task) async {
     if (_mutating) return;
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('حذف المهمة'),
-        content: Text('هل تريد حذف المهمة «${task.title}»؟ لا يمكن التراجع عن هذا الإجراء.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('حذف'),
-          ),
-        ],
-      ),
-    );
-    if (approved != true || !mounted) return;
     setState(() => _mutating = true);
     try {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('حذف المهمة'),
+          content: Text('هل تريد حذف المهمة «${task.title}»؟ لا يمكن التراجع عن هذا الإجراء.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('حذف'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || approved != true) return;
       await widget.api.deleteTask(task.id);
       if (!mounted) return;
       setState(() => _items.removeWhere((item) => item.id == task.id));
@@ -285,8 +280,7 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
       );
     } catch (error) {
       if (mounted) setState(() => _error = workspaceErrorText(error));
-    }
-    finally {
+    } finally {
       if (mounted) setState(() => _mutating = false);
     }
   }
