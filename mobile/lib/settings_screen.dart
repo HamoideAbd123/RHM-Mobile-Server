@@ -15,6 +15,7 @@ class RhmSettingsScreen extends StatelessWidget {
     required this.preferredModel,
     required this.locale,
     required this.offlineRecognition,
+    required this.cloudFallbackEnabled,
     required this.themeMode,
     required this.onOpenConnectionSettings,
     required this.onOpenAndroidRuntime,
@@ -26,6 +27,7 @@ class RhmSettingsScreen extends StatelessWidget {
     required this.onModelChanged,
     required this.onLocaleChanged,
     required this.onOfflineRecognitionChanged,
+    required this.onCloudFallbackChanged,
     required this.onThemeModeChanged,
     this.onRefreshProviders,
     required this.onConfigureCloudProviders,
@@ -38,6 +40,7 @@ class RhmSettingsScreen extends StatelessWidget {
   final String? preferredModel;
   final String locale;
   final bool offlineRecognition;
+  final bool cloudFallbackEnabled;
   final ThemeMode themeMode;
   final VoidCallback onOpenConnectionSettings;
   final VoidCallback onOpenAndroidRuntime;
@@ -51,6 +54,7 @@ class RhmSettingsScreen extends StatelessWidget {
   final ValueChanged<String?> onModelChanged;
   final ValueChanged<String> onLocaleChanged;
   final ValueChanged<bool> onOfflineRecognitionChanged;
+  final ValueChanged<bool> onCloudFallbackChanged;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
   @override
@@ -193,6 +197,16 @@ class RhmSettingsScreen extends StatelessWidget {
                       ),
                     ],
                     onChanged: connectionReady && selectedProvider != null ? onModelChanged : null,
+                  ),
+                  const Divider(height: 20),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('السماح بمزوّد بديل عند التعذّر'),
+                    subtitle: const Text(
+                      'عند تعطل المزوّد المختار، يمكن إرسال الطلب إلى مزوّد سحابي آخر محفوظ. قد تترتب تكلفة إضافية. هذا الخيار متوقف افتراضياً.',
+                    ),
+                    value: cloudFallbackEnabled,
+                    onChanged: onCloudFallbackChanged,
                   ),
                   const SizedBox(height: 8),
                   Align(
