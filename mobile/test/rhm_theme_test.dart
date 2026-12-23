@@ -35,6 +35,7 @@ void main() {
       _contrastRatio(theme.colorScheme.error, theme.colorScheme.surface),
       greaterThanOrEqualTo(4.5),
     );
+    _expectConsistentComponents(theme);
   });
 
   test('light theme matches the approved RHM web palette', () {
@@ -61,9 +62,19 @@ void main() {
       _contrastRatio(theme.colorScheme.error, theme.colorScheme.surface),
       greaterThanOrEqualTo(4.5),
     );
+    _expectConsistentComponents(theme);
     expect(RhmDesignTokens.minimumTouchTarget, 48);
     expect(RhmDesignTokens.spacing16, 16);
     expect(RhmDesignTokens.radiusCard, 12);
     expect(RhmDesignTokens.tabletBreakpoint, 720);
   });
+}
+
+void _expectConsistentComponents(ThemeData theme) {
+  expect(theme.cardTheme.color, theme.colorScheme.surface);
+  expect(theme.cardTheme.surfaceTintColor, Colors.transparent);
+  expect(theme.cardTheme.shape, isA<RoundedRectangleBorder>());
+  expect(theme.dialogTheme.surfaceTintColor, Colors.transparent);
+  expect(theme.snackBarTheme.behavior, SnackBarBehavior.floating);
+  expect(theme.popupMenuTheme.surfaceTintColor, Colors.transparent);
 }
