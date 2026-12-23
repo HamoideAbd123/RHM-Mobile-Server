@@ -15,6 +15,7 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
   List<RhmProject> _projects = [];
   bool _loading = true;
   bool _loadingMore = false;
+  bool _mutating = false;
   bool _hasMore = false;
   String? _nextBefore;
   String? _error;
@@ -89,6 +90,7 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
   }
 
   Future<void> _create() async {
+    if (_mutating) return;
     final title = TextEditingController();
     final description = TextEditingController();
     String? projectName;
@@ -129,21 +131,33 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
       )),
     );
     if (ok != true || title.text.trim().isEmpty) { title.dispose(); description.dispose(); return; }
+    if (!mounted) { title.dispose(); description.dispose(); return; }
+    setState(() => _mutating = true);
     try {
       await widget.api.createTask(title.text.trim(), projectName: projectName, description: description.text.trim().isEmpty ? null : description.text.trim(), priority: priority);
       await _load();
     } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
-    title.dispose(); description.dispose();
+    finally {
+      title.dispose();
+      description.dispose();
+      if (mounted) setState(() => _mutating = false);
+    }
   }
 
   Future<void> _status(RhmTask task, String status) async {
+    if (_mutating) return;
+    setState(() => _mutating = true);
     try {
       final updated = await widget.api.updateTask(task.id, status: status);
       if (mounted) setState(() => _items = _items.map((x) => x.id == task.id ? updated : x).toList());
     } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
+    finally {
+      if (mounted) setState(() => _mutating = false);
+    }
   }
 
   Future<void> _edit(RhmTask task) async {
+    if (_mutating) return;
     final title = TextEditingController(text: task.title);
     final description = TextEditingController(text: task.description ?? '');
     var priority = task.priority;
@@ -213,6 +227,7 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
       return;
     }
 
+    setState(() => _mutating = true);
     try {
       final updated = await widget.api.updateTask(
         task.id,
@@ -236,10 +251,12 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
     } finally {
       title.dispose();
       description.dispose();
+      if (mounted) setState(() => _mutating = false);
     }
   }
 
   Future<void> _delete(RhmTask task) async {
+    if (_mutating) return;
     final approved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -258,6 +275,7 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
       ),
     );
     if (approved != true || !mounted) return;
+    setState(() => _mutating = true);
     try {
       await widget.api.deleteTask(task.id);
       if (!mounted) return;
@@ -267,6 +285,9 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
       );
     } catch (error) {
       if (mounted) setState(() => _error = workspaceErrorText(error));
+    }
+    finally {
+      if (mounted) setState(() => _mutating = false);
     }
   }
 
@@ -280,7 +301,7 @@ class _RhmTasksScreenState extends State<RhmTasksScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('المهام'), actions: [
-      IconButton(onPressed: _create, tooltip: 'مهمة جديدة', icon: const Icon(Icons.add)),
+      IconButton(onPressed: _mutating ? null : _create, tooltip: 'مهمة جديدة', icon: const Icon(Icons.add)),
       IconButton(onPressed: _load, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
     ]),
     body: _loading ? workspaceLoadingWidget() : Column(

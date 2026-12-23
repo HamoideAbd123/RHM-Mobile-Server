@@ -14,6 +14,7 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
   List<RhmProject> _items = [];
   bool _loading = true;
   bool _loadingMore = false;
+  bool _creating = false;
   bool _hasMore = false;
   String? _nextBefore;
   String? _error;
@@ -80,6 +81,7 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
   }
 
   Future<void> _create() async {
+    if (_creating) return;
     final name = TextEditingController();
     final description = TextEditingController();
     final ok = await showDialog<bool>(
@@ -98,17 +100,23 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
       ),
     );
     if (ok != true || name.text.trim().isEmpty) { name.dispose(); description.dispose(); return; }
+    if (!mounted) { name.dispose(); description.dispose(); return; }
+    setState(() => _creating = true);
     try {
       await widget.api.createProject(name.text.trim(), description: description.text.trim().isEmpty ? null : description.text.trim());
       await _load();
     } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
-    name.dispose(); description.dispose();
+    finally {
+      name.dispose();
+      description.dispose();
+      if (mounted) setState(() => _creating = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('المشاريع'), actions: [
-      IconButton(onPressed: _create, tooltip: 'مشروع جديد', icon: const Icon(Icons.add)),
+      IconButton(onPressed: _creating ? null : _create, tooltip: 'مشروع جديد', icon: const Icon(Icons.add)),
       IconButton(onPressed: _load, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
     ]),
     body: _loading ? workspaceLoadingWidget() : RefreshIndicator(

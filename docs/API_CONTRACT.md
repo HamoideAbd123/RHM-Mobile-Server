@@ -31,7 +31,7 @@
 | Conversations | `GET/POST /conversations`, `PATCH/DELETE /conversations/{conversation_id}` and versioned aliases | Merged baseline; delete requires explicit confirmation. |
 | Message history | `GET /conversations/{conversation_id}/messages` and versioned alias | Cursor-paginated chronological history. |
 | Chat | `POST /conversations/{conversation_id}/messages` and versioned alias | Core ChatService; idempotent request ID, immutable project scope and persisted user/assistant messages. |
-| Chat stream | `POST /conversations/{conversation_id}/messages/stream` and versioned alias | Server-sent event deltas and persisted completion. |
+| Chat stream | `POST /conversations/{conversation_id}/messages/stream` and versioned alias | Server-sent event deltas and persisted completion. Provider failures produce an `event: error` with a safe localized detail; authentication, quota/rate limit, timeout, network, provider outage and invalid protocol responses are distinguished without exposing keys or provider payloads. |
 | Provider discovery | `GET /providers`, `GET /api/v1/providers` | Gemini, DeepSeek, OpenAI and configured custom OpenAI-compatible providers. |
 | Activity feed | `GET /activity`, `GET /api/v1/activity` | Proposed: bounded pagination and optional `event_type` / `entity_type` filters; sensitive payload fields are redacted. |
 

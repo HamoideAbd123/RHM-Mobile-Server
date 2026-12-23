@@ -108,6 +108,7 @@ extension _ChatScreenConversations on _ChatScreenState {
 
   Future<void> _newConversation() async {
     final api = _api;
+    if (_loadingConversations) return;
     if (_pendingRequestId != null) {
       final proceed = await _confirmDiscardPendingTurn('بدء محادثة جديدة');
       if (!proceed || !mounted) return;
@@ -116,6 +117,7 @@ extension _ChatScreenConversations on _ChatScreenState {
       await _showConnectionSettings();
       return;
     }
+    _setState(() => _loadingConversations = true);
     try {
       final conversation = await api.createConversation();
       if (!mounted) return;
@@ -139,10 +141,14 @@ extension _ChatScreenConversations on _ChatScreenState {
             ? error.message
             : 'تعذر إنشاء محادثة جديدة.');
       }
+    } finally {
+      if (mounted) _setState(() => _loadingConversations = false);
     }
   }
 
   Future<void> _renameConversation(RhmConversation conversation) async {
+    final api = _api;
+    if (api == null || _loadingConversations) return;
     final controller = TextEditingController(text: conversation.title);
     final title = await showDialog<String>(
       context: context,
@@ -168,8 +174,9 @@ extension _ChatScreenConversations on _ChatScreenState {
     );
     controller.dispose();
     if (title == null || title.isEmpty) return;
+    _setState(() => _loadingConversations = true);
     try {
-      final renamed = await _api!.renameConversation(conversation.id, title);
+      final renamed = await api.renameConversation(conversation.id, title);
       if (!mounted) return;
       if (_conversationId == renamed.id) {
         _setState(() => _conversationTitle = renamed.title);
@@ -181,10 +188,14 @@ extension _ChatScreenConversations on _ChatScreenState {
             ? error.message
             : 'تعذر إعادة تسمية المحادثة.');
       }
+    } finally {
+      if (mounted) _setState(() => _loadingConversations = false);
     }
   }
 
   Future<void> _deleteConversation(RhmConversation conversation) async {
+    final api = _api;
+    if (api == null || _loadingConversations) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -205,15 +216,12 @@ extension _ChatScreenConversations on _ChatScreenState {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
+    _setState(() => _loadingConversations = true);
     try {
-      await _api!.deleteConversation(conversation.id);
+      await api.deleteConversation(conversation.id);
       if (!mounted) return;
-      if (_pendingConversationId == conversation.id) {
-        await _clearPendingTurn();
-      }
       if (_conversationId == conversation.id) {
-        await _ChatScreenState._storage.delete(key: _ChatScreenState._conversationKey);
         _setState(() {
           _conversationId = null;
           _conversationTitle = 'محادثة جديدة';
@@ -223,6 +231,19 @@ extension _ChatScreenConversations on _ChatScreenState {
           _hasOlderMessages = false;
           _nextMessageCursor = null;
         });
+        try {
+          await _ChatScreenState._storage.delete(key: _ChatScreenState._conversationKey);
+        } catch (_) {
+          // The server deletion has committed; stale active-conversation storage
+          // is handled as a best-effort preference cleanup.
+        }
+      }
+      if (_pendingConversationId == conversation.id) {
+        try {
+          await _clearPendingTurn();
+        } catch (_) {
+          // The server deletion has committed; pending-key cleanup is recoverable.
+        }
       }
       await _refreshConversationList();
       if (mounted) {
@@ -236,6 +257,8 @@ extension _ChatScreenConversations on _ChatScreenState {
             ? error.message
             : 'تعذر حذف المحادثة.');
       }
+    } finally {
+      if (mounted) _setState(() => _loadingConversations = false);
     }
   }
 

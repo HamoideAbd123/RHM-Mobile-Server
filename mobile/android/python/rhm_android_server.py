@@ -10,6 +10,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import sqlite3
 import threading
 import uuid
@@ -56,6 +57,12 @@ SUPPORTED_DATABASE_REVISIONS = {
     LEGACY_ANDROID_SCHEMA_REVISION,
     ANDROID_SCHEMA_REVISION,
 }
+_MODEL_GATEWAY_FAILURE = re.compile(
+    r"(?:Model gateway failed for [a-z0-9_-]+|"
+    r"Streaming provider failed after response output began"
+    r"(?:; retry the same request ID to recover safely)?)"
+    r"\. Last failure category: ([a-z0-9_]+)"
+)
 
 
 def _is_loopback(host: str | None) -> bool:
@@ -806,6 +813,39 @@ def restore_database_snapshot(
         if rollback_path.exists() and not database.exists():
             os.replace(rollback_path, database)
         raise
+
+
+def _chat_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, (ConversationScopeConflict, IdempotencyConflict)):
+        return HTTPException(status_code=409, detail="Conversation request conflicts with its existing state")
+    if isinstance(exc, ValueError):
+        message = str(exc)
+        if message == "Conversation not found":
+            return HTTPException(status_code=404, detail="Conversation not found")
+        if message.startswith("Project not found"):
+            return HTTPException(status_code=404, detail="Project not found")
+        if "No configured cloud AI provider" in message or "credentials" in message:
+            return HTTPException(status_code=503, detail="No configured cloud AI provider is available")
+        return HTTPException(status_code=422, detail="Invalid conversation message request")
+
+    match = _MODEL_GATEWAY_FAILURE.fullmatch(str(exc))
+    if match is not None:
+        detail = {
+            "authentication_or_permission": "مفتاح API غير صالح أو لا يملك صلاحية استخدام النموذج.",
+            "rate_limited": "رفض المزوّد الطلب بسبب حد الاستخدام أو معدل الطلبات. تحقق من الحصة ثم أعد المحاولة.",
+            "insufficient_balance": "لا توجد حصة أو رصيد كافٍ لدى المزوّد.",
+            "timeout": "انتهت مهلة المزوّد قبل إكمال الرد.",
+            "network_error": "تعذر الاتصال بالمزوّد. تحقق من الإنترنت أو إعدادات نقطة الاتصال.",
+            "provider_server_error": "المزوّد يواجه عطلاً مؤقتاً.",
+            "invalid_response": "أرسل المزوّد استجابة غير متوافقة مع واجهة الدردشة.",
+            "configuration": "تعذر تهيئة المزوّد المحدد.",
+            "request_error": "رفض المزوّد طلب الدردشة. تحقق من صلاحيات المفتاح والنموذج.",
+            "no_route": "لم يتم العثور على مزوّد ونموذج متاحين لإكمال الطلب.",
+        }.get(match.group(1))
+        if detail is not None:
+            return HTTPException(status_code=502, detail=detail)
+
+    return HTTPException(status_code=502, detail="Cloud AI provider request failed")
 
 
 def create_app(database_path: str, auth_token: str, migrations_path: str) -> FastAPI:
@@ -1669,20 +1709,6 @@ def create_app(database_path: str, auth_token: str, migrations_path: str) -> Fas
     @app.get("/api/v1/providers", dependencies=[Depends(require_local_token)])
     def providers():
         return {"providers": store.list_providers()}
-
-    def _chat_http_error(exc: Exception) -> HTTPException:
-        if isinstance(exc, (ConversationScopeConflict, IdempotencyConflict)):
-            return HTTPException(status_code=409, detail="Conversation request conflicts with its existing state")
-        if isinstance(exc, ValueError):
-            message = str(exc)
-            if message == "Conversation not found":
-                return HTTPException(status_code=404, detail="Conversation not found")
-            if message.startswith("Project not found"):
-                return HTTPException(status_code=404, detail="Project not found")
-            if "No configured cloud AI provider" in message or "credentials" in message:
-                return HTTPException(status_code=503, detail="No configured cloud AI provider is available")
-            return HTTPException(status_code=422, detail="Invalid conversation message request")
-        return HTTPException(status_code=502, detail="Cloud AI provider request failed")
 
     @app.post(
         "/conversations/{conversation_id}/messages",

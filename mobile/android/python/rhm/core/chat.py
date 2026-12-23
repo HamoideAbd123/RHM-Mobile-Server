@@ -265,7 +265,8 @@ class ChatService:
                     if emitted_content:
                         raise RuntimeError(
                             "Streaming provider failed after response output began; "
-                            "retry the same request ID to recover safely"
+                            "retry the same request ID to recover safely. "
+                            f"Last failure category: {exc.category}"
                         ) from None
                 except ValueError:
                     record_event(
@@ -286,7 +287,8 @@ class ChatService:
                     last_error = ProviderError(route.provider, "configuration")
                     if emitted_content:
                         raise RuntimeError(
-                            "Streaming provider failed after response output began"
+                            "Streaming provider failed after response output began. "
+                            "Last failure category: configuration"
                         ) from None
             else:
                 category = last_error.category if last_error else "no_route"

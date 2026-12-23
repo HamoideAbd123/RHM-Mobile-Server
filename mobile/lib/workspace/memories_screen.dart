@@ -14,6 +14,7 @@ class _RhmMemoriesScreenState extends State<RhmMemoriesScreen> {
   List<RhmProject> _projects = [];
   final _query = TextEditingController();
   bool _loading = true;
+  bool _mutating = false;
   String? _error;
   @override
   void initState() { super.initState(); _load(); _loadProjects(); }
@@ -41,6 +42,7 @@ class _RhmMemoriesScreenState extends State<RhmMemoriesScreen> {
   }
 
   Future<void> _create() async {
+    if (_mutating) return;
     final content = TextEditingController();
     String kind = 'semantic';
     String? projectName;
@@ -85,14 +87,20 @@ class _RhmMemoriesScreenState extends State<RhmMemoriesScreen> {
       )),
     );
     if (ok != true || content.text.trim().isEmpty) { content.dispose(); return; }
+    if (!mounted) { content.dispose(); return; }
+    setState(() => _mutating = true);
     try {
       await widget.api.createMemory(content.text.trim(), kind: kind, projectName: projectName);
       await _load(query: _query.text);
     } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
-    content.dispose();
+    finally {
+      content.dispose();
+      if (mounted) setState(() => _mutating = false);
+    }
   }
 
   Future<void> _edit(RhmMemory memory) async {
+    if (_mutating) return;
     final content = TextEditingController(text: memory.content);
     final value = await showDialog<String>(
       context: context,
@@ -119,6 +127,8 @@ class _RhmMemoriesScreenState extends State<RhmMemoriesScreen> {
     );
     content.dispose();
     if (value == null || value.isEmpty || value == memory.content) return;
+    if (!mounted) return;
+    setState(() => _mutating = true);
     try {
       final updated = await widget.api.updateMemory(memory.id, content: value);
       if (mounted) {
@@ -129,9 +139,13 @@ class _RhmMemoriesScreenState extends State<RhmMemoriesScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = workspaceErrorText(e));
     }
+    finally {
+      if (mounted) setState(() => _mutating = false);
+    }
   }
 
   Future<void> _delete(RhmMemory memory) async {
+    if (_mutating) return;
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -143,11 +157,15 @@ class _RhmMemoriesScreenState extends State<RhmMemoriesScreen> {
         ],
       ),
     );
-    if (yes != true) return;
+    if (yes != true || !mounted) return;
+    setState(() => _mutating = true);
     try {
       await widget.api.deleteMemory(memory.id);
       if (mounted) setState(() => _items.removeWhere((x) => x.id == memory.id));
     } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
+    finally {
+      if (mounted) setState(() => _mutating = false);
+    }
   }
 
   String _kind(String v) => switch (v) {
@@ -161,7 +179,7 @@ class _RhmMemoriesScreenState extends State<RhmMemoriesScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('الذاكرة'), actions: [
-      IconButton(onPressed: _create, tooltip: 'إضافة ذاكرة', icon: const Icon(Icons.add)),
+      IconButton(onPressed: _mutating ? null : _create, tooltip: 'إضافة ذاكرة', icon: const Icon(Icons.add)),
       IconButton(onPressed: () => _load(query: _query.text), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
     ]),
     body: Column(children: [

@@ -127,7 +127,11 @@ extension _ChatScreenStorage on _ChatScreenState {
       final provider = await _ChatScreenState._storage.read(key: _ChatScreenState._pendingProviderKey) ?? 'auto';
       final model = await _ChatScreenState._storage.read(key: _ChatScreenState._pendingModelKey) ?? 'auto';
       final projectName = await _ChatScreenState._storage.read(key: _ChatScreenState._pendingProjectKey) ?? 'none';
-      if (!mounted || requestId == null || prompt == null || conversationId == null) {
+      if (!mounted) return;
+      if (requestId == null || prompt == null || conversationId == null) {
+        if (requestId != null || prompt != null || conversationId != null) {
+          await _clearPendingTurn();
+        }
         return;
       }
       if (conversationId != _conversationId) {
@@ -170,33 +174,48 @@ extension _ChatScreenStorage on _ChatScreenState {
     required String? model,
     required String? projectName,
   }) async {
-    await _ChatScreenState._storage.write(key: _ChatScreenState._pendingRequestIdKey, value: requestId);
-    await _ChatScreenState._storage.write(key: _ChatScreenState._pendingPromptKey, value: prompt);
-    await _ChatScreenState._storage.write(key: _ChatScreenState._pendingConversationKey, value: conversationId);
-    await _ChatScreenState._storage.write(key: _ChatScreenState._pendingProviderKey, value: provider ?? 'auto');
-    await _ChatScreenState._storage.write(key: _ChatScreenState._pendingModelKey, value: model ?? 'auto');
-    await _ChatScreenState._storage.write(key: _ChatScreenState._pendingProjectKey, value: projectName ?? 'none');
-    _pendingRequestId = requestId;
-    _pendingPrompt = prompt;
-    _pendingConversationId = conversationId;
-    _pendingProvider = provider;
-    _pendingModel = model;
-    _pendingProjectName = projectName;
+    try {
+      await _ChatScreenState._storage.write(key: _ChatScreenState._pendingRequestIdKey, value: requestId);
+      await _ChatScreenState._storage.write(key: _ChatScreenState._pendingPromptKey, value: prompt);
+      await _ChatScreenState._storage.write(key: _ChatScreenState._pendingConversationKey, value: conversationId);
+      await _ChatScreenState._storage.write(key: _ChatScreenState._pendingProviderKey, value: provider ?? 'auto');
+      await _ChatScreenState._storage.write(key: _ChatScreenState._pendingModelKey, value: model ?? 'auto');
+      await _ChatScreenState._storage.write(key: _ChatScreenState._pendingProjectKey, value: projectName ?? 'none');
+      _pendingRequestId = requestId;
+      _pendingPrompt = prompt;
+      _pendingConversationId = conversationId;
+      _pendingProvider = provider;
+      _pendingModel = model;
+      _pendingProjectName = projectName;
+    } catch (_) {
+      await _clearPendingTurn();
+      rethrow;
+    }
   }
 
   Future<void> _clearPendingTurn() async {
-    await _ChatScreenState._storage.delete(key: _ChatScreenState._pendingRequestIdKey);
-    await _ChatScreenState._storage.delete(key: _ChatScreenState._pendingPromptKey);
-    await _ChatScreenState._storage.delete(key: _ChatScreenState._pendingConversationKey);
-    await _ChatScreenState._storage.delete(key: _ChatScreenState._pendingProviderKey);
-    await _ChatScreenState._storage.delete(key: _ChatScreenState._pendingModelKey);
-    await _ChatScreenState._storage.delete(key: _ChatScreenState._pendingProjectKey);
     _pendingRequestId = null;
     _pendingPrompt = null;
     _pendingConversationId = null;
     _pendingProvider = null;
     _pendingModel = null;
     _pendingProjectName = null;
+    const keys = <String>[
+      _ChatScreenState._pendingRequestIdKey,
+      _ChatScreenState._pendingPromptKey,
+      _ChatScreenState._pendingConversationKey,
+      _ChatScreenState._pendingProviderKey,
+      _ChatScreenState._pendingModelKey,
+      _ChatScreenState._pendingProjectKey,
+    ];
+    for (final key in keys) {
+      try {
+        await _ChatScreenState._storage.delete(key: key);
+      } catch (_) {
+        // In-memory state is already cleared. Each remaining key is deleted
+        // independently so one secure-storage failure cannot undo the rollback.
+      }
+    }
   }
 
   Future<bool> _confirmDiscardPendingTurn(String action) async {
