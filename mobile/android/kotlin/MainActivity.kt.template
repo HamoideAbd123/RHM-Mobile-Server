@@ -122,6 +122,33 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "configureProviderRoutingPolicy" -> {
+                    val enabled = call.arguments as? Boolean
+                    if (enabled == null) {
+                        result.error(
+                            "invalid_provider_routing_policy",
+                            "Provider routing policy must be a boolean.",
+                            null
+                        )
+                    } else {
+                        val appContext = applicationContext
+                        embeddedPythonExecutor.execute {
+                            try {
+                                val configured = RhmEmbeddedPythonRuntime
+                                    .configureProviderRoutingPolicy(appContext, enabled)
+                                mainHandler.post { result.success(configured) }
+                            } catch (_: Exception) {
+                                mainHandler.post {
+                                    result.error(
+                                        "provider_routing_policy_failed",
+                                        "Unable to configure provider routing policy.",
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 "configureDynamicProviders" -> {
                     val raw = call.arguments as? List<*>
                     val profiles = raw?.map { entry ->
