@@ -125,9 +125,39 @@ extension _ChatScreenConnection on _ChatScreenState {
       'deepseek': values[1] ?? '',
       'openai': values[2] ?? '',
     });
+    await RhmEmbeddedPythonProbe.configureProviderRoutingPolicy(
+      _cloudFallbackEnabled,
+    );
     final metadata = await _readDynamicProviderMetadata();
     final profiles = await _runtimeDynamicProviderProfiles(metadata);
     await RhmEmbeddedPythonProbe.configureDynamicProviders(profiles);
+  }
+
+  Future<void> _setCloudFallbackEnabled(bool enabled) async {
+    final previous = _cloudFallbackEnabled;
+    _setState(() => _cloudFallbackEnabled = enabled);
+    try {
+      await _ChatScreenState._storage.write(
+        key: _ChatScreenState._cloudFallbackPreferenceKey,
+        value: enabled ? 'true' : 'false',
+      );
+      if (defaultTargetPlatform == TargetPlatform.android && _connectionReady) {
+        await RhmEmbeddedPythonProbe.configureProviderRoutingPolicy(enabled);
+      }
+    } catch (_) {
+      _setState(() {
+        _cloudFallbackEnabled = previous;
+        _error = 'تعذر تطبيق إعداد المزوّد البديل. أُعيد الإعداد السابق.';
+      });
+      try {
+        await _ChatScreenState._storage.write(
+          key: _ChatScreenState._cloudFallbackPreferenceKey,
+          value: previous ? 'true' : 'false',
+        );
+      } catch (_) {
+        // Keep the in-memory value safe; it is reapplied after the next startup.
+      }
+    }
   }
 
   String _providerValidationMessage(RhmProviderInfo? provider) {
