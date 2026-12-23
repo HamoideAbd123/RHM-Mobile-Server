@@ -562,6 +562,7 @@ class DynamicProviderRegistryTests(unittest.TestCase):
                     client_socket.close()
                 except OSError:
                     pass
+                peer_closed.set()
 
         class NetworkStream:
             def get_extra_info(self, name):

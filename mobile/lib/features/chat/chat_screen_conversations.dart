@@ -108,15 +108,17 @@ extension _ChatScreenConversations on _ChatScreenState {
 
   Future<void> _newConversation() async {
     final api = _api;
-    if (_pendingRequestId != null) {
-      final proceed = await _confirmDiscardPendingTurn('بدء محادثة جديدة');
-      if (!proceed || !mounted) return;
-    }
+    if (_loadingConversations) return;
     if (api == null) {
       await _showConnectionSettings();
       return;
     }
+    _setState(() => _loadingConversations = true);
     try {
+      if (_pendingRequestId != null) {
+        final proceed = await _confirmDiscardPendingTurn('بدء محادثة جديدة');
+        if (!proceed || !mounted) return;
+      }
       final conversation = await api.createConversation();
       if (!mounted) return;
       await _ChatScreenState._storage.write(key: _ChatScreenState._conversationKey, value: conversation.id);
@@ -139,37 +141,41 @@ extension _ChatScreenConversations on _ChatScreenState {
             ? error.message
             : 'تعذر إنشاء محادثة جديدة.');
       }
+    } finally {
+      if (mounted) _setState(() => _loadingConversations = false);
     }
   }
 
   Future<void> _renameConversation(RhmConversation conversation) async {
+    final api = _api;
+    if (api == null || _loadingConversations) return;
+    _setState(() => _loadingConversations = true);
     final controller = TextEditingController(text: conversation.title);
-    final title = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('إعادة تسمية المحادثة'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 120,
-          decoration: const InputDecoration(labelText: 'عنوان المحادثة'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('حفظ'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (title == null || title.isEmpty) return;
     try {
-      final renamed = await _api!.renameConversation(conversation.id, title);
+      final title = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('إعادة تسمية المحادثة'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 120,
+            decoration: const InputDecoration(labelText: 'عنوان المحادثة'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || title == null || title.isEmpty) return;
+      final renamed = await api.renameConversation(conversation.id, title);
       if (!mounted) return;
       if (_conversationId == renamed.id) {
         _setState(() => _conversationTitle = renamed.title);
@@ -181,39 +187,41 @@ extension _ChatScreenConversations on _ChatScreenState {
             ? error.message
             : 'تعذر إعادة تسمية المحادثة.');
       }
+    } finally {
+      controller.dispose();
+      if (mounted) _setState(() => _loadingConversations = false);
     }
   }
 
   Future<void> _deleteConversation(RhmConversation conversation) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('حذف المحادثة؟'),
-        content: const Text('سيتم حذف المحادثة وجميع رسائلها نهائيًا من سجل RHM.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('حذف المحادثة'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    final api = _api;
+    if (api == null || _loadingConversations) return;
+    _setState(() => _loadingConversations = true);
     try {
-      await _api!.deleteConversation(conversation.id);
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('حذف المحادثة؟'),
+          content: const Text('سيتم حذف المحادثة وجميع رسائلها نهائيًا من سجل RHM.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('حذف المحادثة'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+      await api.deleteConversation(conversation.id);
       if (!mounted) return;
-      if (_pendingConversationId == conversation.id) {
-        await _clearPendingTurn();
-      }
       if (_conversationId == conversation.id) {
-        await _ChatScreenState._storage.delete(key: _ChatScreenState._conversationKey);
         _setState(() {
           _conversationId = null;
           _conversationTitle = 'محادثة جديدة';
@@ -223,6 +231,19 @@ extension _ChatScreenConversations on _ChatScreenState {
           _hasOlderMessages = false;
           _nextMessageCursor = null;
         });
+        try {
+          await _ChatScreenState._storage.delete(key: _ChatScreenState._conversationKey);
+        } catch (_) {
+          // The server deletion has committed; stale active-conversation storage
+          // is handled as a best-effort preference cleanup.
+        }
+      }
+      if (_pendingConversationId == conversation.id) {
+        try {
+          await _clearPendingTurn();
+        } catch (_) {
+          // The server deletion has committed; pending-key cleanup is recoverable.
+        }
       }
       await _refreshConversationList();
       if (mounted) {
@@ -236,8 +257,12 @@ extension _ChatScreenConversations on _ChatScreenState {
             ? error.message
             : 'تعذر حذف المحادثة.');
       }
+    } finally {
+      if (mounted) _setState(() => _loadingConversations = false);
     }
   }
+
+
 
   Future<void> _loadOlderMessages() async {
     final api = _api;

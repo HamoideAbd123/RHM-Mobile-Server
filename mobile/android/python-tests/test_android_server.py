@@ -1346,6 +1346,123 @@ class AndroidServerTests(unittest.TestCase):
             ["user", "assistant"],
         )
 
+    def test_chat_stream_exposes_safe_provider_authentication_failure(self):
+        from rhm.core.providers import ProviderError
+
+        store = self.app.state.core_store
+        store.configure_cloud_providers({"gemini": "test-key-value-123"})
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        conversation = self.client.post(
+            "/conversations", headers=headers, json={"title": "Provider error"}
+        ).json()
+
+        class FakeProvider:
+            def stream_chat(self, messages, model, *, cancellation=None):
+                raise ProviderError("gemini", "authentication_or_permission", 401)
+
+        class FakeRouter:
+            def fallback_routes(self, request):
+                return [SimpleNamespace(
+                    provider="gemini",
+                    model="mock-gemini",
+                    reason="test provider",
+                )]
+
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=FakeProvider()
+        ):
+            response = self.client.post(
+                f"/conversations/{conversation['id']}/messages/stream",
+                headers=headers,
+                json={
+                    "prompt": "Check provider error reporting",
+                    "request_id": "d231c0cc-10db-4ac6-aac0-3bfc72a35912",
+                    "preferred_provider": "gemini",
+                    "preferred_model": "mock-gemini",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("event: error", response.text)
+        self.assertIn(
+            "مفتاح API غير صالح أو لا يملك صلاحية استخدام النموذج.",
+            response.text,
+        )
+        self.assertNotIn("test-key-value-123", response.text)
+
+    def test_chat_stream_preserves_provider_category_after_partial_output(self):
+        from rhm.core.providers import ProviderError
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        conversation = self.client.post(
+            "/conversations", headers=headers, json={"title": "Partial provider error"}
+        ).json()
+
+        class FakeProvider:
+            def stream_chat(self, messages, model, *, cancellation=None):
+                yield "partial"
+                raise ProviderError("gemini", "timeout")
+
+        class FakeRouter:
+            def fallback_routes(self, request):
+                return [SimpleNamespace(
+                    provider="gemini",
+                    model="mock-gemini",
+                    reason="test provider",
+                )]
+
+        with patch("rhm.core.chat.ModelRouter", return_value=FakeRouter()), patch(
+            "rhm.core.chat.build_provider", return_value=FakeProvider()
+        ):
+            response = self.client.post(
+                f"/conversations/{conversation['id']}/messages/stream",
+                headers=headers,
+                json={
+                    "prompt": "Check partial provider error reporting",
+                    "request_id": "a03e4fab-9ddb-4efb-890b-0c92b88ed186",
+                    "preferred_provider": "gemini",
+                    "preferred_model": "mock-gemini",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('"delta":"partial"', response.text)
+        self.assertIn("event: error", response.text)
+        self.assertIn("انتهت مهلة المزوّد قبل إكمال الرد.", response.text)
+        self.assertNotIn("Model gateway failed", response.text)
+
+    def test_chat_error_categories_are_safe_and_actionable(self):
+        from fastapi import HTTPException
+
+        from rhm_android_server import _chat_http_error
+
+        expected = {
+            "authentication_or_permission": "مفتاح API غير صالح",
+            "rate_limited": "حد الاستخدام أو معدل الطلبات",
+            "insufficient_balance": "رصيد كافٍ",
+            "timeout": "انتهت مهلة المزوّد",
+            "network_error": "تعذر الاتصال بالمزوّد",
+            "provider_server_error": "عطلاً مؤقتاً",
+            "invalid_response": "استجابة غير متوافقة",
+            "configuration": "تهيئة المزوّد",
+            "request_error": "رفض المزوّد طلب الدردشة",
+            "no_route": "لم يتم العثور على مزوّد",
+        }
+        for category, detail_fragment in expected.items():
+            with self.subTest(category=category):
+                error = _chat_http_error(
+                    RuntimeError(
+                        f"Model gateway failed for gemini. Last failure category: {category}"
+                    )
+                )
+                self.assertIsInstance(error, HTTPException)
+                self.assertEqual(error.status_code, 502)
+                self.assertIn(detail_fragment, error.detail)
+                self.assertNotIn("api_key", error.detail)
+
+        generic = _chat_http_error(RuntimeError("internal detail with secret value"))
+        self.assertEqual(generic.detail, "Cloud AI provider request failed")
+
     def test_embedded_provider_catalog_is_cloud_only_and_credentials_are_not_returned(self):
         providers = self.app.state.core_store.list_providers()
         self.assertEqual(

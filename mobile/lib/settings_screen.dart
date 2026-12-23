@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api_client.dart';
-import 'voice_recognition_disclosure.dart';
 import 'rhm_theme.dart';
+import 'voice_recognition_disclosure.dart';
+import 'workspace_shared.dart';
 
 class RhmSettingsScreen extends StatelessWidget {
   const RhmSettingsScreen({
@@ -77,7 +78,7 @@ class RhmSettingsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
         children: [
-          const Text('المظهر', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const RhmSectionHeading(title: 'المظهر'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -113,8 +114,8 @@ class RhmSettingsScreen extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 18),
-          const Text('الاتصال', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: RhmDesignTokens.spacing24),
+          const RhmSectionHeading(title: 'الاتصال'),
           Card(
             child: ListTile(
               leading: Icon(
@@ -129,8 +130,8 @@ class RhmSettingsScreen extends StatelessWidget {
               onTap: onOpenConnectionSettings,
             ),
           ),
-          const SizedBox(height: 18),
-          const Text('النظام المحلي', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: RhmDesignTokens.spacing24),
+          const RhmSectionHeading(title: 'النظام المحلي'),
           Card(
             child: ListTile(
               leading: const Icon(Icons.memory_outlined),
@@ -140,8 +141,8 @@ class RhmSettingsScreen extends StatelessWidget {
               onTap: onOpenAndroidRuntime,
             ),
           ),
-          const SizedBox(height: 18),
-          const Text('الذكاء الاصطناعي', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: RhmDesignTokens.spacing24),
+          const RhmSectionHeading(title: 'الذكاء الاصطناعي'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -206,8 +207,8 @@ class RhmSettingsScreen extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 18),
-          const Text('الصوت', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: RhmDesignTokens.spacing24),
+          const RhmSectionHeading(title: 'الصوت'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -253,8 +254,8 @@ class RhmSettingsScreen extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 18),
-          const Text('البيانات والنسخ الاحتياطي', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: RhmDesignTokens.spacing24),
+          const RhmSectionHeading(title: 'البيانات والنسخ الاحتياطي'),
           Card(
             child: ListTile(
               leading: const Icon(Icons.enhanced_encryption_outlined),
@@ -264,8 +265,8 @@ class RhmSettingsScreen extends StatelessWidget {
               onTap: onOpenDatabaseBackup,
             ),
           ),
-          const SizedBox(height: 18),
-          const Text('التحديثات', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: RhmDesignTokens.spacing24),
+          const RhmSectionHeading(title: 'التحديثات'),
           Card(
             child: ListTile(
               leading: const Icon(Icons.system_update_alt),

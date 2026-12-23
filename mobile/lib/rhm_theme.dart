@@ -202,12 +202,88 @@ abstract final class RhmTheme {
         foregroundColor: foreground,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
           color: foreground,
           fontSize: 18,
           fontWeight: FontWeight.w700,
         ),
+      ),
+      cardTheme: CardThemeData(
+        color: surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: RhmDesignTokens.elevationFlat,
+        margin: const EdgeInsets.symmetric(vertical: RhmDesignTokens.spacing4),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(RhmDesignTokens.radiusCard),
+          side: BorderSide(color: border),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(RhmDesignTokens.radiusDialog),
+        ),
+        titleTextStyle: TextStyle(
+          color: foreground,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+        ),
+        contentTextStyle: TextStyle(
+          color: foreground,
+          fontSize: 14,
+          height: 1.5,
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: surface,
+        modalBackgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(RhmDesignTokens.radiusDialog),
+          ),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: surfaceRaised,
+        contentTextStyle: TextStyle(color: foreground, fontSize: 14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(RhmDesignTokens.radiusControl),
+          side: BorderSide(color: border),
+        ),
+        insetPadding: const EdgeInsets.all(RhmDesignTokens.spacing16),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(RhmDesignTokens.radiusCard),
+          side: BorderSide(color: border),
+        ),
+        textStyle: TextStyle(color: foreground, fontSize: 14),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: surfaceRaised,
+        selectedColor: accentSoft,
+        disabledColor: secondary,
+        labelStyle: TextStyle(color: foreground, fontSize: 13),
+        secondaryLabelStyle: TextStyle(color: primary, fontSize: 13),
+        padding: const EdgeInsets.symmetric(horizontal: RhmDesignTokens.spacing8),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(RhmDesignTokens.radiusControl),
+          side: BorderSide(color: border),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: border,
+        thickness: 1,
+        space: RhmDesignTokens.spacing16,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -292,6 +368,9 @@ abstract final class RhmTheme {
         textColor: foreground,
         minVerticalPadding: RhmDesignTokens.spacing8,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(RhmDesignTokens.radiusControl),
+        ),
       ),
       iconTheme: IconThemeData(color: muted),
       extensions: <ThemeExtension<dynamic>>[

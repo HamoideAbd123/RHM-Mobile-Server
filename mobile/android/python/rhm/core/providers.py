@@ -43,6 +43,7 @@ def _interrupt_stream_response(response: httpx.Response) -> None:
             stream_socket = network_stream.get_extra_info("socket")
             if stream_socket is not None:
                 stream_socket.shutdown(socket.SHUT_RDWR)
+                stream_socket.close()
     except Exception:
         # Cancellation is best-effort during transport teardown. Always make
         # the normal response close attempt below as a fallback.

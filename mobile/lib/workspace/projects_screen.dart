@@ -14,6 +14,7 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
   List<RhmProject> _items = [];
   bool _loading = true;
   bool _loadingMore = false;
+  bool _creating = false;
   bool _hasMore = false;
   String? _nextBefore;
   String? _error;
@@ -80,35 +81,45 @@ class _RhmProjectsScreenState extends State<RhmProjectsScreen> {
   }
 
   Future<void> _create() async {
+    if (_creating) return;
+    setState(() => _creating = true);
     final name = TextEditingController();
     final description = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('إنشاء مشروع'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم المشروع')),
-          const SizedBox(height: 8),
-          TextField(controller: description, maxLines: 2, decoration: const InputDecoration(labelText: 'الوصف (اختياري)')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
-        ],
-      ),
-    );
-    if (ok != true || name.text.trim().isEmpty) { name.dispose(); description.dispose(); return; }
     try {
-      await widget.api.createProject(name.text.trim(), description: description.text.trim().isEmpty ? null : description.text.trim());
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('إنشاء مشروع'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم المشروع')),
+            const SizedBox(height: 8),
+            TextField(controller: description, maxLines: 2, decoration: const InputDecoration(labelText: 'الوصف (اختياري)')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+          ],
+        ),
+      );
+      if (!mounted || ok != true || name.text.trim().isEmpty) return;
+      await widget.api.createProject(
+        name.text.trim(),
+        description: description.text.trim().isEmpty ? null : description.text.trim(),
+      );
       await _load();
-    } catch (e) { if (mounted) setState(() => _error = workspaceErrorText(e)); }
-    name.dispose(); description.dispose();
+    } catch (e) {
+      if (mounted) setState(() => _error = workspaceErrorText(e));
+    } finally {
+      name.dispose();
+      description.dispose();
+      if (mounted) setState(() => _creating = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('المشاريع'), actions: [
-      IconButton(onPressed: _create, tooltip: 'مشروع جديد', icon: const Icon(Icons.add)),
+      IconButton(onPressed: _creating ? null : _create, tooltip: 'مشروع جديد', icon: const Icon(Icons.add)),
       IconButton(onPressed: _load, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
     ]),
     body: _loading ? workspaceLoadingWidget() : RefreshIndicator(
