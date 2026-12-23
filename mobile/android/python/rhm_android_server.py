@@ -2171,6 +2171,23 @@ def configure_dynamic_providers_json(profiles_json: str) -> str:
     return json.dumps({"configured": len(configured), "providers": configured}, separators=(",", ":"))
 
 
+def configure_provider_routing_policy_json(policy_json: str) -> str:
+    if _RUNTIME.store is None:
+        raise RuntimeError("AndroidServerNotRunning")
+    try:
+        policy = json.loads(policy_json)
+    except (TypeError, ValueError):
+        raise ValueError("InvalidProviderRoutingPolicy") from None
+    if (
+        not isinstance(policy, dict)
+        or set(policy) != {"cloud_fallback_enabled"}
+        or type(policy["cloud_fallback_enabled"]) is not bool
+    ):
+        raise ValueError("InvalidProviderRoutingPolicy")
+    configured = _RUNTIME.store.configure_provider_routing_policy(policy)
+    return json.dumps(configured, separators=(",", ":"))
+
+
 def start_server(database_path: str, auth_token: str, migrations_path: str) -> str:
     return json.dumps(
         _RUNTIME.start(database_path, auth_token, migrations_path),
