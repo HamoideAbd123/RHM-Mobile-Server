@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rhm_mobile/api_client.dart';
 import 'package:rhm_mobile/settings_screen.dart';
 import 'package:rhm_mobile/voice_recognition_disclosure.dart';
 
